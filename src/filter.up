@@ -252,7 +252,7 @@ func biquadHighShelf(cutoffHz: float, gainDb: float, sr: int) -> BiquadFilter {
 ## @param highFreq High shelf crossover frequency in Hz (for example 4000.0).
 ## @return Equalized AudioBuffer.
 ## @example
-## import mod
+## import up.audio
 ## func main() {
 ##     buf = oscSaw(110.0, 0.25, 44100, 0.6)
 ##     eqed = eqThreeBand(buf, 2.5, -1.5, 3.0, 200.0, 4000.0)
@@ -309,14 +309,19 @@ func moogLadderLowpass(buf: AudioBuffer, cutoffHz: float, resonance: float) -> A
     fb = clamp(resonance, 0.0, 0.95) * 4.0 * (1.0 - 0.15 * f * f)
     for c in range(buf.channels) {
         s1 = 0.0; s2 = 0.0; s3 = 0.0; s4 = 0.0
+        px = 0.0; p1 = 0.0; p2 = 0.0; p3 = 0.0
         for i in range(buf.frames) {
             idx = i * buf.channels + c
             x = buf.samples[idx] - fb * s4
             x *= 0.35013 * (f * f) * (f * f)
-            s1 = x + 0.3 * s1 + (1.0 - f) * s1
-            s2 = s1 + 0.3 * s2 + (1.0 - f) * s2
-            s3 = s2 + 0.3 * s3 + (1.0 - f) * s3
-            s4 = s3 + 0.3 * s4 + (1.0 - f) * s4
+            s1 = x + 0.3 * px + (1.0 - f) * s1
+            px = x
+            s2 = s1 + 0.3 * p1 + (1.0 - f) * s2
+            p1 = s1
+            s3 = s2 + 0.3 * p2 + (1.0 - f) * s3
+            p2 = s2
+            s4 = s3 + 0.3 * p3 + (1.0 - f) * s4
+            p3 = s3
             out.samples[idx] = clamp(s4, -1.0, 1.0)
         }
     }

@@ -31,7 +31,7 @@ Return the current semantic version string of the up.audio package.
 Returns: Semantic version string such as "0.1.0".
 
 ```up
-import mod
+import up.audio
 func main() {
     print(upAudioVersion())
 }
@@ -73,7 +73,7 @@ Parameters:
 Returns: Linear amplitude factor.
 
 ```up
-import mod
+import up.audio
 func main() {
     gain = dbToLinear(-6.0)
     print(formatFloat(gain, 4))
@@ -432,7 +432,7 @@ Parameters:
 Returns: Zero initialized AudioBuffer.
 
 ```up
-import mod
+import up.audio
 func main() {
     buf = audioNew(44100, 2, 44100)
     print(buf.frames, buf.channels)
@@ -637,7 +637,7 @@ Parameters:
 Returns: Mono AudioBuffer containing the FM voice.
 
 ```up
-import mod
+import up.audio
 func main() {
     ep = oscFm(261.63, 2.0, 3.5, 0.25, 44100, 0.7)
     print(ep.frames, formatFloat(ep.peak(), 3))
@@ -714,7 +714,7 @@ Parameters:
 Returns: Mono AudioBuffer containing the summed polyphonic chord.
 
 ```up
-import mod
+import up.audio
 func main() {
     chord = synthChordFm([60.0, 64.0, 67.0, 71.0], 0.25, 44100, 2.0, 2.5)
     print(chord.frames, formatFloat(chord.peak(), 3))
@@ -1035,7 +1035,7 @@ Parameters:
 Returns: Equalized AudioBuffer.
 
 ```up
-import mod
+import up.audio
 func main() {
     buf = oscSaw(110.0, 0.25, 44100, 0.6)
     eqed = eqThreeBand(buf, 2.5, -1.5, 3.0, 200.0, 4000.0)
@@ -1183,7 +1183,7 @@ Parameters:
 Returns: nil
 
 ```up
-import mod
+import up.audio
 func main() {
     re = [1.0, 0.0, -1.0, 0.0]
     im = [0.0, 0.0, 0.0, 0.0]
@@ -1248,7 +1248,7 @@ Parameters:
 Returns: Spectrogram containing linear FFT magnitudes.
 
 ```up
-import mod
+import up.audio
 func main() {
     buf = oscSine(440.0, 0.25, 44100, 0.8)
     spec = stft(buf, 1024, 256)
@@ -1318,7 +1318,7 @@ Parameters:
 Returns: List of frames, each containing nMfcc float coefficients.
 
 ```up
-import mod
+import up.audio
 func main() {
     buf = oscFm(440.0, 2.0, 2.0, 0.25, 44100, 0.7)
     coeffs = mfcc(buf, 1024, 512, 40, 13)
@@ -1449,7 +1449,7 @@ Parameters:
 Returns: List of detected onset timestamps in seconds.
 
 ```up
-import mod
+import up.audio
 func main() {
     buf = karplusStrong(220.0, 0.5, 44100, 0.996, 42)
     onsets = detectOnsets(buf, 1024, 256, 0.35)
@@ -1476,7 +1476,7 @@ Parameters:
 Returns: Estimated fundamental frequency in Hz, or 0.0 if no periodic lag is found.
 
 ```up
-import mod
+import up.audio
 func main() {
     buf = oscSine(440.0, 0.25, 44100, 0.8)
     hz = pitchEstimateYin(buf, 80.0, 1200.0, 0.15)
@@ -1525,7 +1525,7 @@ Parameters:
 Returns: Processed AudioBuffer.
 
 ```up
-import mod
+import up.audio
 func main() {
     buf = oscSine(440.0, 0.25, 44100, 0.6).toStereo(0.0)
     echoed = fxDelay(buf, 0.25, 0.4, 0.3)

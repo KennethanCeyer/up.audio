@@ -1,0 +1,25 @@
+# Spectral Analysis: STFT, 40-Band Mel Spectrogram, MFCC, and YIN Pitch Estimation
+# Run from repo root: up run -O3 examples/05_spectral_analysis/main.up
+
+import bytes
+import file
+import up.audio
+
+func main() {
+    sr = 44100
+    c1 = synthChordFm([60.0, 64.0, 67.0], 0.6, sr, 2.0, 2.6)
+    c2 = synthChordFm([62.0, 65.0, 69.0], 0.6, sr, 2.0, 2.6)
+    sig = c1.concat(c2)
+
+    spec = stft(sig, 1024, 512)
+    mel = melSpectrogram(sig, 1024, 512, 40)
+    coeffs = mfcc(sig, 1024, 512, 40, 13)
+    pitch = pitchEstimateYin(oscSine(440.0, 0.25, sr, 0.8), 80.0, 1000.0, 0.15)
+
+    _ = file.writeBytes("examples/05_spectral_analysis/spectrogram_dark.svg", bytes.fromStr(renderSpectrogramSvg(mel, 640, 220, true)))
+    _ = file.writeBytes("examples/05_spectral_analysis/spectrogram_light.svg", bytes.fromStr(renderSpectrogramSvg(mel, 640, 220, false)))
+
+    print("stft_frames:", spec.frames, "bins:", spec.bins)
+    print("mfcc_frames:", len(coeffs), "mfcc_dim:", len(coeffs[0]))
+    print("yin_pitch_hz:", formatFloat(pitch, 2))
+}

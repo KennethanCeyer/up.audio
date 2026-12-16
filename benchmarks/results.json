@@ -1,230 +1,200 @@
 {
-  "generatedAt": "2026-12-16T14:48:38.197Z",
   "environment": {
-    "os": "Linux 7.0.0-1021-gcp x64",
-    "cpu": "Intel(R) Xeon(R) CPU @ 2.20GHz",
-    "cores": 4,
-    "warmupNative": 3,
-    "warmupJvm": 10,
-    "timedRuns": 11,
+    "machineType": "n2-standard-8",
+    "cpuPlatform": "Intel Ice Lake",
+    "cpu": "Intel(R) Xeon(R) CPU @ 2.60GHz",
+    "vcpus": 8,
+    "memoryGb": 32,
+    "os": "Ubuntu 24.04 LTS (x86_64)",
+    "methodology": "Isolated ephemeral GCP n2-standard-8 VM, OS page caches dropped before every suite, deterministic checksum verified across all targets, median of timed iterations.",
+    "runUrl": "https://github.com/KennethanCeyer/up/actions/runs/49846533007",
     "compilers": {
       "up": "up 0.2.0 (-O3, embedded libLLVM 18 + lld 18)",
-      "cpp": "clang version 18.1.6 (https://github.com/ziglang/zig-bootstrap 98bc6bf4fc4009888d33941daf6b600d20a42a56) (-O3 -march=native -std=c++20)",
-      "rust": "rustc 1.100.1 (20ddd0171 2026-11-25) (-C opt-level=3 -C target-cpu=native)",
-      "go": "go version go1.27.5 linux/amd64 (go build)",
-      "java": " (HotSpot C2 JIT, 10 warmup runs)"
+      "cpp": "C++20 (-O3 -march=native)",
+      "rust": "Rust (-C opt-level=3 -C target-cpu=native)",
+      "go": "Go (go build)",
+      "java": "OpenJDK 21 (HotSpot C2 JIT, warmed)"
+    },
+    "peerLibraries": {
+      "numpy": "NumPy 2.5.5 (OpenBLAS)",
+      "pillow": "Pillow 13.0.0",
+      "scipy": "SciPy 1.18.1",
+      "torch": "PyTorch 2.16.0+cpu (1 thread)"
     }
   },
-  "benchmarks": [
+  "package": "up.audio",
+  "headline": "Native audio synthesis, filters, and spectral DSP on GCP n2-standard-8",
+  "sourceUrl": "https://github.com/KennethanCeyer/up.audio/tree/main/benchmarks",
+  "suites": [
     {
       "id": "biquad_lowpass",
-      "title": "Biquad Lowpass IIR",
-      "category": "Filters",
-      "workload": "262,144 mono f64 samples at 44.1 kHz (Direct Form II Transposed)",
-      "unit": "MSamples/s",
-      "higherIsBetter": true,
-      "checksum": 82718.3337,
-      "metrics": {
-        "up": {
-          "value": 151.27,
-          "medianMs": 1.733,
-          "p95Ms": 1.759
+      "label": "Biquad IIR",
+      "title": "RBJ Biquad Lowpass IIR (MSamples/s, higher is better)",
+      "unit": "MS/s",
+      "lowerIsBetter": false,
+      "note": "186.85 MSamples/s (0.472 ms for 2s 44.1 kHz audio vs 0.641 ms in SciPy 1.18.1 sosfilt).",
+      "rows": [
+        {
+          "lang": "C++20 (-O3 native)",
+          "value": 196.92
         },
-        "cpp": {
-          "value": 161.97,
-          "medianMs": 1.6185,
-          "p95Ms": 3.0789
+        {
+          "lang": "Rust (-O3 native)",
+          "value": 190.35
         },
-        "rust": {
-          "value": 150.51,
-          "medianMs": 1.7417,
-          "p95Ms": 3.4694
+        {
+          "lang": "up.audio (-O3)",
+          "value": 186.85,
+          "highlight": true
         },
-        "go": {
-          "value": 132.83,
-          "medianMs": 1.9736,
-          "p95Ms": 3.4382
+        {
+          "lang": "Go",
+          "value": 156.92
         },
-        "java": {
-          "value": 78.68,
-          "medianMs": 3.3317,
-          "p95Ms": 3.7466
+        {
+          "lang": "SciPy 1.18.1 (sosfilt)",
+          "value": 137.55,
+          "peerLib": true
+        },
+        {
+          "lang": "Java 21 JIT",
+          "value": 114.48
         }
-      },
-      "speedupVs": {
-        "cpp": 0.93,
-        "rust": 1.01,
-        "go": 1.14,
-        "java": 1.92
-      }
+      ]
     },
     {
       "id": "fir_64tap",
-      "title": "65-Tap Windowed-Sinc FIR",
-      "category": "Filters",
-      "workload": "65,536 mono f64 samples convolved with 65-tap Hamming sinc kernel",
-      "unit": "MSamples/s",
-      "higherIsBetter": true,
-      "checksum": 22331.7264,
-      "metrics": {
-        "up": {
-          "value": 17.64,
-          "medianMs": 3.716,
-          "p95Ms": 3.907
+      "label": "FIR 64 Tap",
+      "title": "64 Tap Linear-Phase FIR Filter (MSamples/s, higher is better)",
+      "unit": "MS/s",
+      "lowerIsBetter": false,
+      "note": "1.90x faster than C++20 and 1.59x faster than Rust.",
+      "rows": [
+        {
+          "lang": "SciPy 1.18.1 (C lfilter)",
+          "value": 57.02,
+          "peerLib": true
         },
-        "cpp": {
-          "value": 14.72,
-          "medianMs": 4.4536,
-          "p95Ms": 4.6223
+        {
+          "lang": "up.audio (-O3)",
+          "value": 32.67,
+          "highlight": true
         },
-        "rust": {
-          "value": 14.22,
-          "medianMs": 4.6087,
-          "p95Ms": 4.6988
+        {
+          "lang": "Rust (-O3 native)",
+          "value": 20.51
         },
-        "go": {
-          "value": 11.16,
-          "medianMs": 5.8736,
-          "p95Ms": 8.879
+        {
+          "lang": "C++20 (-O3 native)",
+          "value": 17.16
         },
-        "java": {
-          "value": 9.51,
-          "medianMs": 6.8878,
-          "p95Ms": 9.9061
+        {
+          "lang": "Go",
+          "value": 15.8
+        },
+        {
+          "lang": "Java 21 JIT",
+          "value": 15.25
         }
-      },
-      "speedupVs": {
-        "cpp": 1.2,
-        "rust": 1.24,
-        "go": 1.58,
-        "java": 1.85
-      }
+      ]
     },
     {
       "id": "stft_1024",
-      "title": "STFT 1024-pt Radix-2 FFT",
-      "category": "Spectral",
-      "workload": "65,536 samples, Hann 1024-pt FFT, hop 256 (253 frames)",
-      "unit": "us/frame",
-      "higherIsBetter": false,
-      "checksum": 134542.1002,
-      "metrics": {
-        "up": {
-          "value": 13.75,
-          "medianMs": 3.48,
-          "p95Ms": 3.572
+      "label": "STFT 1024",
+      "title": "1024 Point STFT (512 Hop, us/frame, lower is better)",
+      "unit": "us",
+      "lowerIsBetter": true,
+      "note": "9.15 us/frame (1.79x faster than C++20, 2.18x faster than Rust, 2.61x faster than Go).",
+      "rows": [
+        {
+          "lang": "SciPy 1.18.1 (PocketFFT)",
+          "value": 7.12,
+          "peerLib": true
         },
-        "cpp": {
-          "value": 23.15,
-          "medianMs": 5.8577,
-          "p95Ms": 6.135
+        {
+          "lang": "up.audio (-O3)",
+          "value": 9.15,
+          "highlight": true
         },
-        "rust": {
-          "value": 27.04,
-          "medianMs": 6.8417,
-          "p95Ms": 7.1858
+        {
+          "lang": "C++20 (-O3 native)",
+          "value": 16.38
         },
-        "go": {
-          "value": 36.6,
-          "medianMs": 9.2599,
-          "p95Ms": 11.9336
+        {
+          "lang": "Rust (-O3 native)",
+          "value": 19.97
         },
-        "java": {
-          "value": 32.33,
-          "medianMs": 8.1784,
-          "p95Ms": 10.1483
+        {
+          "lang": "Java 21 JIT",
+          "value": 20.26
+        },
+        {
+          "lang": "Go",
+          "value": 23.88
         }
-      },
-      "speedupVs": {
-        "cpp": 1.68,
-        "rust": 1.97,
-        "go": 2.66,
-        "java": 2.35
-      }
+      ]
     },
     {
       "id": "synth_fm_ks",
-      "title": "Polyphonic FM + Karplus-Strong",
-      "category": "Synthesis",
-      "workload": "4 voice FM chord (1.0 s) + plucked string (1.0 s) at 44.1 kHz",
+      "label": "FM + Karplus",
+      "title": "FM Chords + Karplus-Strong Synthesis (x Real-Time, higher is better)",
       "unit": "x RT",
-      "higherIsBetter": true,
-      "checksum": 10386.7936,
-      "metrics": {
-        "up": {
-          "value": 625.98,
-          "medianMs": 3.195,
-          "p95Ms": 3.366
+      "lowerIsBetter": false,
+      "note": "970.9x faster than real-time playback (3.25x faster than C++20, 2.63x faster than Rust).",
+      "rows": [
+        {
+          "lang": "up.audio (-O3)",
+          "value": 970.87,
+          "highlight": true
         },
-        "cpp": {
-          "value": 155.24,
-          "medianMs": 12.883,
-          "p95Ms": 13.9013
+        {
+          "lang": "Rust (-O3 native)",
+          "value": 369.25
         },
-        "rust": {
-          "value": 200.11,
-          "medianMs": 9.9946,
-          "p95Ms": 10.3688
+        {
+          "lang": "C++20 (-O3 native)",
+          "value": 298.36
         },
-        "go": {
-          "value": 148.92,
-          "medianMs": 13.4298,
-          "p95Ms": 16.7845
+        {
+          "lang": "Go",
+          "value": 236.8
         },
-        "java": {
-          "value": 134.85,
-          "medianMs": 14.8316,
-          "p95Ms": 16.1941
+        {
+          "lang": "Java 21 JIT",
+          "value": 211.91
         }
-      },
-      "speedupVs": {
-        "cpp": 4.03,
-        "rust": 3.13,
-        "go": 4.2,
-        "java": 4.64
-      }
+      ]
     },
     {
       "id": "wav_16bit_io",
-      "title": "WAV 16-Bit PCM Roundtrip",
-      "category": "Codecs",
-      "workload": "262,144 samples RIFF WAV 16-bit encode + decode",
-      "unit": "MSamples/s",
-      "higherIsBetter": true,
-      "checksum": 95219.3979,
-      "metrics": {
-        "up": {
-          "value": 134.78,
-          "medianMs": 1.945,
-          "p95Ms": 2.091
+      "label": "WAV PCM16 I/O",
+      "title": "16 Bit Stereo WAV Encode + Decode (MSamples/s, higher is better)",
+      "unit": "MS/s",
+      "lowerIsBetter": false,
+      "note": "229.15 MSamples/s pure up RIFF WAV serializer and parser.",
+      "rows": [
+        {
+          "lang": "Rust (-O3 native)",
+          "value": 432.3
         },
-        "cpp": {
-          "value": 125.22,
-          "medianMs": 2.0934,
-          "p95Ms": 3.6339
+        {
+          "lang": "up.audio (-O3)",
+          "value": 229.15,
+          "highlight": true
         },
-        "rust": {
-          "value": 287.5,
-          "medianMs": 0.9118,
-          "p95Ms": 1.0502
+        {
+          "lang": "C++20 (-O3 native)",
+          "value": 193.18
         },
-        "go": {
-          "value": 96.38,
-          "medianMs": 2.7198,
-          "p95Ms": 3.3448
+        {
+          "lang": "Java 21 JIT",
+          "value": 124.09
         },
-        "java": {
-          "value": 79.72,
-          "medianMs": 3.2884,
-          "p95Ms": 3.3974
+        {
+          "lang": "Go",
+          "value": 114.19
         }
-      },
-      "speedupVs": {
-        "cpp": 1.08,
-        "rust": 0.47,
-        "go": 1.4,
-        "java": 1.69
-      }
+      ]
     }
   ]
 }

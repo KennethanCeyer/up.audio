@@ -1,255 +1,161 @@
 import { useState } from 'react'
-import { CodeBlock, CopyButton, Tabs } from 'wrapup'
+import { AsciiHeroCanvas, CopyButton, ShowcaseMarquee } from 'wrapup'
+import { BenchmarkChart } from '../components/BenchmarkChart.upx'
+import { SponsorSection } from '../components/SponsorSection.upx'
 import { TermrecCastPlayer } from '../components/TermrecCastPlayer.upx'
 import { WaveformAudioPlayer } from '../components/WaveformAudioPlayer.upx'
-import { BenchmarkChart } from '../components/BenchmarkChart.upx'
 import { AUDIO_DEMOS } from '../data/demos.upx'
-import { BENCHMARK_DATA } from '../data/benchmarks.upx'
+import { SHOWCASE_EXAMPLES } from '../data/examples.upx'
 import { REFERENCE_STATS } from '../data/reference.upx'
 
-const SHOWCASE_TABS = [
+const CAPABILITIES = [
     {
-        id: "synth",
-        label: "Synthesis",
-        code: `import mod
-
-func main() {
-    sr = 44100
-    chord = synthChordFm([60.0, 64.0, 67.0, 71.0], 2.0, sr, 2.0, 2.5)
-    pluck = karplusStrong(220.0, 1.5, sr, 0.996, 42)
-    mix = chord.mixAt(pluck, 0, 0.6).toStereo(0.0)
-    _ = saveWav("synth.wav", fxLimiter(mix, -0.5))
-}`,
-        caption: "PolyBLEP oscillators, 2 operator FM voices, polyphonic chords, and Karplus-Strong plucked strings."
+        icon: "ri-sound-module-line",
+        title: "PolyBLEP and FM Synth",
+        desc: "Band-limited oscillators, 2 operator FM voices, polyphonic chords, Karplus-Strong plucks, ADSR, and LFO."
     },
     {
-        id: "filter",
-        label: "Filters",
-        code: `import mod
-
-func main() {
-    sr = 44100
-    saw = oscSaw(110.0, 1.5, sr, 0.75)
-    lp = biquadLowpass(1400.0, 0.707, sr).process(saw)
-    moog = moogLadderLowpass(lp, 900.0, 0.55)
-    kern = firLowpassKernel(2400.0, sr, 65)
-    _ = saveWav("filtered.wav", applyFir(moog, kern))
-}`,
-        caption: "RBJ Biquad sections, 4 pole resonant Moog ladder lowpass, and symmetric windowed-sinc FIR kernels."
+        icon: "ri-equalizer-line",
+        title: "Biquad, Moog, and FIR",
+        desc: "RBJ Biquad sections, 3 band parametric EQ, 4 pole resonant Moog ladder lowpass, and linear-phase FIR."
     },
     {
-        id: "dsp",
-        label: "Spectral DSP",
-        code: `import mod
-
-func main() {
-    sr = 44100
-    sig = oscFm(440.0, 2.0, 3.0, 1.0, sr, 0.7)
-    spec = stft(sig, 1024, 512)
-    coeffs = mfcc(sig, 1024, 512, 40, 13)
-    f0 = detectPitchAutocorr(sig, 80.0, 1000.0)
-    print("frames:", spec.frames, "mfcc:", len(coeffs[0]), "f0:", formatFloat(f0, 1))
-}`,
-        caption: "In-place radix 2 FFT/IFFT, STFT, HTK Mel filterbanks, MFCC extraction, and pitch tracking."
+        icon: "ri-pulse-line",
+        title: "STFT, MFCC, and YIN",
+        desc: "Radix 2 FFT/IFFT, STFT, 40 band Mel spectrograms, MFCC extraction, onset detection, and YIN pitch tracking."
     },
     {
-        id: "fx",
-        label: "Studio FX",
-        code: `import mod
-
-func main() {
-    sr = 44100
-    dry = synthChordFm([60.0, 64.0, 67.0], 1.5, sr, 2.0, 2.2).toStereo(0.0)
-    wet = fxReverb(fxDelay(dry, 0.25, 0.35, 0.25), 0.72, 0.35, 0.30)
-    master = fxLimiter(fxCompressor(wet, -12.0, 4.0, 10.0, 100.0, 2.0), -0.5)
-    _ = saveWav("master.wav", master)
-}`,
-        caption: "Delay, Schroeder reverb, LFO chorus, linked stereo compressor, limiter, saturation, and AudioMixer."
-    },
-    {
-        id: "codec",
-        label: "Codecs",
-        code: `import mod
-
-func main() {
-    sr = 44100
-    sig = oscSine(440.0, 1.0, sr, 0.8).toStereo(0.0)
-    _ = saveWav("pcm16.wav", sig)
-    _ = saveWavFloat("ieee32.wav", sig)
-    _ = saveAu("sun.au", sig)
-    _ = saveUpaud("lossless.upaud", sig)
-}`,
-        caption: "Pure up codecs for 16 bit PCM WAV, 32 bit IEEE float WAV, Sun/NeXT AU, and lossless .upaud."
+        icon: "ri-disc-line",
+        title: "Studio FX and Codecs",
+        desc: "Schroeder reverb, delay, chorus, flanger, compressor, soft limiter, AudioMixer, WAV, AU, and .upaud."
     }
 ]
 
-const HIGHLIGHT_IDS = ["biquad_lowpass", "fir_64tap", "stft_1024", "synth_fm_ks", "wav_16bit_io"]
-
-export func HomePage({ onNavigate }) {
+export func HomePage({ onNavigate, navigate, theme }) {
     const [activeDemoId, setActiveDemoId] = useState(null)
-    const [showcaseTab, setShowcaseTab] = useState("synth")
-
-    const activeShowcase = SHOWCASE_TABS.find((t) => t.id === showcaseTab) || SHOWCASE_TABS[0]
-    const highlightBenchmarks = BENCHMARK_DATA.benchmarks.filter((b) => HIGHLIGHT_IDS.includes(b.id))
+    const navFn = navigate || onNavigate
 
     const go = (path) => (e) => {
-        if onNavigate {
+        if navFn {
             e.preventDefault()
-            onNavigate(path)
+            navFn(path)
         }
     }
 
-    return <div className="audio-home">
-        <section className="audio-hero">
-            <div className="audio-container">
-                <div className="audio-hero-grid">
-                    <div className="audio-hero-copy">
-                        <div className="audio-kicker">upkg Official Package</div>
-                        <h1 className="audio-hero-title">Audio DSP and synthesis in native up</h1>
-                        <p className="audio-hero-lead">
-                            Multi-channel buffers, PolyBLEP and FM synthesis, Biquad and FIR filters, FFT/STFT/MFCC analysis, studio effects, and WAV/AU codecs for native up applications.
-                        </p>
-                        <div className="audio-install-row">
-                            <code className="audio-install-cmd">up pkg add up.audio</code>
-                            <CopyButton text="up pkg add up.audio" label="Copy" />
+    return <div>
+        <section className="eco-hero-wrap">
+            <AsciiHeroCanvas theme={theme} glyphs="._-~=+*|" cellSize={26} className="eco-hero-canvas" />
+            <div className="eco-hero-inner">
+                <div className="eco-hero-copy">
+                    <span className="eco-kicker">up.audio v0.1.0 | Pure up + LLVM 18</span>
+                    <h1 className="eco-h1">Native audio synthesis, DSP, and codecs.</h1>
+                    <p className="eco-lead">
+                        Float64 audio buffers, PolyBLEP and Karplus-Strong synthesis, Biquad and Moog filters, STFT/MFCC analysis, studio FX, and native WAV, AU, and .upaud codecs.
+                    </p>
+                    <div className="eco-install-bar">
+                        <span className="eco-install-cmd">up pkg add up.audio</span>
+                        <CopyButton text="up pkg add up.audio" />
+                    </div>
+                    <div className="eco-hero-actions">
+                        <a href="/examples" onClick={go("/examples")} className="eco-btn-primary">
+                            <i className="ri-headphone-line" aria-hidden="true" />
+                            <span>Listen to Examples</span>
+                        </a>
+                        <a href="/docs" onClick={go("/docs")} className="eco-btn-secondary">
+                            <i className="ri-book-open-line" aria-hidden="true" />
+                            <span>Read Docs</span>
+                        </a>
+                        <a href="/playground" onClick={go("/playground")} className="eco-btn-secondary">
+                            <i className="ri-equalizer-line" aria-hidden="true" />
+                            <span>Filter Studio</span>
+                        </a>
+                    </div>
+                    <div className="eco-hero-stats">
+                        <div className="eco-stat">
+                            <span className="eco-stat-val">971x RT</span>
+                            <span className="eco-stat-lbl">FM + Karplus Synth</span>
                         </div>
-                        <div className="audio-hero-actions">
-                            <a href="/docs/install" onClick={go("/docs/install")} className="audio-primary-btn">
-                                <i className="ri-book-open-line" aria-hidden="true" />
-                                <span>Get Started</span>
-                            </a>
-                            <a href="/playground" onClick={go("/playground")} className="audio-secondary-btn">
-                                <i className="ri-equalizer-line" aria-hidden="true" />
-                                <span>Open DSP Studio</span>
-                            </a>
-                            <a href="/reference" onClick={go("/reference")} className="audio-ghost-btn">
-                                <span>API Reference ({String(REFERENCE_STATS.totalSymbols)})</span>
-                            </a>
+                        <div className="eco-stat">
+                            <span className="eco-stat-val">{String(REFERENCE_STATS.totalSymbols)}</span>
+                            <span className="eco-stat-lbl">Documented APIs (100%)</span>
                         </div>
-                        <div className="audio-stat-strip">
-                            <div className="audio-stat-item">
-                                <span className="audio-stat-val">151.3 MS/s</span>
-                                <span className="audio-stat-lbl">Biquad throughput</span>
-                            </div>
-                            <div className="audio-stat-item">
-                                <span className="audio-stat-val">13.8 us</span>
-                                <span className="audio-stat-lbl">1024 pt STFT frame</span>
-                            </div>
-                            <div className="audio-stat-item">
-                                <span className="audio-stat-val">626x RT</span>
-                                <span className="audio-stat-lbl">FM + Karplus synth</span>
-                            </div>
-                            <div className="audio-stat-item">
-                                <span className="audio-stat-val">{String(REFERENCE_STATS.totalSymbols)} APIs</span>
-                                <span className="audio-stat-lbl">Across {String(REFERENCE_STATS.moduleCount)} modules</span>
-                            </div>
+                        <div className="eco-stat">
+                            <span className="eco-stat-val">0 B</span>
+                            <span className="eco-stat-lbl">Memory Leaks</span>
                         </div>
                     </div>
+                </div>
 
-                    <div className="audio-hero-terminal">
-                        <TermrecCastPlayer src="/demos/audio_cli.cast" title="up.audio" autoplay={true} loop={true} />
-                    </div>
+                <div className="eco-hero-media">
+                    <TermrecCastPlayer theme={theme} />
                 </div>
             </div>
         </section>
 
-        <section id="demos" className="audio-section">
-            <div className="audio-container">
-                <div className="audio-section-head">
-                    <div>
-                        <h2 className="audio-section-title">Synthesized Audio Demos</h2>
-                        <p className="audio-section-sub">
-                            Every track below was synthesized directly by up.audio to 16 bit PCM WAV. Play, scrub the waveform, or open the live Biquad filter studio.
-                        </p>
-                    </div>
-                    <a href="/playground" onClick={go("/playground")} className="audio-secondary-btn">
-                        <i className="ri-sliders-line" aria-hidden="true" />
-                        <span>Live Biquad Filter Studio</span>
-                    </a>
-                </div>
-                <div className="audio-demo-stack">
-                    {AUDIO_DEMOS.map((demo) => (
-                        <WaveformAudioPlayer
-                            key={demo.id}
-                            demo={demo}
-                            activeId={activeDemoId}
-                            onActivate={setActiveDemoId}
-                        />
-                    ))}
-                </div>
-            </div>
-        </section>
+        <ShowcaseMarquee
+            id="showcase"
+            projects={SHOWCASE_EXAMPLES}
+            theme={theme}
+            eyebrow="Audio Showcase"
+            title="Six synthesized audio and spectral demos."
+            lead="Every waveform, spectrogram, and 44.1 kHz stereo WAV track is produced directly by runnable code under examples/."
+            hint="Drag or pause to inspect each audio pipeline"
+        />
 
-        <section className="audio-section audio-section-alt">
-            <div className="audio-container">
-                <div className="audio-section-head">
+        <section id="demos" className="eco-section">
+            <div className="eco-container">
+                <div className="eco-section-head">
                     <div>
-                        <h2 className="audio-section-title">Modular DSP Architecture</h2>
-                        <p className="audio-section-sub">
-                            Inspect concise recipes across all six signal processing modules.
-                        </p>
+                        <p className="eco-eyebrow">Interactive Listening Room</p>
+                        <h2 className="eco-h2">Play real 44.1 kHz stereo tracks synthesized by up.audio.</h2>
                     </div>
-                    <a href="/reference" onClick={go("/reference")} className="audio-ghost-btn">
-                        <span>Browse all {String(REFERENCE_STATS.totalSymbols)} symbols</span>
+                    <a href="/examples" onClick={go("/examples")} className="eco-btn-secondary">
+                        <span>All 6 Examples</span>
                         <i className="ri-arrow-right-line" aria-hidden="true" />
                     </a>
                 </div>
-                <div className="audio-showcase-box">
-                    <Tabs
-                        tabs={SHOWCASE_TABS.map((t) => ({ id: t.id, label: t.label }))}
-                        activeId={showcaseTab}
-                        onChange={setShowcaseTab}
-                    />
-                    <p className="audio-showcase-caption">{activeShowcase.caption}</p>
-                    <CodeBlock code={activeShowcase.code} lang="up" title={activeShowcase.label + ".up"} />
+                <div className="eco-examples-grid">
+                    {AUDIO_DEMOS.map((demo) => <WaveformAudioPlayer
+                        key={demo.id}
+                        demo={demo}
+                        isActive={activeDemoId === demo.id}
+                        onActivate={setActiveDemoId}
+                    />)}
                 </div>
             </div>
         </section>
 
-        <section className="audio-section">
-            <div className="audio-container">
-                <div className="audio-section-head">
+        <section className="eco-section eco-section-muted">
+            <div className="eco-container">
+                <div className="eco-section-head">
                     <div>
-                        <h2 className="audio-section-title">Measured Native Performance</h2>
-                        <p className="audio-section-sub">
-                            Benchmarked with up -O3 against C++20, Rust, Go, and Java 21 on {BENCHMARK_DATA.environment.cpu}.
+                        <p className="eco-eyebrow">Standard Hardware Benchmarks</p>
+                        <h2 className="eco-h2">Measured on isolated GCP n2-standard-8.</h2>
+                        <p className="eco-sub">
+                            Intel Ice Lake 8 vCPU VM with identical numerical checksums across up.audio, SciPy 1.18.1, C++20, Rust, Go, and Java 21.
                         </p>
                     </div>
-                    <a href="/benchmarks" onClick={go("/benchmarks")} className="audio-secondary-btn">
+                    <a href="/benchmarks" onClick={go("/benchmarks")} className="eco-btn-secondary">
+                        <span>Full Benchmarks</span>
                         <i className="ri-bar-chart-horizontal-line" aria-hidden="true" />
-                        <span>Full Benchmark Suite</span>
                     </a>
                 </div>
-                <BenchmarkChart items={highlightBenchmarks} mode="cpp" />
+                <BenchmarkChart compact={true} />
             </div>
         </section>
 
-        <section className="audio-section audio-section-alt">
-            <div className="audio-container">
-                <div className="audio-sponsor-strip">
-                    <div className="audio-sponsor-brand">
-                        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" aria-hidden="true">
-                            <path d="M12 20.25L4.8 13.4C2.9 11.6 2.9 8.6 4.8 6.8C6.6 5.1 9.5 5.2 11.2 7L12 7.8L12.8 7C14.5 5.2 17.4 5.1 19.2 6.8C21.1 8.6 21.1 11.6 19.2 13.4L12 20.25Z" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round" />
-                        </svg>
-                        <div>
-                            <h2 className="audio-sponsor-title">Open Source and Sponsors</h2>
-                            <p className="audio-sponsor-text">
-                                up.audio is Apache-2.0 licensed and maintained independently alongside the up compiler and standard packages. Sponsorship supports native DSP primitives, codecs, and cross-platform CI runners.
-                            </p>
-                        </div>
-                    </div>
-                    <div className="audio-sponsor-cta">
-                        <a href="https://github.com/sponsors/KennethanCeyer" target="_blank" rel="noopener noreferrer" className="audio-primary-btn">
-                            <i className="ri-heart-line" aria-hidden="true" />
-                            <span>Sponsor on GitHub</span>
-                        </a>
-                        <a href="https://github.com/KennethanCeyer/up.audio" target="_blank" rel="noopener noreferrer" className="audio-secondary-btn">
-                            <i className="ri-github-fill" aria-hidden="true" />
-                            <span>Star Repository</span>
-                        </a>
-                    </div>
+        <section className="eco-section">
+            <div className="eco-container">
+                <div className="eco-cap-grid">
+                    {CAPABILITIES.map((cap) => <div key={cap.title} className="eco-cap-item">
+                        <i className={cap.icon + " eco-cap-icon"} aria-hidden="true" />
+                        <h3 className="eco-cap-title">{cap.title}</h3>
+                        <p className="eco-cap-desc">{cap.desc}</p>
+                    </div>)}
                 </div>
             </div>
         </section>
+
+        <SponsorSection pkgName="up.audio" repoUrl="https://github.com/KennethanCeyer/up.audio" />
     </div>
 }

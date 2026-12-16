@@ -11,7 +11,7 @@ import fx
 ##
 ## @return Semantic version string such as "0.1.0".
 ## @example
-## import mod
+## import up.audio
 ## func main() {
 ##     print(upAudioVersion())
 ## }

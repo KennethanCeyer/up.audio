@@ -131,7 +131,7 @@ func oscTriangle(freq: float, duration: float, sr: int, amp: float) -> AudioBuff
 ## @param amp Peak amplitude.
 ## @return Mono AudioBuffer containing the FM voice.
 ## @example
-## import mod
+## import up.audio
 ## func main() {
 ##     ep = oscFm(261.63, 2.0, 3.5, 0.25, 44100, 0.7)
 ##     print(ep.frames, formatFloat(ep.peak(), 3))
@@ -273,7 +273,7 @@ func applyAdsr(buf: AudioBuffer, attack: float, decay: float, sustain: float, re
 ## @param modIndex Initial FM modulation index.
 ## @return Mono AudioBuffer containing the summed polyphonic chord.
 ## @example
-## import mod
+## import up.audio
 ## func main() {
 ##     chord = synthChordFm([60.0, 64.0, 67.0, 71.0], 0.25, 44100, 2.0, 2.5)
 ##     print(chord.frames, formatFloat(chord.peak(), 3))

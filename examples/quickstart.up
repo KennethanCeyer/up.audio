@@ -1,4 +1,4 @@
-import mod
+import up.audio
 
 func main() {
     sr = 44100

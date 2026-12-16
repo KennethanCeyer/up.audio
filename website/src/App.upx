@@ -14,6 +14,7 @@ import {
 } from 'wrapup'
 import { HomePage } from './pages/HomePage.upx'
 import { DocsPage } from './pages/DocsPage.upx'
+import { ExamplesPage } from './pages/ExamplesPage.upx'
 import { PlaygroundPage } from './pages/PlaygroundPage.upx'
 import { ReferencePage } from './pages/ReferencePage.upx'
 import { BenchmarksPage } from './pages/BenchmarksPage.upx'
@@ -34,7 +35,10 @@ const ECOSYSTEM_SITES = [
     { label: "coffee-bun", href: "https://coffee-bun.uplang.dev" },
     { label: "wrapup", href: "https://wrapup.uplang.dev" },
     { label: "milo", href: "https://milo.uplang.dev" },
-    { label: "up.audio", href: "https://audio.uplang.dev", current: true }
+    { label: "up.num", href: "https://num.uplang.dev" },
+    { label: "up.image", href: "https://image.uplang.dev" },
+    { label: "up.audio", href: "https://audio.uplang.dev", current: true },
+    { label: "up.ml", href: "https://ml.uplang.dev" }
 ]
 
 func AudioMark() {
@@ -200,10 +204,12 @@ export func App({ initialPath }) {
         setRoute(target)
     }
 
-    let page = <HomePage onNavigate={navigate} />
+    let page = <HomePage onNavigate={navigate} theme={theme} />
     if route === "/docs" || route.startsWith("/docs/") {
         const slug = route === "/docs" ? "install" : route.slice(6)
         page = <DocsPage slug={slug} navigate={navigate} theme={theme} />
+    } else if route === "/examples" {
+        page = <ExamplesPage theme={theme} />
     } else if route === "/playground" {
         page = <PlaygroundPage />
     } else if route === "/reference" {
@@ -217,6 +223,7 @@ export func App({ initialPath }) {
             brand={{ name: "up.audio", badge: "v0.1", href: "/", logoNode: <AudioMark /> }}
             navItems={[
                 { label: "Docs", href: "/docs", isDocs: true },
+                { label: "Examples", href: "/examples" },
                 { label: "Studio", href: "/playground" },
                 { label: "Reference", href: "/reference" },
                 { label: "Benchmarks", href: "/benchmarks" },
@@ -226,8 +233,9 @@ export func App({ initialPath }) {
             docsGroups={AUDIO_DOC_GROUPS}
             defaultDocSlug="install"
             extraDocsLinks={[
+                { slug: "ex-link", title: "Examples Gallery", subtitle: "6 audio demos with WAV playback", href: "/examples" },
                 { slug: "studio-link", title: "Audio DSP Studio", subtitle: "Live WAV player and Biquad filter", href: "/playground" },
-                { slug: "bench-link", title: "Benchmarks", subtitle: "Performance vs C++20, Rust, Go, Java", href: "/benchmarks" }
+                { slug: "bench-link", title: "Benchmarks", subtitle: "GCP n2-standard-8 results", href: "/benchmarks" }
             ]}
             route={route}
             navigate={navigate}
@@ -243,6 +251,7 @@ export func App({ initialPath }) {
             metaText="Apache-2.0. Built in .upx with uptrans."
             links={[
                 { label: "Docs", href: "/docs" },
+                { label: "Examples", href: "/examples" },
                 { label: "Studio", href: "/playground" },
                 { label: "Reference", href: "/reference" },
                 { label: "Benchmarks", href: "/benchmarks" },

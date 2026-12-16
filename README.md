@@ -4,58 +4,42 @@
 </p>
 
 <p align="center">
-  Native audio DSP, synthesis, spectral analysis, studio effects, and codec library for up.
+  Native audio synthesis, Biquad and Moog filters, STFT/MFCC spectral analysis, studio effects, and WAV, AU, and .upaud codecs for <a href="https://uplang.dev">up</a>.
 </p>
 
 <p align="center">
   <a href="https://github.com/KennethanCeyer/up.audio/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/KennethanCeyer/up.audio/ci.yml?branch=main&style=flat&label=CI&labelColor=222222" alt="CI" /></a>
   <a href="https://github.com/KennethanCeyer/up.audio/releases"><img src="https://img.shields.io/github/v/release/KennethanCeyer/up.audio?style=flat&label=release&labelColor=222222&color=555555" alt="Release" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/github/license/KennethanCeyer/up.audio?style=flat&label=license&labelColor=222222&color=555555" alt="License" /></a>
-  <a href="https://audio.uplang.dev"><img src="https://img.shields.io/badge/docs-audio.uplang.dev-555555?style=flat&labelColor=222222" alt="Live Docs" /></a>
+  <a href="https://audio.uplang.dev"><img src="https://img.shields.io/badge/docs-live-555555?style=flat&labelColor=222222" alt="Live Docs" /></a>
 </p>
 
-![up.audio CLI demo](./docs/assets/demo_dark.svg#gh-dark-mode-only)
-![up.audio CLI demo](./docs/assets/demo_light.svg#gh-light-mode-only)
+![up.audio demo](./docs/assets/demo_dark.svg#gh-dark-mode-only)
+![up.audio demo](./docs/assets/demo_light.svg#gh-light-mode-only)
 
-`up.audio` provides interleaved 64 bit floating point buffers, PolyBLEP and FM synthesis, RBJ Biquad and 3 band parametric EQ filters, radix 2 FFT/STFT/MFCC and YIN pitch analysis, studio effects, and native WAV, AU, and `.upaud` codecs.
+`up.audio` processes float64 multi-channel audio buffers with zero external C audio libraries. Listen to synthesized tracks and explore the interactive Biquad studio at [audio.uplang.dev](https://audio.uplang.dev).
 
-## Signal Pipeline
+## Installation
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/dsp_pipeline_dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/dsp_pipeline_light.svg">
-    <img src="./docs/assets/dsp_pipeline_light.svg" alt="up.audio DSP signal flow diagram" width="840">
-  </picture>
-</p>
-
-Every stage operates on immutable `AudioBuffer` values so synthesis, resampling, filtering, effects chains, spectral analysis, and file export compose cleanly in one binary.
-
-## Installation and Quick Start
-
-Add `up.audio` to your project with [upkg](https://upkg.uplang.dev):
+Install `up.audio` with [upkg](https://upkg.uplang.dev):
 
 ```bash
 up pkg add up.audio
 ```
 
-Or declare the dependency directly in `upkg.toml`:
+Or declare it in `upkg.toml` and run `up pkg install`:
 
 ```toml
-[package]
-name = "my-audio-app"
-version = "0.1.0"
-
 [dependencies]
 "up.audio" = "0.1.0"
 ```
 
-Requires `up` 0.2.0 or newer. See [uplang.dev](https://uplang.dev) if you have not installed the `up` toolchain yet.
+## Quick Start
 
-Create `main.up` to synthesize a polyphonic FM chord, apply 3 band parametric EQ and Schroeder reverb, estimate pitch with YIN, and save a 16 bit stereo WAV file:
+Synthesize an FM chord, apply 3 band EQ and Schroeder reverb, estimate pitch with YIN, and save a 16 bit stereo WAV in `main.up`:
 
 ```up
-import mod
+import up.audio
 
 func main() {
     sr = 44100
@@ -65,83 +49,65 @@ func main() {
     written = saveWav("chord_master.wav", master)
 
     pitch = pitchEstimateYin(oscSine(440.0, 0.2, sr, 0.8), 80.0, 1000.0, 0.15)
-    print("wrote bytes:", written, "frames:", master.frames)
-    print("peak:", formatFloat(master.peak(), 3), "rmsDb:", formatFloat(master.rmsDb(), 2))
-    print("yin pitch:", formatFloat(pitch, 2), "Hz")
+    print("wrote bytes:", written, "frames:", master.frames, "yin pitch:", formatFloat(pitch, 2), "Hz")
 }
 ```
 
-Run it with `up run -O2 main.up`:
+Run with optimization enabled:
 
-```text
-wrote bytes: 264644 frames: 66150
-peak: 0.941 rmsDb: -13.82
-yin pitch: 440.00 Hz
+```bash
+up run -O3 main.up
 ```
 
-### Troubleshooting
+## Examples and Audio Demos
 
-| Symptom | Cause | Resolution |
-| :--- | :--- | :--- |
-| `audioFftInPlace` length mismatch | Input buffer length is not a power of 2 | Pad arrays to 256, 512, 1024, 2048, or 4096 samples |
-| `AudioBuffer.concat` error | Channel count or sample rate differs | Align buffers with `toStereo(0.0)` and `resampleSinc(targetSr, 8)` |
-| Silent WAV output | Gain or amplitude is near 0.0 | Check `buf.peak()` or normalize with `buf.normalizeLufs(-14.0)` |
+Play every synthesized 44.1 kHz stereo WAV track in the browser at [audio.uplang.dev/examples](https://audio.uplang.dev/examples), or inspect each runnable folder under [examples/](./examples/README.md).
 
-## Interactive Audio Demos and Spectrogram
+| Demo Folder | Waveform Preview | Raw WAV |
+| --- | --- | --- |
+| [FM Polyphonic Chords](./examples/01_fm_chords/) | <a href="https://audio.uplang.dev/examples#01_fm_chords"><img src="./examples/01_fm_chords/waveform_dark.svg#gh-dark-mode-only" width="320" alt="FM Chords waveform" /><img src="./examples/01_fm_chords/waveform_light.svg#gh-light-mode-only" width="320" alt="FM Chords waveform" /></a> | [fm_chords.wav](./examples/01_fm_chords/fm_chords.wav) |
+| [Karplus-Strong Pluck](./examples/02_karplus_pluck/) | <a href="https://audio.uplang.dev/examples#02_karplus_pluck"><img src="./examples/02_karplus_pluck/waveform_dark.svg#gh-dark-mode-only" width="320" alt="Karplus Arpeggio waveform" /><img src="./examples/02_karplus_pluck/waveform_light.svg#gh-light-mode-only" width="320" alt="Karplus Arpeggio waveform" /></a> | [karplus_arp.wav](./examples/02_karplus_pluck/karplus_arp.wav) |
+| [Moog Ladder Synth](./examples/03_moog_synth/) | <a href="https://audio.uplang.dev/examples#03_moog_synth"><img src="./examples/03_moog_synth/waveform_dark.svg#gh-dark-mode-only" width="320" alt="Moog Synth waveform" /><img src="./examples/03_moog_synth/waveform_light.svg#gh-light-mode-only" width="320" alt="Moog Synth waveform" /></a> | [moog_synth.wav](./examples/03_moog_synth/moog_synth.wav) |
+| [Studio FX Chain](./examples/04_studio_fx_chain/) | <a href="https://audio.uplang.dev/examples#04_studio_fx_chain"><img src="./examples/04_studio_fx_chain/waveform_dark.svg#gh-dark-mode-only" width="320" alt="FX Chain waveform" /><img src="./examples/04_studio_fx_chain/waveform_light.svg#gh-light-mode-only" width="320" alt="FX Chain waveform" /></a> | [fx_showcase.wav](./examples/04_studio_fx_chain/fx_showcase.wav) |
 
-Click any waveform preview below to open the live browser player and interactive Biquad filter studio on [audio.uplang.dev/#demos](https://audio.uplang.dev/#demos), or download the raw 44.1 kHz stereo WAV files directly.
-
-| Track | Waveform Preview (Click to Play Live) | Raw WAV |
-| :--- | :--- | :--- |
-| **FM Polyphonic Chords** | <a href="https://audio.uplang.dev/#demos"><picture><source media="(prefers-color-scheme: dark)" srcset="./docs/assets/fm_chords_wave.svg"><source media="(prefers-color-scheme: light)" srcset="./docs/assets/fm_chords_wave_light.svg"><img src="./docs/assets/fm_chords_wave_light.svg" width="320" alt="FM Chords waveform" /></picture></a> | [fm_chords.wav](./docs/assets/fm_chords.wav) |
-| **Karplus-Strong Arpeggio** | <a href="https://audio.uplang.dev/#demos"><picture><source media="(prefers-color-scheme: dark)" srcset="./docs/assets/karplus_arp_wave.svg"><source media="(prefers-color-scheme: light)" srcset="./docs/assets/karplus_arp_wave_light.svg"><img src="./docs/assets/karplus_arp_wave_light.svg" width="320" alt="Karplus Arpeggio waveform" /></picture></a> | [karplus_arp.wav](./docs/assets/karplus_arp.wav) |
-| **Moog Ladder Synth** | <a href="https://audio.uplang.dev/#demos"><picture><source media="(prefers-color-scheme: dark)" srcset="./docs/assets/moog_synth_wave.svg"><source media="(prefers-color-scheme: light)" srcset="./docs/assets/moog_synth_wave_light.svg"><img src="./docs/assets/moog_synth_wave_light.svg" width="320" alt="Moog Synth waveform" /></picture></a> | [moog_synth.wav](./docs/assets/moog_synth.wav) |
-| **FX Chain Dry vs Wet** | <a href="https://audio.uplang.dev/#demos"><picture><source media="(prefers-color-scheme: dark)" srcset="./docs/assets/fx_showcase_wave.svg"><source media="(prefers-color-scheme: light)" srcset="./docs/assets/fx_showcase_wave_light.svg"><img src="./docs/assets/fx_showcase_wave_light.svg" width="320" alt="FX Showcase waveform" /></picture></a> | [fx_showcase.wav](./docs/assets/fx_showcase.wav) |
-
-Below is a 40 band Mel spectrogram of `fm_chords.wav` rendered natively by `up.audio` via `renderSpectrogramSvg`:
+Additional folders: [Spectral Analysis (Mel Spectrogram and MFCC)](./examples/05_spectral_analysis/) and [Codecs and Multi-Track Mixer](./examples/06_codecs_and_mixer/).
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/spectrogram_dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/spectrogram_light.svg">
-    <img src="./docs/assets/spectrogram_light.svg" alt="Mel spectrogram rendered by up.audio" width="640">
-  </picture>
+  <img src="./examples/05_spectral_analysis/spectrogram_dark.svg#gh-dark-mode-only" width="640" alt="40 band Mel spectrogram rendered by up.audio" />
+  <img src="./examples/05_spectral_analysis/spectrogram_light.svg#gh-light-mode-only" width="640" alt="40 band Mel spectrogram rendered by up.audio" />
 </p>
-
-## Filter and Codec Reference
-
-| Filter or Codec | Characteristics | Key Functions |
-| :--- | :--- | :--- |
-| RBJ Biquad IIR | 12 dB/oct lowpass, highpass, bandpass, notch, peaking, low/high shelf | `biquadLowpass`, `biquadPeaking`, `eqThreeBand` |
-| Moog Ladder and FIR | 24 dB/oct resonant 4 pole ladder and linear phase windowed-sinc FIR | `moogLadderLowpass`, `firLowpassKernel`, `applyFir` |
-| RIFF WAV | 16 bit signed PCM and 32 bit IEEE float, mono or multi-channel | `saveWav`, `saveWavFloat`, `loadWav` |
-| Sun/NeXT AU and `.upaud` | 16 bit big endian AU and lossless delta plus zlib `.upaud` | `saveAu`, `loadAu`, `saveUpaud`, `loadUpaud` |
 
 ## Benchmarks
 
-Measured on Intel Xeon 2.20 GHz (4 vCPU, Linux x86_64) comparing `up.audio` (`-O3`) against C++20 (`clang++ -O3 -march=native`), Rust (`rustc -C opt-level=3 -C target-cpu=native`), Go (`go build`), and Java 21 (HotSpot C2) on identical float64 workloads. Interactive charts live at [audio.uplang.dev/benchmarks](https://audio.uplang.dev/benchmarks).
+Measured on an isolated ephemeral GCP `n2-standard-8` VM (Intel Ice Lake Xeon 2.60GHz, 8 vCPU, 32 GB RAM, Ubuntu 24.04) with verified numerical checksums across all languages and SciPy 1.18.1 ([CI run](https://github.com/KennethanCeyer/up/actions/runs/49846533007)).
 
-| Benchmark | up.audio (-O3) | C++20 (-O3) | Rust (release) | Go 1.27 | Java 21 (JIT) | Unit |
-| :--- | ---: | ---: | ---: | ---: | ---: | :--- |
-| Biquad Lowpass IIR (262,144 samples) | **151.27** | 161.97 | 150.51 | 132.83 | 78.68 | MSamples/s |
-| 65 Tap Windowed-Sinc FIR (65,536 samples) | **17.64** | 14.72 | 14.22 | 11.16 | 9.51 | MSamples/s |
-| STFT 1024 Point Radix 2 FFT (253 frames) | **13.75** | 23.15 | 27.04 | 36.60 | 32.33 | us/frame (lower is faster) |
-| Polyphonic FM + Karplus-Strong (2.0 s) | **625.98** | 155.24 | 200.11 | 148.92 | 134.85 | x RT |
-| WAV 16 Bit PCM Roundtrip (262,144 samples) | **134.78** | 125.22 | 287.50 | 96.38 | 79.72 | MSamples/s |
+<p align="center">
+  <img src="./docs/assets/bench_n2_dark.svg#gh-dark-mode-only" width="820" alt="up.audio GCP n2-standard-8 benchmarks" />
+  <img src="./docs/assets/bench_n2_light.svg#gh-light-mode-only" width="820" alt="up.audio GCP n2-standard-8 benchmarks" />
+</p>
+
+<details>
+<summary><strong>Full Measured Results on GCP n2-standard-8</strong></summary>
+
+| Workload | Metric | `up.audio` (`-O3`) | C++20 (`-O3 native`) | Rust (`-O3 native`) | Go | Java 21 JIT | SciPy 1.18.1 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Biquad Lowpass IIR | MSamples/s (higher) | **186.85** | 196.92 | 190.35 | 156.92 | 114.48 | 137.55 |
+| 64 Tap FIR Filter | MSamples/s (higher) | **32.67** | 17.16 | 20.51 | 15.80 | 15.25 | 57.02 |
+| STFT 1024 (512 hop) | us/frame (lower) | **9.15** | 16.38 | 19.97 | 23.88 | 20.26 | 7.12 |
+| FM + Karplus Synth | x Real-Time (higher) | **970.87** | 298.36 | 369.25 | 236.80 | 211.91 | - |
+| WAV PCM16 I/O | MSamples/s (higher) | **229.15** | 193.18 | 432.30 | 114.19 | 124.09 | - |
+
+</details>
 
 ## Documentation
 
-- Live Documentation and Studio: [audio.uplang.dev](https://audio.uplang.dev)
-- User Guide: [docs/GUIDE.md](./docs/GUIDE.md)
-- API Reference: [docs/REFERENCE.md](./docs/REFERENCE.md)
-
-## Contributing
-
-To run the test suite from a local clone:
-
-```bash
-up test tests/
-```
+| Resource | Link |
+| --- | --- |
+| Live Website | [audio.uplang.dev](https://audio.uplang.dev) |
+| Examples Gallery | [examples/](./examples/README.md) |
+| User Guide | [docs/GUIDE.md](./docs/GUIDE.md) |
+| API Reference (100% Coverage) | [docs/REFERENCE.md](./docs/REFERENCE.md) |
+| Interactive Benchmarks | [audio.uplang.dev/benchmarks](https://audio.uplang.dev/benchmarks) |
 
 ## License
 

@@ -1,0 +1,26 @@
+# Karplus-Strong Plucked Arpeggio: Physical Modeling + Stereo Panning + Delay
+# Run from repo root: up run -O3 examples/02_karplus_pluck/main.up
+
+import bytes
+import file
+import up.audio
+
+func main() {
+    sr = 44100
+    notes = [52.0, 59.0, 64.0, 67.0, 71.0, 67.0, 64.0, 59.0, 55.0, 62.0, 67.0, 71.0]
+    mixer = AudioMixer(sr)
+    for i in range(len(notes)) {
+        hz = midiToFreq(notes[i])
+        pluck = karplusStrong(hz, 0.75, sr, 0.996, 100 + i * 17)
+        panPos = -0.5 + float(i % 4) * 0.33
+        mixer.addTrack(pluck, 0.72, panPos, float(i) * 0.22)
+    }
+
+    raw = mixer.render()
+    out = fxSoftLimiter(fxReverb(fxDelay(raw, 0.22, 0.35, 0.28), 0.55, 0.40, 0.25), -0.5, 3.0).fadeOut(0.30)
+
+    wavBytes = saveWav("examples/02_karplus_pluck/karplus_arp.wav", out)
+    _ = file.writeBytes("examples/02_karplus_pluck/waveform_dark.svg", bytes.fromStr(renderWaveformSvg(out, 640, 160, "#ffffff", "#0a0a0a")))
+    _ = file.writeBytes("examples/02_karplus_pluck/waveform_light.svg", bytes.fromStr(renderWaveformSvg(out, 640, 160, "#101216", "#fafafa")))
+    print("wav_bytes:", wavBytes, "frames:", out.frames, "peak:", formatFloat(out.peak(), 3), "rms_db:", formatFloat(out.rmsDb(), 2))
+}

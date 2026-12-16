@@ -1,0 +1,3 @@
+stft_frames: 102 bins: 513
+mfcc_frames: 102 mfcc_dim: 13
+yin_pitch_hz: 440.02

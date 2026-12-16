@@ -1,0 +1,124 @@
+// Auto-generated from runnable examples/*/main.up and verified stdout outputs.
+
+export const SHOWCASE_EXAMPLES = [
+    {
+        "id": "01_fm_chords",
+        "category": "FM Chords",
+        "name": "Polyphonic FM Electric Piano",
+        "summary": "Synthesize a 4 chord 2 operator FM progression through chorus, reverb, and limiter.",
+        "platforms": [
+            "FM",
+            "Chorus",
+            "WAV"
+        ],
+        "thumbDark": "/examples/01_fm_chords/waveform_dark.svg",
+        "thumbLight": "/examples/01_fm_chords/waveform_light.svg",
+        "audioSrc": "/examples/01_fm_chords/fm_chords.wav",
+        "runCmd": "up run -O3 examples/01_fm_chords/main.up",
+        "repoPath": "examples/01_fm_chords/main.up",
+        "href": "/examples#01_fm_chords",
+        "githubUrl": "https://github.com/KennethanCeyer/up.audio/tree/main/examples/01_fm_chords",
+        "code": "# FM Polyphonic Chords: 2-Operator FM Electric Piano Progression + Chorus & Reverb\n# Run from repo root: up run -O3 examples/01_fm_chords/main.up\n\nimport bytes\nimport file\nimport up.audio\n\nfunc main() {\n    sr = 44100\n    c1 = synthChordFm([60.0, 64.0, 67.0, 71.0], 0.85, sr, 2.0, 2.8)\n    c2 = synthChordFm([57.0, 60.0, 64.0, 67.0], 0.85, sr, 2.0, 2.4)\n    c3 = synthChordFm([53.0, 57.0, 60.0, 64.0], 0.85, sr, 2.0, 2.2)\n    c4 = synthChordFm([55.0, 59.0, 62.0, 65.0], 0.95, sr, 2.0, 2.6)\n\n    stereo = c1.concat(c2).concat(c3).concat(c4).toStereo(0.0)\n    wet = fxReverb(fxChorus(stereo, 1.2, 3.2, 0.35), 0.65, 0.35, 0.32)\n    out = fxSoftLimiter(wet, -0.5, 3.0).fadeIn(0.02).fadeOut(0.25)\n\n    wavBytes = saveWav(\"examples/01_fm_chords/fm_chords.wav\", out)\n    _ = file.writeBytes(\"examples/01_fm_chords/waveform_dark.svg\", bytes.fromStr(renderWaveformSvg(out, 640, 160, \"#ffffff\", \"#0a0a0a\")))\n    _ = file.writeBytes(\"examples/01_fm_chords/waveform_light.svg\", bytes.fromStr(renderWaveformSvg(out, 640, 160, \"#101216\", \"#fafafa\")))\n    print(\"wav_bytes:\", wavBytes, \"frames:\", out.frames, \"peak:\", formatFloat(out.peak(), 3), \"rms_db:\", formatFloat(out.rmsDb(), 2))\n}",
+        "output": "wav_bytes: 617444 frames: 154350 peak: 0.388 rms_db: -20.82"
+    },
+    {
+        "id": "02_karplus_pluck",
+        "category": "Karplus Pluck",
+        "name": "Plucked String Arpeggio",
+        "summary": "Physical modeling Karplus-Strong notes panned across an AudioMixer with delay.",
+        "platforms": [
+            "Pluck",
+            "Mixer",
+            "WAV"
+        ],
+        "thumbDark": "/examples/02_karplus_pluck/waveform_dark.svg",
+        "thumbLight": "/examples/02_karplus_pluck/waveform_light.svg",
+        "audioSrc": "/examples/02_karplus_pluck/karplus_arp.wav",
+        "runCmd": "up run -O3 examples/02_karplus_pluck/main.up",
+        "repoPath": "examples/02_karplus_pluck/main.up",
+        "href": "/examples#02_karplus_pluck",
+        "githubUrl": "https://github.com/KennethanCeyer/up.audio/tree/main/examples/02_karplus_pluck",
+        "code": "# Karplus-Strong Plucked Arpeggio: Physical Modeling + Stereo Panning + Delay\n# Run from repo root: up run -O3 examples/02_karplus_pluck/main.up\n\nimport bytes\nimport file\nimport up.audio\n\nfunc main() {\n    sr = 44100\n    notes = [52.0, 59.0, 64.0, 67.0, 71.0, 67.0, 64.0, 59.0, 55.0, 62.0, 67.0, 71.0]\n    mixer = AudioMixer(sr)\n    for i in range(len(notes)) {\n        hz = midiToFreq(notes[i])\n        pluck = karplusStrong(hz, 0.75, sr, 0.996, 100 + i * 17)\n        panPos = -0.5 + float(i % 4) * 0.33\n        mixer.addTrack(pluck, 0.72, panPos, float(i) * 0.22)\n    }\n\n    raw = mixer.render()\n    out = fxSoftLimiter(fxReverb(fxDelay(raw, 0.22, 0.35, 0.28), 0.55, 0.40, 0.25), -0.5, 3.0).fadeOut(0.30)\n\n    wavBytes = saveWav(\"examples/02_karplus_pluck/karplus_arp.wav\", out)\n    _ = file.writeBytes(\"examples/02_karplus_pluck/waveform_dark.svg\", bytes.fromStr(renderWaveformSvg(out, 640, 160, \"#ffffff\", \"#0a0a0a\")))\n    _ = file.writeBytes(\"examples/02_karplus_pluck/waveform_light.svg\", bytes.fromStr(renderWaveformSvg(out, 640, 160, \"#101216\", \"#fafafa\")))\n    print(\"wav_bytes:\", wavBytes, \"frames:\", out.frames, \"peak:\", formatFloat(out.peak(), 3), \"rms_db:\", formatFloat(out.rmsDb(), 2))\n}",
+        "output": "wav_bytes: 559232 frames: 139797 peak: 0.562 rms_db: -22.93"
+    },
+    {
+        "id": "03_moog_synth",
+        "category": "Moog Synth",
+        "name": "Resonant 4 Pole Ladder Bass",
+        "summary": "Detuned PolyBLEP sawtooth bassline shaped by an ADSR and Moog ladder lowpass.",
+        "platforms": [
+            "PolyBLEP",
+            "Moog",
+            "WAV"
+        ],
+        "thumbDark": "/examples/03_moog_synth/waveform_dark.svg",
+        "thumbLight": "/examples/03_moog_synth/waveform_light.svg",
+        "audioSrc": "/examples/03_moog_synth/moog_synth.wav",
+        "runCmd": "up run -O3 examples/03_moog_synth/main.up",
+        "repoPath": "examples/03_moog_synth/main.up",
+        "href": "/examples#03_moog_synth",
+        "githubUrl": "https://github.com/KennethanCeyer/up.audio/tree/main/examples/03_moog_synth",
+        "code": "# Moog Ladder Subtractive Synth: Detuned PolyBLEP Sawtooth + Resonant 4-Pole Filter\n# Run from repo root: up run -O3 examples/03_moog_synth/main.up\n\nimport bytes\nimport file\nimport up.audio\n\nfunc main() {\n    sr = 44100\n    bassNotes = [40.0, 40.0, 43.0, 45.0, 40.0, 47.0, 45.0, 43.0]\n    seq = audioNew(0, 1, sr)\n    env = AdsrEnvelope(0.012, 0.09, 0.65, 0.08)\n\n    for i in range(len(bassNotes)) {\n        hz = midiToFreq(bassNotes[i])\n        saw1 = oscSaw(hz, 0.38, sr, 0.40)\n        saw2 = oscSaw(hz * 1.005, 0.38, sr, 0.32)\n        voice = env.apply(saw1.mixAt(saw2, 0, 1.0))\n        cutoff = 450.0 + float(i % 4) * 280.0\n        seq = seq.concat(moogLadderLowpass(voice, cutoff, 0.25))\n    }\n\n    vib = applyLfoVibrato(seq.toStereo(0.0), 4.5, 1.4)\n    out = fxSoftLimiter(eqThreeBand(fxReverb(vib, 0.45, 0.35, 0.22), 2.5, -1.0, 2.0, 180.0, 3500.0), -0.5, 3.0).fadeOut(0.20)\n\n    wavBytes = saveWav(\"examples/03_moog_synth/moog_synth.wav\", out)\n    _ = file.writeBytes(\"examples/03_moog_synth/waveform_dark.svg\", bytes.fromStr(renderWaveformSvg(out, 640, 160, \"#ffffff\", \"#0a0a0a\")))\n    _ = file.writeBytes(\"examples/03_moog_synth/waveform_light.svg\", bytes.fromStr(renderWaveformSvg(out, 640, 160, \"#101216\", \"#fafafa\")))\n    print(\"wav_bytes:\", wavBytes, \"frames:\", out.frames, \"peak:\", formatFloat(out.peak(), 3), \"rms_db:\", formatFloat(out.rmsDb(), 2))\n}",
+        "output": "wav_bytes: 536300 frames: 134064 peak: 0.274 rms_db: -20.67"
+    },
+    {
+        "id": "04_studio_fx_chain",
+        "category": "Studio FX",
+        "name": "Dry vs Wet Mastering Chain",
+        "summary": "Compare dry synth chords against 3 band EQ, stereo flanger, reverb, and limiter.",
+        "platforms": [
+            "EQ",
+            "Flanger",
+            "WAV"
+        ],
+        "thumbDark": "/examples/04_studio_fx_chain/waveform_dark.svg",
+        "thumbLight": "/examples/04_studio_fx_chain/waveform_light.svg",
+        "audioSrc": "/examples/04_studio_fx_chain/fx_showcase.wav",
+        "runCmd": "up run -O3 examples/04_studio_fx_chain/main.up",
+        "repoPath": "examples/04_studio_fx_chain/main.up",
+        "href": "/examples#04_studio_fx_chain",
+        "githubUrl": "https://github.com/KennethanCeyer/up.audio/tree/main/examples/04_studio_fx_chain",
+        "code": "# Studio FX Chain: Dry vs Wet Comparison (3-Band EQ, Flanger, Reverb, Soft Limiter)\n# Run from repo root: up run -O3 examples/04_studio_fx_chain/main.up\n\nimport bytes\nimport file\nimport math\nimport up.audio\n\nfunc main() {\n    sr = 44100\n    dryChord = synthChordPoly([57.0, 60.0, 64.0, 69.0], \"saw\", 1.4, sr, 0.03, 0.18, 0.65, 0.25)\n    dry = biquadLowpass(1800.0, 0.85, sr).process(dryChord).toStereo(0.0)\n\n    wet = eqThreeBand(dry, 3.0, -1.5, 3.5, 200.0, 3800.0)\n    wet = fxFlanger(wet, 0.6, 2.8, 0.45, 0.48)\n    wet = fxReverb(wet, 0.72, 0.30, 0.42)\n\n    gap = audioNew(int(math.round(0.18 * float(sr))), 2, sr)\n    out = fxSoftLimiter(dry.concat(gap).concat(wet), -0.5, 3.0).fadeOut(0.25)\n\n    wavBytes = saveWav(\"examples/04_studio_fx_chain/fx_showcase.wav\", out)\n    _ = file.writeBytes(\"examples/04_studio_fx_chain/waveform_dark.svg\", bytes.fromStr(renderWaveformSvg(out, 640, 160, \"#ffffff\", \"#0a0a0a\")))\n    _ = file.writeBytes(\"examples/04_studio_fx_chain/waveform_light.svg\", bytes.fromStr(renderWaveformSvg(out, 640, 160, \"#101216\", \"#fafafa\")))\n    print(\"wav_bytes:\", wavBytes, \"frames:\", out.frames, \"peak:\", formatFloat(out.peak(), 3), \"rms_db:\", formatFloat(out.rmsDb(), 2))\n}",
+        "output": "wav_bytes: 525716 frames: 131418 peak: 0.520 rms_db: -20.63"
+    },
+    {
+        "id": "05_spectral_analysis",
+        "category": "Spectral MIR",
+        "name": "Mel Spectrogram and YIN Pitch",
+        "summary": "Compute STFT, 40 band Mel spectrogram SVG, 13 coefficient MFCC, and YIN pitch.",
+        "platforms": [
+            "STFT",
+            "MFCC",
+            "YIN"
+        ],
+        "thumbDark": "/examples/05_spectral_analysis/spectrogram_dark.svg",
+        "thumbLight": "/examples/05_spectral_analysis/spectrogram_light.svg",
+        "audioSrc": null,
+        "runCmd": "up run -O3 examples/05_spectral_analysis/main.up",
+        "repoPath": "examples/05_spectral_analysis/main.up",
+        "href": "/examples#05_spectral_analysis",
+        "githubUrl": "https://github.com/KennethanCeyer/up.audio/tree/main/examples/05_spectral_analysis",
+        "code": "# Spectral Analysis: STFT, 40-Band Mel Spectrogram, MFCC, and YIN Pitch Estimation\n# Run from repo root: up run -O3 examples/05_spectral_analysis/main.up\n\nimport bytes\nimport file\nimport up.audio\n\nfunc main() {\n    sr = 44100\n    c1 = synthChordFm([60.0, 64.0, 67.0], 0.6, sr, 2.0, 2.6)\n    c2 = synthChordFm([62.0, 65.0, 69.0], 0.6, sr, 2.0, 2.6)\n    sig = c1.concat(c2)\n\n    spec = stft(sig, 1024, 512)\n    mel = melSpectrogram(sig, 1024, 512, 40)\n    coeffs = mfcc(sig, 1024, 512, 40, 13)\n    pitch = pitchEstimateYin(oscSine(440.0, 0.25, sr, 0.8), 80.0, 1000.0, 0.15)\n\n    _ = file.writeBytes(\"examples/05_spectral_analysis/spectrogram_dark.svg\", bytes.fromStr(renderSpectrogramSvg(mel, 640, 220, true)))\n    _ = file.writeBytes(\"examples/05_spectral_analysis/spectrogram_light.svg\", bytes.fromStr(renderSpectrogramSvg(mel, 640, 220, false)))\n\n    print(\"stft_frames:\", spec.frames, \"bins:\", spec.bins)\n    print(\"mfcc_frames:\", len(coeffs), \"mfcc_dim:\", len(coeffs[0]))\n    print(\"yin_pitch_hz:\", formatFloat(pitch, 2))\n}",
+        "output": "stft_frames: 102 bins: 513\nmfcc_frames: 102 mfcc_dim: 13\nyin_pitch_hz: 440.02"
+    },
+    {
+        "id": "06_codecs_and_mixer",
+        "category": "Codecs & Mixer",
+        "name": "WAV, Float32, AU, and .upaud",
+        "summary": "Bounce a 3 track AudioMixer stem to 4 native audio formats and compare sizes.",
+        "platforms": [
+            "WAV",
+            "AU",
+            ".upaud"
+        ],
+        "thumbDark": "/examples/06_codecs_and_mixer/codecs_dark.svg",
+        "thumbLight": "/examples/06_codecs_and_mixer/codecs_light.svg",
+        "audioSrc": "/examples/06_codecs_and_mixer/mix_pcm16.wav",
+        "runCmd": "up run -O3 examples/06_codecs_and_mixer/main.up",
+        "repoPath": "examples/06_codecs_and_mixer/main.up",
+        "href": "/examples#06_codecs_and_mixer",
+        "githubUrl": "https://github.com/KennethanCeyer/up.audio/tree/main/examples/06_codecs_and_mixer",
+        "code": "# Codecs and Multi-Track Mixer: WAV PCM16, WAV Float32, Sun AU, and Lossless .upaud\n# Run from repo root: up run -O3 examples/06_codecs_and_mixer/main.up\n\nimport bytes\nimport file\nimport up.audio\n\nfunc renderCodecSvg(bWav16: int, bWav32: int, bAu: int, bUpaud: int, dark: bool) -> str {\n    bg = dark ? \"#000000\" : \"#ffffff\"\n    panel = dark ? \"#0a0a0a\" : \"#fafafa\"\n    ink = dark ? \"#ffffff\" : \"#101216\"\n    muted = dark ? \"#a1a1aa\" : \"#52525b\"\n    border = dark ? \"#262626\" : \"#eaeaea\"\n    track = dark ? \"#18181b\" : \"#f4f4f5\"\n\n    names = [\"WAV Float32\", \"WAV PCM16\", \"Sun/NeXT AU\", \"Lossless .upaud\"]\n    vals = [bWav32, bWav16, bAu, bUpaud]\n    maxV = bWav32\n\n    sb = StrBuf()\n    sb.append(\"<svg xmlns=\\\"http://www.w3.org/2000/svg\\\" viewBox=\\\"0 0 640 400\\\" width=\\\"640\\\" height=\\\"400\\\" role=\\\"img\\\" aria-label=\\\"Audio codec sizes\\\">\\n\")\n    sb.append(\"<style>text{font-family:'Roboto Mono',ui-monospace,monospace}</style>\\n\")\n    sb.append(\"<rect width=\\\"640\\\" height=\\\"400\\\" fill=\\\"\" + bg + \"\\\"/>\\n\")\n    sb.append(\"<rect x=\\\"20\\\" y=\\\"20\\\" width=\\\"600\\\" height=\\\"360\\\" rx=\\\"8\\\" fill=\\\"\" + panel + \"\\\" stroke=\\\"\" + border + \"\\\"/>\\n\")\n    sb.append(\"<text x=\\\"40\\\" y=\\\"54\\\" fill=\\\"\" + ink + \"\\\" font-size=\\\"15\\\" font-weight=\\\"700\\\">Multi-Track Bounce and Codec Sizes</text>\\n\")\n    sb.append(\"<text x=\\\"40\\\" y=\\\"76\\\" fill=\\\"\" + muted + \"\\\" font-size=\\\"11\\\">44.1 kHz stereo 3 track AudioMixer stem bounce (48,510 frames)</text>\\n\")\n    sb.append(\"<line x1=\\\"40\\\" y1=\\\"92\\\" x2=\\\"600\\\" y2=\\\"92\\\" stroke=\\\"\" + border + \"\\\"/>\\n\")\n\n    for i in range(4) {\n        y = 122 + i * 54\n        bw = (vals[i] * 310) / maxV\n        if bw < 8 { bw = 8 }\n        fill = i == 3 ? ink : muted\n        sb.append(\"<text x=\\\"40\\\" y=\\\"\" + str(y + 16) + \"\\\" fill=\\\"\" + muted + \"\\\" font-size=\\\"12\\\">\" + names[i] + \"</text>\\n\")\n        sb.append(\"<rect x=\\\"190\\\" y=\\\"\" + str(y + 2) + \"\\\" width=\\\"310\\\" height=\\\"18\\\" rx=\\\"3\\\" fill=\\\"\" + track + \"\\\"/>\\n\")\n        sb.append(\"<rect x=\\\"190\\\" y=\\\"\" + str(y + 2) + \"\\\" width=\\\"\" + str(bw) + \"\\\" height=\\\"18\\\" rx=\\\"3\\\" fill=\\\"\" + fill + \"\\\"/>\\n\")\n        sb.append(\"<text x=\\\"512\\\" y=\\\"\" + str(y + 16) + \"\\\" fill=\\\"\" + ink + \"\\\" font-size=\\\"12\\\" font-weight=\\\"600\\\">\" + formatFloat(float(vals[i]) / 1024.0, 1) + \" KB</text>\\n\")\n    }\n    sb.append(\"<text x=\\\"40\\\" y=\\\"364\\\" fill=\\\"\" + muted + \"\\\" font-size=\\\"10\\\">Computed natively by up.audio (AudioMixer + saveWav + saveWavFloat + saveAu + saveUpaud)</text>\\n\")\n    sb.append(\"</svg>\\n\")\n    return sb.str()\n}\n\nfunc main() {\n    sr = 44100\n    mixer = AudioMixer(sr)\n    mixer.addTrack(oscSine(261.63, 1.0, sr, 0.45), 0.8, -0.4, 0.0)\n    mixer.addTrack(oscTriangle(329.63, 1.0, sr, 0.35), 0.7, 0.4, 0.0)\n    mixer.addTrack(oscSine(392.00, 1.0, sr, 0.30), 0.7, 0.0, 0.1)\n    mix = fxSoftLimiter(mixer.render(), -0.5, 3.0)\n\n    bWav16 = saveWav(\"examples/06_codecs_and_mixer/mix_pcm16.wav\", mix)\n    bWav32 = saveWavFloat(\"examples/06_codecs_and_mixer/mix_float32.wav\", mix)\n    bAu = saveAu(\"examples/06_codecs_and_mixer/mix.au\", mix)\n    bUpaud = saveUpaud(\"examples/06_codecs_and_mixer/mix.upaud\", mix)\n\n    reloaded = loadUpaud(\"examples/06_codecs_and_mixer/mix.upaud\")\n    _ = file.writeBytes(\"examples/06_codecs_and_mixer/codecs_dark.svg\", bytes.fromStr(renderCodecSvg(bWav16, bWav32, bAu, bUpaud, true)))\n    _ = file.writeBytes(\"examples/06_codecs_and_mixer/codecs_light.svg\", bytes.fromStr(renderCodecSvg(bWav16, bWav32, bAu, bUpaud, false)))\n\n    print(\"frames:\", mix.frames, \"reloaded_frames:\", reloaded.frames)\n    print(\"wav16_bytes:\", bWav16, \"wav32_bytes:\", bWav32)\n    print(\"au_bytes:\", bAu, \"upaud_bytes:\", bUpaud)\n}",
+        "output": "frames: 48510 reloaded_frames: 48510\nwav16_bytes: 194084 wav32_bytes: 388124\nau_bytes: 194064 upaud_bytes: 157947"
+    }
+]

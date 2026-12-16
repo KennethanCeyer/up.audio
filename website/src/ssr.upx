@@ -3,7 +3,7 @@ import { App, getRouteMeta } from './App.upx'
 import { AUDIO_DOC_CHAPTERS } from './data/docs.upx'
 
 export func getPrerenderRoutes() {
-    const paths = ["/", "/docs", "/playground", "/reference", "/benchmarks"]
+    const paths = ["/", "/docs", "/examples", "/playground", "/reference", "/benchmarks"]
     for (let i = 0; i < AUDIO_DOC_CHAPTERS.length; i = i + 1) {
         paths.push("/docs/" + AUDIO_DOC_CHAPTERS[i].slug)
     }

@@ -1,129 +1,85 @@
-import { useMemo, useState } from 'react'
-import { CodeBlock, SegmentedControl, Tabs } from 'wrapup'
+import { CodeBlock } from 'wrapup'
 import { BenchmarkChart } from '../components/BenchmarkChart.upx'
-import { BENCHMARK_DATA } from '../data/benchmarks.upx'
+import { BENCH_ENV, BENCH_META, BENCH_SUITES } from '../data/benchmarks.upx'
 
-const CATEGORY_TABS = [
-    { id: "all", label: "All (5)" },
-    { id: "Filters", label: "Filters" },
-    { id: "Spectral", label: "Spectral" },
-    { id: "Synthesis", label: "Synthesis" },
-    { id: "Codecs", label: "Codecs" },
-]
-
-const CHART_MODES = [
-    { value: "all", label: "All Languages" },
-    { value: "cpp", label: "vs C++20" },
-    { value: "rust", label: "vs Rust" },
-    { value: "go", label: "vs Go" },
-    { value: "java", label: "vs Java 21" },
-]
+func fmtVal(v) {
+    if v < 10 { return v.toFixed(3) }
+    if v < 100 { return v.toFixed(2) }
+    return v.toFixed(1)
+}
 
 export func BenchmarksPage() {
-    const [category, setCategory] = useState("all")
-    const [chartMode, setChartMode] = useState("all")
-
-    const filtered = useMemo(() => {
-        if category === "all" { return BENCHMARK_DATA.benchmarks }
-        return BENCHMARK_DATA.benchmarks.filter((b) => b.category === category)
-    }, [category])
-
-    const env = BENCHMARK_DATA.environment
-
-    return <div className="audio-page">
-        <div className="audio-container">
-            <header className="audio-page-header">
-                <div className="audio-kicker">Performance</div>
-                <h1 className="audio-page-title">Benchmarks</h1>
-                <p className="audio-page-lead">
-                    Measured throughput and latency of up.audio (-O3) compared against C++20, Rust, Go, and Java 21 on identical float64 audio workloads.
+    return <div className="eco-page-wrap">
+        <div className="eco-section-head">
+            <div>
+                <p className="eco-eyebrow">GCP {BENCH_ENV.machineType}</p>
+                <h1 className="eco-h2">{BENCH_META.headline}</h1>
+                <p className="eco-sub">
+                    Every workload runs on an isolated ephemeral GCP {BENCH_ENV.machineType} ({BENCH_ENV.cpuPlatform}, {BENCH_ENV.vcpus} vCPU, {BENCH_ENV.memoryGb} GB RAM) with OS page caches dropped and verified checksums across all languages and peer libraries.
                 </p>
-            </header>
+            </div>
+            <a
+                href={BENCH_ENV.runUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="eco-btn-secondary"
+            >
+                <i className="ri-external-link-line" aria-hidden="true" />
+                <span>View CI Run</span>
+            </a>
+        </div>
 
-            <section className="bench-env-grid" aria-label="Benchmark environment">
-                <div className="bench-env-item">
-                    <span className="bench-env-k">CPU and OS</span>
-                    <span className="bench-env-v">{env.cpu} ({String(env.cores)} vCPU), {env.os}</span>
-                </div>
-                <div className="bench-env-item">
-                    <span className="bench-env-k">up Toolchain</span>
-                    <span className="bench-env-v">{env.compilers.up}</span>
-                </div>
-                <div className="bench-env-item">
-                    <span className="bench-env-k">C++20 and Rust</span>
-                    <span className="bench-env-v">{env.compilers.cpp} / {env.compilers.rust}</span>
-                </div>
-                <div className="bench-env-item">
-                    <span className="bench-env-k">Go and Java 21</span>
-                    <span className="bench-env-v">{env.compilers.go} / {env.compilers.java}</span>
-                </div>
-            </section>
+        <BenchmarkChart />
 
-            <section className="audio-studio-section">
-                <div className="bench-controls-row">
-                    <Tabs
-                        tabs={CATEGORY_TABS}
-                        activeId={category}
-                        onChange={setCategory}
-                    />
-                    <SegmentedControl
-                        options={CHART_MODES}
-                        value={chartMode}
-                        onChange={setChartMode}
-                        ariaLabel="Chart comparison view"
-                    />
-                </div>
-
-                <div className="bench-chart-card">
-                    <BenchmarkChart items={filtered} mode={chartMode} />
-                </div>
-            </section>
-
-            <section className="audio-studio-section">
-                <h2 className="audio-section-title">Exact Measured Table</h2>
-                <p className="audio-section-sub">
-                    Median of {String(env.timedRuns)} timed runs after warmup ({String(env.warmupNative)} native, {String(env.warmupJvm)} JVM JIT). Captured on {BENCHMARK_DATA.generatedAt}.
-                </p>
-                <div className="bench-table-scroll">
-                    <table className="bench-table">
-                        <thead>
-                            <tr>
-                                <th>Benchmark</th>
-                                <th className="num">up -O3</th>
-                                <th className="num">C++20</th>
-                                <th className="num">Rust</th>
-                                <th className="num">Go</th>
-                                <th className="num">Java 21</th>
-                                <th className="num">Unit</th>
+        <div style={{ marginTop: 40 }}>
+            <h2 className="eco-h2" style={{ fontSize: 20, marginBottom: 14 }}>All Measured Workloads</h2>
+            <div className="eco-table-wrap">
+                <table className="eco-table">
+                    <thead>
+                        <tr>
+                            <th>Workload</th>
+                            <th>Direction</th>
+                            <th style={{ textAlign: "right" }}>{BENCH_META.package} (-O3)</th>
+                            <th style={{ textAlign: "right" }}>Fastest Peer</th>
+                            <th>Peer Name</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {BENCH_SUITES.map((s) => {
+                            let upRow = s.rows[0]
+                            let bestPeer = null
+                            for (let i = 0; i < s.rows.length; i = i + 1) {
+                                const r = s.rows[i]
+                                if r.highlight {
+                                    upRow = r
+                                } else if bestPeer == null || (s.lowerIsBetter ? r.value < bestPeer.value : r.value > bestPeer.value) {
+                                    bestPeer = r
+                                }
+                            }
+                            return <tr key={s.id}>
+                                <td><strong>{s.title}</strong></td>
+                                <td>{s.lowerIsBetter ? "Lower is better" : "Higher is better"}</td>
+                                <td className="eco-num-cell"><strong>{fmtVal(upRow.value) + " " + s.unit}</strong></td>
+                                <td className="eco-num-cell">{bestPeer ? fmtVal(bestPeer.value) + " " + s.unit : "-"}</td>
+                                <td>{bestPeer ? bestPeer.lang : "-"}</td>
                             </tr>
-                        </thead>
-                        <tbody>
-                            {filtered.map((b) => (
-                                <tr key={b.id}>
-                                    <td className="bench-td-name">
-                                        <div>{b.title}</div>
-                                        <div className="bench-td-work">{b.workload}</div>
-                                    </td>
-                                    <td className="num"><strong>{String(b.metrics.up.value)}</strong></td>
-                                    <td className="num">{String(b.metrics.cpp.value)} ({String(b.speedupVs.cpp)}x)</td>
-                                    <td className="num">{String(b.metrics.rust.value)} ({String(b.speedupVs.rust)}x)</td>
-                                    <td className="num">{String(b.metrics.go.value)} ({String(b.speedupVs.go)}x)</td>
-                                    <td className="num">{String(b.metrics.java.value)} ({String(b.speedupVs.java)}x)</td>
-                                    <td className="num">{b.unit}</td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                </div>
-            </section>
+                        })}
+                    </tbody>
+                </table>
+            </div>
+        </div>
 
-            <section className="audio-studio-section">
-                <h2 className="audio-section-title">Reproduce Locally</h2>
-                <p className="audio-section-sub">
-                    Run the benchmark harness from the repository root to recompile all targets and regenerate benchmarks/results.json.
-                </p>
-                <CodeBlock code="node benchmarks/compare/run_compare.mjs" lang="bash" title="Run Cross-Language Benchmarks" />
-            </section>
+        <div style={{ marginTop: 40 }}>
+            <h2 className="eco-h2" style={{ fontSize: 20, marginBottom: 14 }}>Reproduce on n2-standard-8</h2>
+            <CodeBlock
+                title="reproduce.sh"
+                lang="bash"
+                code={`# Run locally on your machine
+node benchmarks/compare/run_compare.mjs
+
+# Or run the isolated GCP n2-standard-8 workflow
+gh workflow run bench-n2-gcp.yml -R KennethanCeyer/up --ref main -f ref=main -f suite=ecosystem`}
+            />
         </div>
     </div>
 }

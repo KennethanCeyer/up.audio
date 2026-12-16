@@ -24,7 +24,7 @@ version = "0.1.0"
 Requires `up` 0.2.0 or newer (see [uplang.dev](https://uplang.dev)). Import the unified entry point `mod` in any `.up` file:
 
 ```up
-import mod
+import up.audio
 
 func main() {
     print("up.audio", upAudioVersion())
@@ -36,7 +36,7 @@ func main() {
 `AudioBuffer` stores interleaved 64 bit floating point samples in `[-1.0, 1.0]`. All transformation methods return new buffers.
 
 ```up
-import mod
+import up.audio
 
 func main() {
     sr = 44100
@@ -53,7 +53,7 @@ func main() {
 Combine PolyBLEP oscillators (`oscSaw`, `oscSquare`), wavetable oscillators (`oscWavetable`), pink noise (`noisePink`), 2 operator FM (`oscFm`, `synthChordFm`), Karplus-Strong plucked strings (`karplusStrong`), `AdsrEnvelope`, and LFO tremolo/vibrato (`applyLfoTremolo`, `applyLfoVibrato`).
 
 ```up
-import mod
+import up.audio
 
 func main() {
     sr = 44100
@@ -68,7 +68,7 @@ func main() {
 Use `biquadLowpass`, `biquadHighpass`, `biquadBandpass`, `biquadNotch`, `biquadPeaking`, `biquadLowShelf`, `biquadHighShelf`, `eqThreeBand`, `moogLadderLowpass`, and linear phase `firLowpassKernel` + `applyFir`.
 
 ```up
-import mod
+import up.audio
 
 func main() {
     sr = 44100
@@ -84,7 +84,7 @@ func main() {
 Extract time-frequency features and pitch/onset metadata with `stft`, `melSpectrogram`, `mfcc`, `spectralCentroid`, `spectralRolloff`, `spectralFlux`, `onsetStrength`, `detectOnsets`, and `pitchEstimateYin`. Render standalone monochrome SVGs with `renderWaveformSvg` and `renderSpectrogramSvg`.
 
 ```up
-import mod
+import up.audio
 
 func main() {
     sr = 44100
@@ -102,7 +102,7 @@ func main() {
 Chain `fxDelay`, `fxReverb`, `fxChorus`, `fxFlanger`, `fxCompressor`, `fxDistortion`, `fxBitcrush`, `fxLimiter`, and `fxSoftLimiter`, or schedule tracks in `AudioMixer`.
 
 ```up
-import mod
+import up.audio
 
 func main() {
     sr = 44100

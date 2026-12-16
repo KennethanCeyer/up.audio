@@ -1,0 +1,30 @@
+# Moog Ladder Subtractive Synth: Detuned PolyBLEP Sawtooth + Resonant 4-Pole Filter
+# Run from repo root: up run -O3 examples/03_moog_synth/main.up
+
+import bytes
+import file
+import up.audio
+
+func main() {
+    sr = 44100
+    bassNotes = [40.0, 40.0, 43.0, 45.0, 40.0, 47.0, 45.0, 43.0]
+    seq = audioNew(0, 1, sr)
+    env = AdsrEnvelope(0.012, 0.09, 0.65, 0.08)
+
+    for i in range(len(bassNotes)) {
+        hz = midiToFreq(bassNotes[i])
+        saw1 = oscSaw(hz, 0.38, sr, 0.40)
+        saw2 = oscSaw(hz * 1.005, 0.38, sr, 0.32)
+        voice = env.apply(saw1.mixAt(saw2, 0, 1.0))
+        cutoff = 450.0 + float(i % 4) * 280.0
+        seq = seq.concat(moogLadderLowpass(voice, cutoff, 0.25))
+    }
+
+    vib = applyLfoVibrato(seq.toStereo(0.0), 4.5, 1.4)
+    out = fxSoftLimiter(eqThreeBand(fxReverb(vib, 0.45, 0.35, 0.22), 2.5, -1.0, 2.0, 180.0, 3500.0), -0.5, 3.0).fadeOut(0.20)
+
+    wavBytes = saveWav("examples/03_moog_synth/moog_synth.wav", out)
+    _ = file.writeBytes("examples/03_moog_synth/waveform_dark.svg", bytes.fromStr(renderWaveformSvg(out, 640, 160, "#ffffff", "#0a0a0a")))
+    _ = file.writeBytes("examples/03_moog_synth/waveform_light.svg", bytes.fromStr(renderWaveformSvg(out, 640, 160, "#101216", "#fafafa")))
+    print("wav_bytes:", wavBytes, "frames:", out.frames, "peak:", formatFloat(out.peak(), 3), "rms_db:", formatFloat(out.rmsDb(), 2))
+}

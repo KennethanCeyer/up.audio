@@ -26,7 +26,7 @@ export const REFERENCE_MODULES = [
         "details": "",
         "params": [],
         "returns": "Semantic version string such as \"0.1.0\".",
-        "example": "import mod\nfunc main() {\n    print(upAudioVersion())\n}"
+        "example": "import up.audio\nfunc main() {\n    print(upAudioVersion())\n}"
       }
     ]
   },
@@ -81,7 +81,7 @@ export const REFERENCE_MODULES = [
           }
         ],
         "returns": "Linear amplitude factor.",
-        "example": "import mod\nfunc main() {\n    gain = dbToLinear(-6.0)\n    print(formatFloat(gain, 4))\n}"
+        "example": "import up.audio\nfunc main() {\n    gain = dbToLinear(-6.0)\n    print(formatFloat(gain, 4))\n}"
       },
       {
         "id": "buffer.linearToDb",
@@ -602,7 +602,7 @@ export const REFERENCE_MODULES = [
           }
         ],
         "returns": "Zero initialized AudioBuffer.",
-        "example": "import mod\nfunc main() {\n    buf = audioNew(44100, 2, 44100)\n    print(buf.frames, buf.channels)\n}"
+        "example": "import up.audio\nfunc main() {\n    buf = audioNew(44100, 2, 44100)\n    print(buf.frames, buf.channels)\n}"
       },
       {
         "id": "buffer.audioFromMono",
@@ -945,7 +945,7 @@ export const REFERENCE_MODULES = [
           }
         ],
         "returns": "Mono AudioBuffer containing the FM voice.",
-        "example": "import mod\nfunc main() {\n    ep = oscFm(261.63, 2.0, 3.5, 0.25, 44100, 0.7)\n    print(ep.frames, formatFloat(ep.peak(), 3))\n}"
+        "example": "import up.audio\nfunc main() {\n    ep = oscFm(261.63, 2.0, 3.5, 0.25, 44100, 0.7)\n    print(ep.frames, formatFloat(ep.peak(), 3))\n}"
       },
       {
         "id": "synth.noiseWhite",
@@ -1081,7 +1081,7 @@ export const REFERENCE_MODULES = [
           }
         ],
         "returns": "Mono AudioBuffer containing the summed polyphonic chord.",
-        "example": "import mod\nfunc main() {\n    chord = synthChordFm([60.0, 64.0, 67.0, 71.0], 0.25, 44100, 2.0, 2.5)\n    print(chord.frames, formatFloat(chord.peak(), 3))\n}"
+        "example": "import up.audio\nfunc main() {\n    chord = synthChordFm([60.0, 64.0, 67.0, 71.0], 0.25, 44100, 2.0, 2.5)\n    print(chord.frames, formatFloat(chord.peak(), 3))\n}"
       },
       {
         "id": "synth.noisePink",
@@ -1647,7 +1647,7 @@ export const REFERENCE_MODULES = [
           }
         ],
         "returns": "Equalized AudioBuffer.",
-        "example": "import mod\nfunc main() {\n    buf = oscSaw(110.0, 0.25, 44100, 0.6)\n    eqed = eqThreeBand(buf, 2.5, -1.5, 3.0, 200.0, 4000.0)\n    print(eqed.frames, formatFloat(eqed.rmsDb(), 2))\n}"
+        "example": "import up.audio\nfunc main() {\n    buf = oscSaw(110.0, 0.25, 44100, 0.6)\n    eqed = eqThreeBand(buf, 2.5, -1.5, 3.0, 200.0, 4000.0)\n    print(eqed.frames, formatFloat(eqed.rmsDb(), 2))\n}"
       },
       {
         "id": "filter.moogLadderLowpass",
@@ -1683,7 +1683,7 @@ export const REFERENCE_MODULES = [
         "name": "firLowpassKernel",
         "owner": "",
         "signature": "func firLowpassKernel(cutoffHz: float, sr: int, taps: int) -> List<float>",
-        "line": 334,
+        "line": 339,
         "summary": "Design a linear phase Hamming windowed sinc lowpass FIR filter kernel.",
         "details": "Even tap counts are rounded up by 1 so the impulse response stays symmetric.",
         "params": [
@@ -1710,7 +1710,7 @@ export const REFERENCE_MODULES = [
         "name": "applyFir",
         "owner": "",
         "signature": "func applyFir(buf: AudioBuffer, kernel: List<float>) -> AudioBuffer",
-        "line": 360,
+        "line": 365,
         "summary": "Convolve each channel of an AudioBuffer with a zero centered FIR kernel.",
         "details": "",
         "params": [
@@ -1733,7 +1733,7 @@ export const REFERENCE_MODULES = [
         "name": "dcBlock",
         "owner": "",
         "signature": "func dcBlock(buf: AudioBuffer) -> AudioBuffer",
-        "line": 467,
+        "line": 472,
         "summary": "Remove constant DC offset using a first order highpass blocking filter (r = 0.995).",
         "details": "",
         "params": [
@@ -1752,7 +1752,7 @@ export const REFERENCE_MODULES = [
         "name": "preEmphasis",
         "owner": "",
         "signature": "func preEmphasis(buf: AudioBuffer, coeff: float) -> AudioBuffer",
-        "line": 492,
+        "line": 497,
         "summary": "Apply a first order high frequency pre-emphasis filter y[n] = x[n] - coeff * x[n - 1].",
         "details": "Commonly used with coeff around 0.97 before speech MFCC extraction.",
         "params": [
@@ -1858,7 +1858,7 @@ export const REFERENCE_MODULES = [
           }
         ],
         "returns": "nil",
-        "example": "import mod\nfunc main() {\n    re = [1.0, 0.0, -1.0, 0.0]\n    im = [0.0, 0.0, 0.0, 0.0]\n    audioFftInPlace(re, im, false)\n    print(formatFloat(re[1], 2), formatFloat(im[1], 2))\n}"
+        "example": "import up.audio\nfunc main() {\n    re = [1.0, 0.0, -1.0, 0.0]\n    im = [0.0, 0.0, 0.0, 0.0]\n    audioFftInPlace(re, im, false)\n    print(formatFloat(re[1], 2), formatFloat(im[1], 2))\n}"
       },
       {
         "id": "dsp.Spectrogram",
@@ -1961,7 +1961,7 @@ export const REFERENCE_MODULES = [
           }
         ],
         "returns": "Spectrogram containing linear FFT magnitudes.",
-        "example": "import mod\nfunc main() {\n    buf = oscSine(440.0, 0.25, 44100, 0.8)\n    spec = stft(buf, 1024, 256)\n    print(spec.frames, spec.bins)\n}"
+        "example": "import up.audio\nfunc main() {\n    buf = oscSine(440.0, 0.25, 44100, 0.8)\n    spec = stft(buf, 1024, 256)\n    print(spec.frames, spec.bins)\n}"
       },
       {
         "id": "dsp.hzToMel",
@@ -2065,7 +2065,7 @@ export const REFERENCE_MODULES = [
           }
         ],
         "returns": "List of frames, each containing nMfcc float coefficients.",
-        "example": "import mod\nfunc main() {\n    buf = oscFm(440.0, 2.0, 2.0, 0.25, 44100, 0.7)\n    coeffs = mfcc(buf, 1024, 512, 40, 13)\n    print(len(coeffs), len(coeffs[0]))\n}"
+        "example": "import up.audio\nfunc main() {\n    buf = oscFm(440.0, 2.0, 2.0, 0.25, 44100, 0.7)\n    coeffs = mfcc(buf, 1024, 512, 40, 13)\n    print(len(coeffs), len(coeffs[0]))\n}"
       },
       {
         "id": "dsp.zeroCrossingRate",
@@ -2281,7 +2281,7 @@ export const REFERENCE_MODULES = [
           }
         ],
         "returns": "List of detected onset timestamps in seconds.",
-        "example": "import mod\nfunc main() {\n    buf = karplusStrong(220.0, 0.5, 44100, 0.996, 42)\n    onsets = detectOnsets(buf, 1024, 256, 0.35)\n    print(len(onsets))\n}"
+        "example": "import up.audio\nfunc main() {\n    buf = karplusStrong(220.0, 0.5, 44100, 0.996, 42)\n    onsets = detectOnsets(buf, 1024, 256, 0.35)\n    print(len(onsets))\n}"
       },
       {
         "id": "dsp.pitchEstimateYin",
@@ -2312,7 +2312,7 @@ export const REFERENCE_MODULES = [
           }
         ],
         "returns": "Estimated fundamental frequency in Hz, or 0.0 if no periodic lag is found.",
-        "example": "import mod\nfunc main() {\n    buf = oscSine(440.0, 0.25, 44100, 0.8)\n    hz = pitchEstimateYin(buf, 80.0, 1200.0, 0.15)\n    print(formatFloat(hz, 2))\n}"
+        "example": "import up.audio\nfunc main() {\n    buf = oscSine(440.0, 0.25, 44100, 0.8)\n    hz = pitchEstimateYin(buf, 80.0, 1200.0, 0.15)\n    print(formatFloat(hz, 2))\n}"
       },
       {
         "id": "dsp.renderSpectrogramSvg",
@@ -2382,7 +2382,7 @@ export const REFERENCE_MODULES = [
           }
         ],
         "returns": "Processed AudioBuffer.",
-        "example": "import mod\nfunc main() {\n    buf = oscSine(440.0, 0.25, 44100, 0.6).toStereo(0.0)\n    echoed = fxDelay(buf, 0.25, 0.4, 0.3)\n    print(echoed.frames, echoed.channels)\n}"
+        "example": "import up.audio\nfunc main() {\n    buf = oscSine(440.0, 0.25, 44100, 0.6).toStereo(0.0)\n    echoed = fxDelay(buf, 0.25, 0.4, 0.3)\n    print(echoed.frames, echoed.channels)\n}"
       },
       {
         "id": "fx.fxReverb",

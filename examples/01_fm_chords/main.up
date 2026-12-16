@@ -1,0 +1,23 @@
+# FM Polyphonic Chords: 2-Operator FM Electric Piano Progression + Chorus & Reverb
+# Run from repo root: up run -O3 examples/01_fm_chords/main.up
+
+import bytes
+import file
+import up.audio
+
+func main() {
+    sr = 44100
+    c1 = synthChordFm([60.0, 64.0, 67.0, 71.0], 0.85, sr, 2.0, 2.8)
+    c2 = synthChordFm([57.0, 60.0, 64.0, 67.0], 0.85, sr, 2.0, 2.4)
+    c3 = synthChordFm([53.0, 57.0, 60.0, 64.0], 0.85, sr, 2.0, 2.2)
+    c4 = synthChordFm([55.0, 59.0, 62.0, 65.0], 0.95, sr, 2.0, 2.6)
+
+    stereo = c1.concat(c2).concat(c3).concat(c4).toStereo(0.0)
+    wet = fxReverb(fxChorus(stereo, 1.2, 3.2, 0.35), 0.65, 0.35, 0.32)
+    out = fxSoftLimiter(wet, -0.5, 3.0).fadeIn(0.02).fadeOut(0.25)
+
+    wavBytes = saveWav("examples/01_fm_chords/fm_chords.wav", out)
+    _ = file.writeBytes("examples/01_fm_chords/waveform_dark.svg", bytes.fromStr(renderWaveformSvg(out, 640, 160, "#ffffff", "#0a0a0a")))
+    _ = file.writeBytes("examples/01_fm_chords/waveform_light.svg", bytes.fromStr(renderWaveformSvg(out, 640, 160, "#101216", "#fafafa")))
+    print("wav_bytes:", wavBytes, "frames:", out.frames, "peak:", formatFloat(out.peak(), 3), "rms_db:", formatFloat(out.rmsDb(), 2))
+}

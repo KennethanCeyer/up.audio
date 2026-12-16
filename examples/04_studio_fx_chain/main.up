@@ -1,0 +1,25 @@
+# Studio FX Chain: Dry vs Wet Comparison (3-Band EQ, Flanger, Reverb, Soft Limiter)
+# Run from repo root: up run -O3 examples/04_studio_fx_chain/main.up
+
+import bytes
+import file
+import math
+import up.audio
+
+func main() {
+    sr = 44100
+    dryChord = synthChordPoly([57.0, 60.0, 64.0, 69.0], "saw", 1.4, sr, 0.03, 0.18, 0.65, 0.25)
+    dry = biquadLowpass(1800.0, 0.85, sr).process(dryChord).toStereo(0.0)
+
+    wet = eqThreeBand(dry, 3.0, -1.5, 3.5, 200.0, 3800.0)
+    wet = fxFlanger(wet, 0.6, 2.8, 0.45, 0.48)
+    wet = fxReverb(wet, 0.72, 0.30, 0.42)
+
+    gap = audioNew(int(math.round(0.18 * float(sr))), 2, sr)
+    out = fxSoftLimiter(dry.concat(gap).concat(wet), -0.5, 3.0).fadeOut(0.25)
+
+    wavBytes = saveWav("examples/04_studio_fx_chain/fx_showcase.wav", out)
+    _ = file.writeBytes("examples/04_studio_fx_chain/waveform_dark.svg", bytes.fromStr(renderWaveformSvg(out, 640, 160, "#ffffff", "#0a0a0a")))
+    _ = file.writeBytes("examples/04_studio_fx_chain/waveform_light.svg", bytes.fromStr(renderWaveformSvg(out, 640, 160, "#101216", "#fafafa")))
+    print("wav_bytes:", wavBytes, "frames:", out.frames, "peak:", formatFloat(out.peak(), 3), "rms_db:", formatFloat(out.rmsDb(), 2))
+}

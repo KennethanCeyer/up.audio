@@ -154,7 +154,8 @@ function main() {
     const runDir = path.join(tmpDir, `run_${i}`);
     fs.mkdirSync(runDir, { recursive: true });
     const filePath = path.join(runDir, "snippet.up");
-    fs.writeFileSync(filePath, s.code + "\n", "utf8");
+    const rewritten = s.code.replace(/^import\s+up\.audio\b/gm, "import mod");
+    fs.writeFileSync(filePath, rewritten + "\n", "utf8");
 
     try {
       const out = execFileSync("up", ["run", filePath], {

@@ -1,0 +1,1 @@
+wav_bytes: 559232 frames: 139797 peak: 0.562 rms_db: -22.93

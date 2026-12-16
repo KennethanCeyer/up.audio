@@ -13,7 +13,7 @@ const AUDIO_TAU: float = 6.28318530717958647692
 ## @param db Level in decibels (0.0 maps to 1.0).
 ## @return Linear amplitude factor.
 ## @example
-## import mod
+## import up.audio
 ## func main() {
 ##     gain = dbToLinear(-6.0)
 ##     print(formatFloat(gain, 4))
@@ -459,7 +459,7 @@ class AudioBuffer {
 ## @param sampleRate Sampling rate in Hz.
 ## @return Zero initialized AudioBuffer.
 ## @example
-## import mod
+## import up.audio
 ## func main() {
 ##     buf = audioNew(44100, 2, 44100)
 ##     print(buf.frames, buf.channels)
