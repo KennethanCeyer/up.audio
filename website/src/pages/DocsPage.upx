@@ -3,46 +3,32 @@ import { CodeBlock, DocsLayout, SegmentedControl } from 'wrapup'
 import { TermrecCastPlayer } from '../components/TermrecCastPlayer.upx'
 import { AUDIO_DOC_CHAPTERS, AUDIO_DOC_GROUPS } from '../data/docs.upx'
 
-const OS_INSTALL_SNIPPETS = {
-    linux: `# Install standalone up 0.2.0+ (embedded LLVM 18 backend)
-curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh | sh
-export PATH="$HOME/.local/bin:$PATH"
+const INSTALL_SNIPPETS = {
+    cli: `up pkg add up.audio`,
+    manifest: `[package]
+name = "my-audio-app"
+version = "0.1.0"
 
-# Verify compiler and add up.audio
-up version --verbose
-upkg add up.audio`,
-    macos: `# Install up 0.2.0+ on macOS (Apple Silicon / Intel)
-curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh | sh
-export PATH="$HOME/.local/bin:$PATH"
-
-# Verify compiler and add up.audio
-up version --verbose
-upkg add up.audio`,
-    windows: `# Install standalone up 0.2.0+ in PowerShell
-irm https://raw.githubusercontent.com/KennethanCeyer/up/main/install.ps1 | iex
-
-# Verify compiler and add up.audio
-up version --verbose
-upkg add up.audio`,
+[dependencies]
+"up.audio" = "0.1.0"`,
 }
 
-func OsInstallWidget() {
-    const [osTab, setOsTab] = useState("linux")
+func InstallPackageWidget() {
+    const [mode, setMode] = useState("cli")
     return <div className="audio-os-install-widget">
         <SegmentedControl
             options={[
-                { value: "linux", label: "Linux" },
-                { value: "macos", label: "macOS" },
-                { value: "windows", label: "Windows" },
+                { value: "cli", label: "upkg CLI" },
+                { value: "manifest", label: "upkg.toml" },
             ]}
-            value={osTab}
-            onChange={setOsTab}
-            ariaLabel="Operating system install instructions"
+            value={mode}
+            onChange={setMode}
+            ariaLabel="Package installation method"
         />
         <CodeBlock
-            code={OS_INSTALL_SNIPPETS[osTab]}
-            lang={osTab === "windows" ? "powershell" : "bash"}
-            title={osTab === "windows" ? "PowerShell" : "Terminal"}
+            code={INSTALL_SNIPPETS[mode]}
+            lang={mode === "manifest" ? "toml" : "bash"}
+            title={mode === "manifest" ? "upkg.toml" : "Terminal"}
         />
     </div>
 }
@@ -50,13 +36,13 @@ func OsInstallWidget() {
 export func DocsPage({ slug, navigate, theme }) {
     const renderWidget = (widgetName) => {
         if widgetName === "os-install" {
-            return <OsInstallWidget />
+            return <InstallPackageWidget />
         }
         if widgetName === "termrec-quickstart" {
             return <TermrecCastPlayer
                 src="/demos/audio_cli.cast"
                 theme={theme}
-                title="up.audio CLI Quick Start"
+                title="up.audio Quick Start"
             />
         }
         return null

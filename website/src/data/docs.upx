@@ -11,32 +11,19 @@ export const AUDIO_DOC_CHAPTERS = [
     slug: "install",
     group: "Fundamentals",
     title: "Installation and Quick Start",
-    subtitle: "Install up 0.2.0+, add up.audio, and run your first DSP pipeline",
-    description: "Set up the up compiler on Linux, macOS, or Windows, add up.audio to upkg.toml, run a complete synthesis and spectral analysis program, and troubleshoot common setup issues.",
+    subtitle: "Add up.audio with upkg and run your first DSP pipeline",
+    description: "Install up.audio using upkg, configure upkg.toml, run a synthesis and spectral analysis program, and resolve common runtime issues.",
     sections: [
       {
         id: "toolchain-install",
-        heading: "Install Toolchain and Package",
-        body: "up.audio targets up 0.2.0 or newer with zero external C libraries. Choose your operating system below to install the compiler and add the package.",
+        heading: "Install with upkg",
+        body: "Add up.audio to any up 0.2.0+ project using upkg (upkg.uplang.dev). Choose the CLI command or add the dependency directly to upkg.toml.",
         widget: "os-install",
-      },
-      {
-        id: "manifest",
-        heading: "Configure upkg.toml",
-        body: "Running upkg add up.audio updates your project manifest automatically. You can also declare the dependency manually in upkg.toml.",
-        codeTitle: "upkg.toml",
-        codeLang: "toml",
-        code: `[package]
-name = "my-audio-app"
-version = "0.1.0"
-
-[dependencies]
-"up.audio" = "0.1.0"`,
       },
       {
         id: "first-program",
         heading: "Run Your First Audio Pipeline",
-        body: "Create main.up to synthesize a polyphonic FM chord, apply 3 band EQ and Schroeder reverb, estimate pitch with YIN, and write a 16 bit stereo WAV file.",
+        body: "Create main.up to synthesize a polyphonic FM chord, apply 3 band EQ and Schroeder reverb, estimate pitch with YIN, and write a 16 bit stereo WAV file. Run it with up run -O2 main.up.",
         codeTitle: "main.up",
         codeLang: "up",
         code: `import mod
@@ -61,17 +48,16 @@ func main() {
       {
         id: "walkthrough",
         heading: "Terminal Walkthrough",
-        body: "Inspect the live terminal recording below showing package installation, test verification, and native compilation.",
+        body: "Watch adding up.audio via upkg and running the quickstart synthesis program.",
         widget: "termrec-quickstart",
       },
       {
         id: "troubleshooting",
         heading: "Troubleshooting",
-        body: "Common toolchain and runtime checks if a build or audio export does not behave as expected.",
+        body: "Common checks if an audio pipeline or file export does not behave as expected.",
         table: {
           headers: ["Symptom", "Cause", "Resolution"],
           rows: [
-            ["up: command not found", "Install directory is not on PATH", "Add ~/.local/bin (Unix) or %LOCALAPPDATA%\\up\\bin (Windows) to PATH"],
             ["audioFftInPlace wrong length", "FFT input length is not a power of 2", "Pad input arrays to 256, 512, 1024, 2048, or 4096 samples"],
             ["AudioBuffer.concat error", "Mismatched channel counts or sample rates", "Align buffers with toStereo(0.0) and resampleSinc(targetSr, 8)"],
             ["Silent WAV output", "Input amplitude near 0.0 or gain set to 0", "Verify peak() > 0.01 or normalize with normalizeLufs(-14.0)"],
@@ -84,8 +70,8 @@ func main() {
     slug: "getting-started",
     group: "Fundamentals",
     title: "Audio Buffers and Architecture",
-    subtitle: "Signal flow, AudioBuffer container, resampling, and peer parity",
-    description: "Understand the up.audio signal flow, manipulate interleaved 64 bit AudioBuffer containers, resample with windowed sinc, and compare feature coverage against peer DSP libraries.",
+    subtitle: "Signal flow, AudioBuffer container, and windowed-sinc resampling",
+    description: "Understand the up.audio signal flow, manipulate interleaved 64 bit AudioBuffer containers, and resample with windowed sinc.",
     sections: [
       {
         id: "signal-flow",
@@ -138,9 +124,9 @@ func main() {
 # frames: 16537 sr: 22050`,
       },
       {
-        id: "parity-matrix",
-        heading: "Feature Parity vs Peer Libraries",
-        body: "up.audio combines native LLVM compiled DSP throughput with practical synthesis, MIR, and codec coverage in a single zero-dependency package.",
+        id: "capability-matrix",
+        heading: "Library Comparison",
+        body: "Overview of built-in capabilities in up.audio compared with common audio libraries.",
         table: {
           headers: ["Capability", "up.audio", "librosa", "SciPy.signal", "Rust dasp / rodio"],
           rows: [
@@ -151,7 +137,6 @@ func main() {
             ["YIN Pitch, Onset Detection, Flux, Rolloff", "Built in", "Built in", "No", "No"],
             ["Reverb, Delay, Chorus, Flanger, Comp, Limiter", "Built in", "No", "No", "Basic / external"],
             ["WAV (16 / F32), AU, Lossless .upaud, SVG", "Built in", "Via soundfile", "WAV only", "WAV / OGG decode"],
-            ["Native Ahead-of-Time LLVM Compilation", "Yes (-O3)", "Python / NumPy", "Python / C", "Yes (rustc)"],
           ],
         },
       },

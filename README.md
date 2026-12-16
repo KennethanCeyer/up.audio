@@ -17,7 +17,7 @@
 ![up.audio CLI demo](./docs/assets/demo_dark.svg#gh-dark-mode-only)
 ![up.audio CLI demo](./docs/assets/demo_light.svg#gh-light-mode-only)
 
-`up.audio` provides interleaved 64 bit floating point buffers, PolyBLEP and FM synthesis, RBJ Biquad and 3 band parametric EQ filters, radix 2 FFT/STFT/MFCC and YIN pitch analysis, studio effects, and native WAV, AU, and `.upaud` codecs with zero external C dependencies.
+`up.audio` provides interleaved 64 bit floating point buffers, PolyBLEP and FM synthesis, RBJ Biquad and 3 band parametric EQ filters, radix 2 FFT/STFT/MFCC and YIN pitch analysis, studio effects, and native WAV, AU, and `.upaud` codecs.
 
 ## Signal Pipeline
 
@@ -29,19 +29,17 @@
   </picture>
 </p>
 
-Every stage operates on immutable `AudioBuffer` values so synthesis, resampling, filtering, effects chains, spectral feature extraction, and file export compose cleanly in one compiled native binary.
+Every stage operates on immutable `AudioBuffer` values so synthesis, resampling, filtering, effects chains, spectral analysis, and file export compose cleanly in one binary.
 
 ## Installation and Quick Start
 
-Install the standalone `up` 0.2.0+ toolchain for your platform and add `up.audio` to your project:
+Add `up.audio` to your project with [upkg](https://upkg.uplang.dev):
 
-| Platform | Install Command |
-| :--- | :--- |
-| Linux (x86_64 / arm64) | `curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh \| sh && up pkg add up.audio` |
-| macOS (Apple Silicon / Intel) | `curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh \| sh && up pkg add up.audio` |
-| Windows (PowerShell) | `irm https://raw.githubusercontent.com/KennethanCeyer/up/main/install.ps1 \| iex; up pkg add up.audio` |
+```bash
+up pkg add up.audio
+```
 
-Declare the dependency in `upkg.toml` if managing manifests manually:
+Or declare the dependency directly in `upkg.toml`:
 
 ```toml
 [package]
@@ -51,6 +49,8 @@ version = "0.1.0"
 [dependencies]
 "up.audio" = "0.1.0"
 ```
+
+Requires `up` 0.2.0 or newer. See [uplang.dev](https://uplang.dev) if you have not installed the `up` toolchain yet.
 
 Create `main.up` to synthesize a polyphonic FM chord, apply 3 band parametric EQ and Schroeder reverb, estimate pitch with YIN, and save a 16 bit stereo WAV file:
 
@@ -71,7 +71,7 @@ func main() {
 }
 ```
 
-Compile and run with `up run -O2 main.up`:
+Run it with `up run -O2 main.up`:
 
 ```text
 wrote bytes: 264644 frames: 66150
@@ -83,7 +83,6 @@ yin pitch: 440.00 Hz
 
 | Symptom | Cause | Resolution |
 | :--- | :--- | :--- |
-| `up: command not found` | Install folder is missing from `PATH` | Add `~/.local/bin` (Unix) or `%LOCALAPPDATA%\up\bin` (Windows) to `PATH` |
 | `audioFftInPlace` length mismatch | Input buffer length is not a power of 2 | Pad arrays to 256, 512, 1024, 2048, or 4096 samples |
 | `AudioBuffer.concat` error | Channel count or sample rate differs | Align buffers with `toStereo(0.0)` and `resampleSinc(targetSr, 8)` |
 | Silent WAV output | Gain or amplitude is near 0.0 | Check `buf.peak()` or normalize with `buf.normalizeLufs(-14.0)` |
@@ -109,19 +108,6 @@ Below is a 40 band Mel spectrogram of `fm_chords.wav` rendered natively by `up.a
   </picture>
 </p>
 
-## Feature Parity
-
-| Capability | up.audio | librosa | SciPy.signal | Rust dasp / rodio |
-| :--- | :--- | :--- | :--- | :--- |
-| PolyBLEP, FM, Karplus-Strong, Wavetable | Built in | No | Basic waves | Partial |
-| ADSR Envelope and LFO Tremolo / Vibrato | Built in | No | No | Manual |
-| RBJ Biquad, Shelving, 3 Band EQ, Moog Ladder | Built in | No | IIR / FIR only | External crate |
-| Windowed-Sinc Resampling and LUFS Loudness | Built in | Built in | Resampling only | External crate |
-| FFT, STFT, Mel Spectrogram, MFCC | Built in | Built in | STFT only | External crate |
-| YIN Pitch, Onset Detection, Flux, Rolloff | Built in | Built in | No | No |
-| Reverb, Delay, Chorus, Flanger, Comp, Limiter | Built in | No | No | Basic / external |
-| WAV (16 / F32), AU, Lossless `.upaud`, SVG | Built in | Via soundfile | WAV only | WAV / OGG decode |
-
 ## Filter and Codec Reference
 
 | Filter or Codec | Characteristics | Key Functions |
@@ -133,7 +119,7 @@ Below is a 40 band Mel spectrogram of `fm_chords.wav` rendered natively by `up.a
 
 ## Benchmarks
 
-Measured with `node benchmarks/compare/run_compare.mjs` on Intel Xeon 2.20 GHz (4 vCPU, Linux x86_64) comparing `up 0.2.0` (`-O3`, embedded LLVM 18) against production-optimized C++20 (`clang++ -O3 -march=native`), Rust (`rustc -C opt-level=3 -C target-cpu=native`), Go (`go build`), and JIT-warmed Java 21 (HotSpot C2). Every language runs identical float64 workloads with deterministic numerical checksums verified within `1e-4` relative tolerance. Full interactive charts live at [audio.uplang.dev/benchmarks](https://audio.uplang.dev/benchmarks).
+Measured on Intel Xeon 2.20 GHz (4 vCPU, Linux x86_64) comparing `up.audio` (`-O3`) against C++20 (`clang++ -O3 -march=native`), Rust (`rustc -C opt-level=3 -C target-cpu=native`), Go (`go build`), and Java 21 (HotSpot C2) on identical float64 workloads. Interactive charts live at [audio.uplang.dev/benchmarks](https://audio.uplang.dev/benchmarks).
 
 | Benchmark | up.audio (-O3) | C++20 (-O3) | Rust (release) | Go 1.27 | Java 21 (JIT) | Unit |
 | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
@@ -143,18 +129,18 @@ Measured with `node benchmarks/compare/run_compare.mjs` on Intel Xeon 2.20 GHz (
 | Polyphonic FM + Karplus-Strong (2.0 s) | **625.98** | 155.24 | 200.11 | 148.92 | 134.85 | x RT |
 | WAV 16 Bit PCM Roundtrip (262,144 samples) | **134.78** | 125.22 | 287.50 | 96.38 | 79.72 | MSamples/s |
 
-## Documentation and Development
+## Documentation
 
 - Live Documentation and Studio: [audio.uplang.dev](https://audio.uplang.dev)
 - User Guide: [docs/GUIDE.md](./docs/GUIDE.md)
-- Complete API Reference (125/125 symbols, 100% docstring coverage): [docs/REFERENCE.md](./docs/REFERENCE.md)
+- API Reference: [docs/REFERENCE.md](./docs/REFERENCE.md)
 
-Run the full test suite, docstring check, and benchmark suite locally:
+## Contributing
+
+To run the test suite from a local clone:
 
 ```bash
-up test --coverage --min-coverage 95 --no-cache tests/
-node scripts/gen-docs.mjs --check
-node benchmarks/run_benchmarks.mjs
+up test tests/
 ```
 
 ## License

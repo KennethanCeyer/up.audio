@@ -4,14 +4,24 @@ This guide walks through installation, buffer operations, synthesis, filtering, 
 
 ## Installation
 
-Install `up` 0.2.0+ and add `up.audio` with `upkg`:
+Add `up.audio` to your project with [upkg](https://upkg.uplang.dev):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh | sh
 up pkg add up.audio
 ```
 
-Import the unified entry point `mod` in any `.up` file:
+Or declare the dependency in `upkg.toml`:
+
+```toml
+[package]
+name = "my-audio-app"
+version = "0.1.0"
+
+[dependencies]
+"up.audio" = "0.1.0"
+```
+
+Requires `up` 0.2.0 or newer (see [uplang.dev](https://uplang.dev)). Import the unified entry point `mod` in any `.up` file:
 
 ```up
 import mod

@@ -33,10 +33,10 @@ export func BenchmarksPage() {
     return <div className="audio-page">
         <div className="audio-container">
             <header className="audio-page-header">
-                <div className="audio-kicker">Cross-Language Measurements</div>
+                <div className="audio-kicker">Performance</div>
                 <h1 className="audio-page-title">Benchmarks</h1>
                 <p className="audio-page-lead">
-                    Apples-to-apples performance of up.audio compiled with up build -O3 against production-optimized C++20, Rust, Go, and JIT-warmed Java 21 implementations on identical signals with verified numerical checksums.
+                    Measured throughput and latency of up.audio (-O3) compared against C++20, Rust, Go, and Java 21 on identical float64 audio workloads.
                 </p>
             </header>
 
@@ -82,7 +82,7 @@ export func BenchmarksPage() {
             <section className="audio-studio-section">
                 <h2 className="audio-section-title">Exact Measured Table</h2>
                 <p className="audio-section-sub">
-                    Median of {String(env.timedRuns)} timed runs after warmup ({String(env.warmupNative)} native, {String(env.warmupJvm)} JVM JIT). Every language verified to match deterministic checksums within 1e-4 relative tolerance. Captured on {BENCHMARK_DATA.generatedAt}.
+                    Median of {String(env.timedRuns)} timed runs after warmup ({String(env.warmupNative)} native, {String(env.warmupJvm)} JVM JIT). Captured on {BENCHMARK_DATA.generatedAt}.
                 </p>
                 <div className="bench-table-scroll">
                     <table className="bench-table">
@@ -120,7 +120,7 @@ export func BenchmarksPage() {
             <section className="audio-studio-section">
                 <h2 className="audio-section-title">Reproduce Locally</h2>
                 <p className="audio-section-sub">
-                    Run the cross-language harness from the repository root to recompile all targets, verify numerical checksums, and regenerate benchmarks/results.json.
+                    Run the benchmark harness from the repository root to recompile all targets and regenerate benchmarks/results.json.
                 </p>
                 <CodeBlock code="node benchmarks/compare/run_compare.mjs" lang="bash" title="Run Cross-Language Benchmarks" />
             </section>

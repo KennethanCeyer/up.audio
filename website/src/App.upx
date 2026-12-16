@@ -50,7 +50,7 @@ func AudioMark() {
 export func getRouteMeta(route) {
     const p = normalizePath(route)
     if p === "/docs" || p.startsWith("/docs/") {
-        const slug = p === "/docs" ? "getting-started" : p.slice(6)
+        const slug = p === "/docs" ? "install" : p.slice(6)
         const ch = findAudioDocChapter(slug)
         return {
             title: ch.title + " | up.audio Docs",
@@ -66,13 +66,13 @@ export func getRouteMeta(route) {
     if p === "/reference" {
         return {
             title: "API Reference | up.audio",
-            description: "Complete docstring-driven API reference for all up.audio modules, classes, and functions."
+            description: "Complete API reference for all up.audio modules, classes, and functions."
         }
     }
     if p === "/benchmarks" {
         return {
             title: "Benchmarks | up.audio",
-            description: "Reproducible native LLVM -O3 benchmarks for Biquad, FIR, FFT, STFT, MFCC, FM synthesis, Karplus-Strong, FX, and WAV/AU codecs."
+            description: "Native benchmarks for Biquad, FIR, STFT, synthesis, and WAV codecs compared against C++20, Rust, Go, and Java 21."
         }
     }
     return {
@@ -121,7 +121,7 @@ export func App({ initialPath }) {
                 {
                     id: "pg-ref",
                     title: "API Reference",
-                    excerpt: "Complete docstring-generated API reference for all up.audio modules.",
+                    excerpt: "Complete API reference for all up.audio modules.",
                     keywords: "api reference functions classes methods",
                     path: "/reference",
                     icon: "ri-code-s-slash-line"
@@ -129,7 +129,7 @@ export func App({ initialPath }) {
                 {
                     id: "pg-bench",
                     title: "Benchmarks",
-                    excerpt: "Measured up -O3 throughput and latency against C -O3 and Python 3.12.",
+                    excerpt: "Measured up.audio throughput and latency against C++20, Rust, Go, and Java 21.",
                     keywords: "benchmarks performance speed fft biquad wav",
                     path: "/benchmarks",
                     icon: "ri-bar-chart-horizontal-line"
@@ -202,7 +202,7 @@ export func App({ initialPath }) {
 
     let page = <HomePage onNavigate={navigate} />
     if route === "/docs" || route.startsWith("/docs/") {
-        const slug = route === "/docs" ? "getting-started" : route.slice(6)
+        const slug = route === "/docs" ? "install" : route.slice(6)
         page = <DocsPage slug={slug} navigate={navigate} theme={theme} />
     } else if route === "/playground" {
         page = <PlaygroundPage />
@@ -224,10 +224,10 @@ export func App({ initialPath }) {
             ]}
             docsChapters={AUDIO_DOC_CHAPTERS}
             docsGroups={AUDIO_DOC_GROUPS}
-            defaultDocSlug="getting-started"
+            defaultDocSlug="install"
             extraDocsLinks={[
                 { slug: "studio-link", title: "Audio DSP Studio", subtitle: "Live WAV player and Biquad filter", href: "/playground" },
-                { slug: "bench-link", title: "Benchmarks", subtitle: "Measured LLVM -O3 performance", href: "/benchmarks" }
+                { slug: "bench-link", title: "Benchmarks", subtitle: "Performance vs C++20, Rust, Go, Java", href: "/benchmarks" }
             ]}
             route={route}
             navigate={navigate}

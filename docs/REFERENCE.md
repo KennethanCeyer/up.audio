@@ -1,6 +1,6 @@
 # API Reference
 
-Generated automatically from source docstrings across 7 modules and 125 exported symbols (100% docstring coverage).
+Complete API reference for up.audio across 7 modules and 125 exported symbols.
 
 ## Modules
 

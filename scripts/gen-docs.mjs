@@ -241,7 +241,7 @@ function renderMarkdown(modules, stats) {
   out.push("# API Reference");
   out.push("");
   out.push(
-    `Generated automatically from source docstrings across ${stats.moduleCount} modules and ${stats.totalSymbols} exported symbols (${stats.coveragePercent}% docstring coverage).`
+    `Complete API reference for up.audio across ${stats.moduleCount} modules and ${stats.totalSymbols} exported symbols.`
   );
   out.push("");
   out.push("## Modules");

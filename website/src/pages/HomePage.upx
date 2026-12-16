@@ -107,16 +107,16 @@ export func HomePage({ onNavigate }) {
                         <div className="audio-kicker">upkg Official Package</div>
                         <h1 className="audio-hero-title">Audio DSP and synthesis in native up</h1>
                         <p className="audio-hero-lead">
-                            Multi-channel buffers, PolyBLEP and FM synthesis, Biquad and FIR filters, FFT/STFT/MFCC analysis, studio effects, and WAV/AU codecs compiled with LLVM 18.
+                            Multi-channel buffers, PolyBLEP and FM synthesis, Biquad and FIR filters, FFT/STFT/MFCC analysis, studio effects, and WAV/AU codecs for native up applications.
                         </p>
                         <div className="audio-install-row">
-                            <code className="audio-install-cmd">upkg add up.audio</code>
-                            <CopyButton text="upkg add up.audio" label="Copy" />
+                            <code className="audio-install-cmd">up pkg add up.audio</code>
+                            <CopyButton text="up pkg add up.audio" label="Copy" />
                         </div>
                         <div className="audio-hero-actions">
-                            <a href="/docs/getting-started" onClick={go("/docs/getting-started")} className="audio-primary-btn">
+                            <a href="/docs/install" onClick={go("/docs/install")} className="audio-primary-btn">
                                 <i className="ri-book-open-line" aria-hidden="true" />
-                                <span>User Guides</span>
+                                <span>Get Started</span>
                             </a>
                             <a href="/playground" onClick={go("/playground")} className="audio-secondary-btn">
                                 <i className="ri-equalizer-line" aria-hidden="true" />
@@ -140,8 +140,8 @@ export func HomePage({ onNavigate }) {
                                 <span className="audio-stat-lbl">FM + Karplus synth</span>
                             </div>
                             <div className="audio-stat-item">
-                                <span className="audio-stat-val">{String(REFERENCE_STATS.coveragePercent)}%</span>
-                                <span className="audio-stat-lbl">Docstring coverage</span>
+                                <span className="audio-stat-val">{String(REFERENCE_STATS.totalSymbols)} APIs</span>
+                                <span className="audio-stat-lbl">Across {String(REFERENCE_STATS.moduleCount)} modules</span>
                             </div>
                         </div>
                     </div>
@@ -212,7 +212,7 @@ export func HomePage({ onNavigate }) {
                     <div>
                         <h2 className="audio-section-title">Measured Native Performance</h2>
                         <p className="audio-section-sub">
-                            Real measurements compiled with up -O3 against C++20, Rust, Go, and Java 21 on {BENCHMARK_DATA.environment.cpu} with verified checksums.
+                            Benchmarked with up -O3 against C++20, Rust, Go, and Java 21 on {BENCHMARK_DATA.environment.cpu}.
                         </p>
                     </div>
                     <a href="/benchmarks" onClick={go("/benchmarks")} className="audio-secondary-btn">

@@ -41,10 +41,10 @@ export func ReferencePage() {
     return <div className="audio-page">
         <div className="audio-container">
             <header className="audio-page-header">
-                <div className="audio-kicker">Auto-Generated Reference</div>
-                <h1 className="audio-page-title">API Reference</h1>
+                <div className="audio-kicker">API Reference</div>
+                <h1 className="audio-page-title">Modules and Symbols</h1>
                 <p className="audio-page-lead">
-                    Extracted directly from source docstrings across {String(REFERENCE_STATS.moduleCount)} modules and {String(REFERENCE_STATS.totalSymbols)} public symbols ({String(REFERENCE_STATS.coveragePercent)}% docstring coverage).
+                    Browse all {String(REFERENCE_STATS.totalSymbols)} exported functions, classes, and constants across {String(REFERENCE_STATS.moduleCount)} modules.
                 </p>
             </header>
 
