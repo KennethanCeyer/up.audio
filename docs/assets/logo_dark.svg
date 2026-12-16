@@ -1,23 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 532 100" width="532" height="100" role="img" aria-label="up.audio">
-  <defs>
-    <style>@import url('https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;700&amp;display=swap'); text { font-family: 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 16px; font-weight: 700; white-space: pre; }</style>
-  </defs>
-  <rect width="532" height="100" fill="#000000" />
-  <rect x="29.60" y="41.60" width="7.00" height="16.80" rx="1.40" fill="#8c8c8c" />
-  <rect x="41.50" y="31.80" width="7.00" height="36.40" rx="1.40" fill="#ffffff" />
-  <rect x="54.10" y="22.00" width="7.00" height="56.00" rx="1.40" fill="#ffffff" />
-  <rect x="66.70" y="31.80" width="7.00" height="36.40" rx="1.40" fill="#ffffff" />
-  <rect x="78.60" y="41.60" width="7.00" height="16.80" rx="1.40" fill="#8c8c8c" />
-  <text x="116" y="30.0" fill="#ffffff" xml:space="preserve">           </text>
-  <text x="231.2" y="30.0" fill="#8c8c8c" xml:space="preserve">  </text>
-  <text x="260.0" y="30.0" fill="#ffffff" xml:space="preserve">                █ ▀      </text>
-  <text x="116" y="45.6" fill="#ffffff" xml:space="preserve">█   █ █▀▀▀▄</text>
-  <text x="231.2" y="45.6" fill="#8c8c8c" xml:space="preserve">  </text>
-  <text x="260.0" y="45.6" fill="#ffffff" xml:space="preserve"> ▀▀▀▄ █   █ ▄▀▀▀█ █ ▄▀▀▀▄</text>
-  <text x="116" y="61.2" fill="#ffffff" xml:space="preserve">█   █ █▄▄▄▀</text>
-  <text x="231.2" y="61.2" fill="#8c8c8c" xml:space="preserve">  </text>
-  <text x="260.0" y="61.2" fill="#ffffff" xml:space="preserve">▄▀▀▀█ █   █ █   █ █ █   █</text>
-  <text x="116" y="76.8" fill="#ffffff" xml:space="preserve">▀▄▄▄▀ █    </text>
-  <text x="231.2" y="76.8" fill="#8c8c8c" xml:space="preserve">██</text>
-  <text x="260.0" y="76.8" fill="#ffffff" xml:space="preserve">▀▄▄▄█ ▀▄▄▄▀ ▀▄▄▄█ █ ▀▄▄▄▀</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 136" width="540" height="136" role="img" aria-label="up.audio">
+  <rect width="540" height="136" fill="#000000" />
+  <g transform="translate(36, 26)">
+    <rect x="6" y="30" width="9" height="24" rx="2" fill="#8c8c8c" />
+    <rect x="22" y="18" width="9" height="48" rx="2" fill="#ffffff" />
+    <rect x="38" y="6" width="9" height="72" rx="2" fill="#ffffff" />
+    <rect x="54" y="18" width="9" height="48" rx="2" fill="#ffffff" />
+    <rect x="70" y="30" width="9" height="24" rx="2" fill="#8c8c8c" />
+  </g>
+  <text x="150" y="79" fill="#ffffff" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="48" font-weight="700" letter-spacing="-1.5">up.audio</text>
+  <text x="152" y="106" fill="#8c8c8c" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="14" font-weight="500" letter-spacing="0.4">DSP / SYNTHESIS / SPECTRAL AUDIO</text>
 </svg>
