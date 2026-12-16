@@ -11,7 +11,12 @@ import AudioBuffer, audioNew, AUDIO_TAU, dbToLinear, linearToDb from buffer
 ## @param mix Dry/wet blend clamped to [0.0, 1.0].
 ## @return Processed AudioBuffer.
 ## @example
-## echoed = fxDelay(buf, 0.25, 0.4, 0.3)
+## import mod
+## func main() {
+##     buf = oscSine(440.0, 0.25, 44100, 0.6).toStereo(0.0)
+##     echoed = fxDelay(buf, 0.25, 0.4, 0.3)
+##     print(echoed.frames, echoed.channels)
+## }
 func fxDelay(buf: AudioBuffer, delaySec: float, feedback: float, mix: float) -> AudioBuffer {
     dFrames = max(1, int(round(delaySec * float(buf.sampleRate))))
     fb = clamp(feedback, 0.0, 0.92)
@@ -323,9 +328,14 @@ class AudioMixer {
     ##
     ## @return Rendered stereo AudioBuffer.
     ## @example
-    ## mix = AudioMixer(44100)
-    ## mix.addTrack(lead, 0.8, -0.3, 0.0)
-    ## master = mix.render()
+    ## import mod
+    ## func main() {
+    ##     lead = oscSine(440.0, 0.25, 44100, 0.7)
+    ##     mix = AudioMixer(44100)
+    ##     mix.addTrack(lead, 0.8, -0.3, 0.0)
+    ##     master = mix.render()
+    ##     print(master.frames, master.channels)
+    ## }
     func render() -> AudioBuffer {
         maxFrames = 1
         for i in range(len(this.tracks)) {

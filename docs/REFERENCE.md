@@ -31,8 +31,10 @@ Return the current semantic version string of the up.audio package.
 Returns: Semantic version string such as "0.1.0".
 
 ```up
-import upAudioVersion from mod
-print(upAudioVersion())
+import mod
+func main() {
+    print(upAudioVersion())
+}
 ```
 
 ## Audio Buffers
@@ -71,7 +73,11 @@ Parameters:
 Returns: Linear amplitude factor.
 
 ```up
-gain = dbToLinear(-6.0)
+import mod
+func main() {
+    gain = dbToLinear(-6.0)
+    print(formatFloat(gain, 4))
+}
 ```
 
 ### `linearToDb`
@@ -426,7 +432,11 @@ Parameters:
 Returns: Zero initialized AudioBuffer.
 
 ```up
-buf = audioNew(44100, 2, 44100)
+import mod
+func main() {
+    buf = audioNew(44100, 2, 44100)
+    print(buf.frames, buf.channels)
+}
 ```
 
 ### `audioFromMono`
@@ -627,7 +637,11 @@ Parameters:
 Returns: Mono AudioBuffer containing the FM voice.
 
 ```up
-ep = oscFm(261.63, 2.0, 3.5, 1.5, 44100, 0.7)
+import mod
+func main() {
+    ep = oscFm(261.63, 2.0, 3.5, 0.25, 44100, 0.7)
+    print(ep.frames, formatFloat(ep.peak(), 3))
+}
 ```
 
 ### `noiseWhite`
@@ -700,7 +714,11 @@ Parameters:
 Returns: Mono AudioBuffer containing the summed polyphonic chord.
 
 ```up
-chord = synthChordFm([60.0, 64.0, 67.0, 71.0], 2.0, 44100, 2.0, 2.5)
+import mod
+func main() {
+    chord = synthChordFm([60.0, 64.0, 67.0, 71.0], 0.25, 44100, 2.0, 2.5)
+    print(chord.frames, formatFloat(chord.peak(), 3))
+}
 ```
 
 ### `noisePink`
@@ -883,8 +901,13 @@ Parameters:
 Returns: Newly allocated filtered AudioBuffer.
 
 ```up
-lp = biquadLowpass(1200.0, 0.707, 44100)
-filtered = lp.process(buf)
+import mod
+func main() {
+    buf = oscSaw(220.0, 0.25, 44100, 0.7)
+    lp = biquadLowpass(1200.0, 0.707, 44100)
+    filtered = lp.process(buf)
+    print(filtered.frames, formatFloat(filtered.rmsDb(), 2))
+}
 ```
 
 ### `biquadLowpass`
@@ -1012,7 +1035,12 @@ Parameters:
 Returns: Equalized AudioBuffer.
 
 ```up
-eqed = eqThreeBand(buf, 2.5, -1.5, 3.0, 200.0, 4000.0)
+import mod
+func main() {
+    buf = oscSaw(110.0, 0.25, 44100, 0.6)
+    eqed = eqThreeBand(buf, 2.5, -1.5, 3.0, 200.0, 4000.0)
+    print(eqed.frames, formatFloat(eqed.rmsDb(), 2))
+}
 ```
 
 ### `moogLadderLowpass`
@@ -1155,7 +1183,13 @@ Parameters:
 Returns: nil
 
 ```up
-audioFftInPlace(re, im, false)
+import mod
+func main() {
+    re = [1.0, 0.0, -1.0, 0.0]
+    im = [0.0, 0.0, 0.0, 0.0]
+    audioFftInPlace(re, im, false)
+    print(formatFloat(re[1], 2), formatFloat(im[1], 2))
+}
 ```
 
 ### `Spectrogram`
@@ -1214,7 +1248,12 @@ Parameters:
 Returns: Spectrogram containing linear FFT magnitudes.
 
 ```up
-spec = stft(buf, 1024, 256)
+import mod
+func main() {
+    buf = oscSine(440.0, 0.25, 44100, 0.8)
+    spec = stft(buf, 1024, 256)
+    print(spec.frames, spec.bins)
+}
 ```
 
 ### `hzToMel`
@@ -1279,7 +1318,12 @@ Parameters:
 Returns: List of frames, each containing nMfcc float coefficients.
 
 ```up
-coeffs = mfcc(buf, 1024, 512, 40, 13)
+import mod
+func main() {
+    buf = oscFm(440.0, 2.0, 2.0, 0.25, 44100, 0.7)
+    coeffs = mfcc(buf, 1024, 512, 40, 13)
+    print(len(coeffs), len(coeffs[0]))
+}
 ```
 
 ### `zeroCrossingRate`
@@ -1405,7 +1449,12 @@ Parameters:
 Returns: List of detected onset timestamps in seconds.
 
 ```up
-onsets = detectOnsets(buf, 1024, 256, 0.35)
+import mod
+func main() {
+    buf = karplusStrong(220.0, 0.5, 44100, 0.996, 42)
+    onsets = detectOnsets(buf, 1024, 256, 0.35)
+    print(len(onsets))
+}
 ```
 
 ### `pitchEstimateYin`
@@ -1427,7 +1476,12 @@ Parameters:
 Returns: Estimated fundamental frequency in Hz, or 0.0 if no periodic lag is found.
 
 ```up
-hz = pitchEstimateYin(buf, 80.0, 1200.0, 0.15)
+import mod
+func main() {
+    buf = oscSine(440.0, 0.25, 44100, 0.8)
+    hz = pitchEstimateYin(buf, 80.0, 1200.0, 0.15)
+    print(formatFloat(hz, 2))
+}
 ```
 
 ### `renderSpectrogramSvg`
@@ -1471,7 +1525,12 @@ Parameters:
 Returns: Processed AudioBuffer.
 
 ```up
-echoed = fxDelay(buf, 0.25, 0.4, 0.3)
+import mod
+func main() {
+    buf = oscSine(440.0, 0.25, 44100, 0.6).toStereo(0.0)
+    echoed = fxDelay(buf, 0.25, 0.4, 0.3)
+    print(echoed.frames, echoed.channels)
+}
 ```
 
 ### `fxReverb`
@@ -1650,9 +1709,14 @@ Mix all scheduled tracks into a stereo master bus and apply a -0.5 dBFS limiter.
 Returns: Rendered stereo AudioBuffer.
 
 ```up
-mix = AudioMixer(44100)
-mix.addTrack(lead, 0.8, -0.3, 0.0)
-master = mix.render()
+import mod
+func main() {
+    lead = oscSine(440.0, 0.25, 44100, 0.7)
+    mix = AudioMixer(44100)
+    mix.addTrack(lead, 0.8, -0.3, 0.0)
+    master = mix.render()
+    print(master.frames, master.channels)
+}
 ```
 
 ## Audio Codecs

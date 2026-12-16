@@ -55,7 +55,13 @@ func windowBlackman(n: int) -> List<float> {
 ## @param inverse Set true for inverse FFT (scaled by 1 / n), false for forward FFT.
 ## @return nil
 ## @example
-## audioFftInPlace(re, im, false)
+## import mod
+## func main() {
+##     re = [1.0, 0.0, -1.0, 0.0]
+##     im = [0.0, 0.0, 0.0, 0.0]
+##     audioFftInPlace(re, im, false)
+##     print(formatFloat(re[1], 2), formatFloat(im[1], 2))
+## }
 func audioFftInPlace(re: List<float>, im: List<float>, inverse: bool) -> nil {
     n = len(re)
     if n <= 1 { return }
@@ -188,7 +194,12 @@ class Spectrogram {
 ## @param hopSize Hop advance between frames in samples.
 ## @return Spectrogram containing linear FFT magnitudes.
 ## @example
-## spec = stft(buf, 1024, 256)
+## import mod
+## func main() {
+##     buf = oscSine(440.0, 0.25, 44100, 0.8)
+##     spec = stft(buf, 1024, 256)
+##     print(spec.frames, spec.bins)
+## }
 func stft(buf: AudioBuffer, nFft: int, hopSize: int) -> Spectrogram {
     mono = buf
     if buf.channels != 1 {
@@ -366,7 +377,12 @@ func melSpectrogram(buf: AudioBuffer, nFft: int, hopSize: int, nMels: int) -> Sp
 ## @param nMfcc Number of cepstral coefficients to return per frame.
 ## @return List of frames, each containing nMfcc float coefficients.
 ## @example
-## coeffs = mfcc(buf, 1024, 512, 40, 13)
+## import mod
+## func main() {
+##     buf = oscFm(440.0, 2.0, 2.0, 0.25, 44100, 0.7)
+##     coeffs = mfcc(buf, 1024, 512, 40, 13)
+##     print(len(coeffs), len(coeffs[0]))
+## }
 func mfcc(buf: AudioBuffer, nFft: int, hopSize: int, nMels: int, nMfcc: int) -> List<List<float>> {
     mel = melSpectrogram(buf, nFft, hopSize, nMels)
     res = List<List<float>>()
@@ -553,7 +569,12 @@ func onsetStrength(buf: AudioBuffer, nFft: int, hopSize: int) -> List<float> {
 ## @param threshold Relative peak threshold in (0.0, 1.0), for example 0.35.
 ## @return List of detected onset timestamps in seconds.
 ## @example
-## onsets = detectOnsets(buf, 1024, 256, 0.35)
+## import mod
+## func main() {
+##     buf = karplusStrong(220.0, 0.5, 44100, 0.996, 42)
+##     onsets = detectOnsets(buf, 1024, 256, 0.35)
+##     print(len(onsets))
+## }
 func detectOnsets(buf: AudioBuffer, nFft: int, hopSize: int, threshold: float) -> List<float> {
     env = onsetStrength(buf, nFft, hopSize)
     res = List<float>()
@@ -577,7 +598,12 @@ func detectOnsets(buf: AudioBuffer, nFft: int, hopSize: int, threshold: float) -
 ## @param threshold Aperiodicity threshold in (0.0, 1.0), typically 0.15.
 ## @return Estimated fundamental frequency in Hz, or 0.0 if no periodic lag is found.
 ## @example
-## hz = pitchEstimateYin(buf, 80.0, 1200.0, 0.15)
+## import mod
+## func main() {
+##     buf = oscSine(440.0, 0.25, 44100, 0.8)
+##     hz = pitchEstimateYin(buf, 80.0, 1200.0, 0.15)
+##     print(formatFloat(hz, 2))
+## }
 func pitchEstimateYin(buf: AudioBuffer, minHz: float, maxHz: float, threshold: float) -> float {
     mono = buf.toMono()
     minLag = max(2, int(floor(float(buf.sampleRate) / maxHz)))

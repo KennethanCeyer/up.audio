@@ -25,6 +25,10 @@ Requires `up` 0.2.0 or newer (see [uplang.dev](https://uplang.dev)). Import the 
 
 ```up
 import mod
+
+func main() {
+    print("up.audio", upAudioVersion())
+}
 ```
 
 ## AudioBuffer and Resampling
@@ -39,8 +43,8 @@ func main() {
     tone = oscSine(440.0, 1.0, sr, 0.8)
     stereo = tone.pan(-0.25).fadeIn(0.02).fadeOut(0.05)
     loud = stereo.normalizeLufs(-14.0)
-    down = loud.resampleSinc(22050, 8)
-    print("frames:", down.frames, "sr:", down.sampleRate, "rmsDb:", formatFloat(down.rmsDb(), 2))
+    resampled = loud.resampleSinc(22050, 8)
+    print("frames:", resampled.frames, "sr:", resampled.sampleRate, "rmsDb:", formatFloat(resampled.rmsDb(), 2))
 }
 ```
 

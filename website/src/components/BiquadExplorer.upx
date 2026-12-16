@@ -343,7 +343,7 @@ export func BiquadExplorer() {
             notch: "biquadNotch(" + String(cutoffHz) + ".0, " + String(qVal) + ", 44100)",
             peaking: "biquadPeaking(" + String(cutoffHz) + ".0, " + String(qVal) + ", 6.0, 44100)",
         }
-        return "import mod\n\nfunc main() {\n    src = loadWav(\"" + selectedDemo.id + ".wav\")\n    flt = " + fnMap[filterType] + "\n    wet = flt.process(src)\n    out = src.applyGain(" + (1.0 - wetMix).toFixed(2) + ").mixAt(wet, 0, " + wetMix.toFixed(2) + ")\n    _ = saveWav(\"filtered.wav\", out)\n}"
+        return "import mod\n\nfunc main() {\n    sr = 44100\n    src = synthChordFm([60.0, 64.0, 67.0, 71.0], 1.5, sr, 2.0, 2.5).toStereo(0.0)\n    flt = " + fnMap[filterType] + "\n    wet = flt.process(src)\n    out = src.applyGain(" + (1.0 - wetMix).toFixed(2) + ").mixAt(wet, 0, " + wetMix.toFixed(2) + ")\n    _ = saveWav(\"filtered.wav\", out)\n    print(\"filtered.wav rmsDb:\", formatFloat(out.rmsDb(), 2))\n}"
     }, [filterType, cutoffHz, qVal, wetMix, selectedDemo.id])
 
     return <div className="biquad-studio">
