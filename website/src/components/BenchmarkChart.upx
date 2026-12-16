@@ -1,49 +1,66 @@
 import { useMemo } from 'react'
 
+const LANG_SERIES = [
+    { key: "up", label: "up.audio", cls: "is-primary" },
+    { key: "cpp", label: "C++20", cls: "is-secondary" },
+    { key: "rust", label: "Rust", cls: "is-tertiary" },
+    { key: "go", label: "Go", cls: "is-quaternary" },
+    { key: "java", label: "Java 21", cls: "is-quinary" },
+]
+
 export func BenchmarkChart({ items, mode }) {
     const rows = useMemo(() => {
         if !items || items.length === 0 { return [] }
-        if mode === "speedup" {
-            const maxSp = Math.max(...items.map((b) => b.speedupVsPython || 1), 1)
-            return items.map((b) => ({
-                id: b.id,
-                label: b.label,
-                unit: "x vs Python",
-                upPct: Math.max(4, (b.speedupVsPython / maxSp) * 100),
-                upText: String(b.speedupVsPython) + "x",
-                subText: "up " + String(b.up[b.primaryMetric]) + " " + b.unit + " vs Py " + String(b.python[b.primaryMetric]) + " " + b.unit,
-            }))
+        if mode === "all" {
+            return items.map((b) => {
+                const vals = LANG_SERIES.map((s) => ({
+                    key: s.key,
+                    label: s.label,
+                    cls: s.cls,
+                    val: b.metrics[s.key].value,
+                }))
+                const maxVal = Math.max(...vals.map((v) => v.val), 0.0001)
+                return {
+                    id: b.id,
+                    title: b.title,
+                    unit: b.unit,
+                    higherIsBetter: b.higherIsBetter,
+                    bars: vals.map((v) => ({
+                        key: v.key,
+                        label: v.label,
+                        cls: v.cls,
+                        pct: Math.max(4, (v.val / maxVal) * 100),
+                        text: String(v.val) + " " + b.unit,
+                    })),
+                }
+            })
         }
 
-        // Throughput / RTF or Latency comparison: up -O3 vs C -O3
+        const peerKey = mode
+        const peerInfo = LANG_SERIES.find((s) => s.key === peerKey) || LANG_SERIES[1]
+        const maxSp = Math.max(...items.map((b) => b.speedupVs[peerKey] || 1), 1)
         return items.map((b) => {
-            const uVal = b.up[b.primaryMetric]
-            const cVal = b.c[b.primaryMetric]
-            const pVal = b.python[b.primaryMetric]
-            const hi = b.higherIsBetter
-            const maxVal = Math.max(uVal, cVal, 0.0001)
+            const sp = b.speedupVs[peerKey]
+            const uVal = b.metrics.up.value
+            const pVal = b.metrics[peerKey].value
             return {
                 id: b.id,
-                label: b.label,
-                unit: b.unit,
-                higherIsBetter: hi,
-                upPct: Math.max(4, (uVal / maxVal) * 100),
-                cPct: Math.max(4, (cVal / maxVal) * 100),
-                upText: String(uVal) + " " + b.unit,
-                cText: String(cVal) + " " + b.unit,
-                pyText: String(pVal) + " " + b.unit,
-                speedup: String(b.speedupVsPython) + "x",
+                title: b.title,
+                peerLabel: peerInfo.label,
+                upPct: Math.max(6, (sp / maxSp) * 100),
+                spText: String(sp) + "x",
+                subText: "up " + String(uVal) + " " + b.unit + " vs " + peerInfo.label + " " + String(pVal) + " " + b.unit,
             }
         })
     }, [items, mode])
 
-    if mode === "speedup" {
+    if mode !== "all" {
         return <div className="bench-chart-list">
             {rows.map((r) => (
                 <div key={r.id} className="bench-bar-row">
                     <div className="bench-bar-head">
-                        <span className="bench-bar-name">{r.label}</span>
-                        <span className="bench-bar-val">{r.upText}</span>
+                        <span className="bench-bar-name">{r.title}</span>
+                        <span className="bench-bar-val">{r.spText} vs {r.peerLabel}</span>
                     </div>
                     <div className="bench-track">
                         <div className="bench-fill is-primary" style={{ width: r.upPct.toFixed(1) + "%" }} />
@@ -56,30 +73,28 @@ export func BenchmarkChart({ items, mode }) {
 
     return <div className="bench-chart-list">
         <div className="bench-legend">
-            <span className="bench-legend-item"><span className="bench-swatch is-primary" /> up.audio (LLVM -O3)</span>
-            <span className="bench-legend-item"><span className="bench-swatch is-secondary" /> C99 (Clang/Zig cc -O3)</span>
+            {LANG_SERIES.map((s) => (
+                <span key={s.key} className="bench-legend-item">
+                    <span className={"bench-swatch " + s.cls} /> {s.label}
+                </span>
+            ))}
         </div>
         {rows.map((r) => (
             <div key={r.id} className="bench-group-row">
                 <div className="bench-bar-head">
-                    <span className="bench-bar-name">{r.label}</span>
-                    <span className="bench-bar-val">{r.upText} ({r.speedup} vs Python)</span>
+                    <span className="bench-bar-name">{r.title}</span>
+                    <span className="bench-bar-val">{r.higherIsBetter ? "Higher is faster" : "Lower is faster"}</span>
                 </div>
                 <div className="bench-pair">
-                    <div className="bench-track-line">
-                        <span className="bench-tag">up</span>
-                        <div className="bench-track">
-                            <div className="bench-fill is-primary" style={{ width: r.upPct.toFixed(1) + "%" }} />
+                    {r.bars.map((bar) => (
+                        <div key={bar.key} className="bench-track-line">
+                            <span className="bench-tag">{bar.label}</span>
+                            <div className="bench-track">
+                                <div className={"bench-fill " + bar.cls} style={{ width: bar.pct.toFixed(1) + "%" }} />
+                            </div>
+                            <span className="bench-num">{bar.text}</span>
                         </div>
-                        <span className="bench-num">{r.upText}</span>
-                    </div>
-                    <div className="bench-track-line">
-                        <span className="bench-tag">C</span>
-                        <div className="bench-track">
-                            <div className="bench-fill is-secondary" style={{ width: r.cPct.toFixed(1) + "%" }} />
-                        </div>
-                        <span className="bench-num">{r.cText}</span>
-                    </div>
+                    ))}
                 </div>
             </div>
         ))}

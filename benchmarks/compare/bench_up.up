@@ -1,0 +1,130 @@
+# up.audio cross-language benchmark runner (up -O3)
+
+import math
+import time
+import mod
+
+func makeSignal(n: int, sr: int) -> AudioBuffer {
+    samples = listFill(n, 0.0)
+    fsr = float(sr)
+    for i in range(n) {
+        t = float(i) / fsr
+        samples[i] = 0.5 * math.sin(AUDIO_TAU * 440.0 * t) + 0.3 * math.sin(AUDIO_TAU * 1760.0 * t) + 0.2 * math.cos(AUDIO_TAU * 3520.0 * t)
+    }
+    return audioFromMono(samples, sr)
+}
+
+func sumAbs(xs: List<float>) -> float {
+    acc = 0.0
+    for i in range(len(xs)) {
+        v = xs[i]
+        if v < 0.0 { acc -= v } else { acc += v }
+    }
+    return acc
+}
+
+func printRun(name: str, timesMs: List<float>, checksum: float) -> nil {
+    sb = StrBuf()
+    sb.append("BENCH|" + name + "|" + formatFloat(checksum, 6) + "|")
+    for i in range(len(timesMs)) {
+        if i > 0 { sb.append(",") }
+        sb.append(formatFloat(timesMs[i], 4))
+    }
+    print(sb.str())
+}
+
+func main() {
+    sr = 44100
+    warmup = 3
+    runs = 11
+
+    sig262k = makeSignal(262144, sr)
+    sig65k = makeSignal(65536, sr)
+
+    # 1. Biquad Lowpass (262,144 samples)
+    lp = biquadLowpass(1200.0, 0.707, sr)
+    chk1 = 0.0
+    for w in range(warmup) {
+        out = lp.process(sig262k)
+        chk1 = sumAbs(out.samples)
+    }
+    t1 = List<float>()
+    for r in range(runs) {
+        s0 = time.nowUs()
+        out = lp.process(sig262k)
+        s1 = time.nowUs()
+        chk1 = sumAbs(out.samples)
+        t1.push(float(s1 - s0) / 1000.0)
+    }
+    printRun("biquad_lowpass", t1, chk1)
+
+    # 2. 65-tap FIR Convolution (65,536 samples)
+    kern = firLowpassKernel(2400.0, sr, 65)
+    chk2 = 0.0
+    for w in range(warmup) {
+        out = applyFir(sig65k, kern)
+        chk2 = sumAbs(out.samples)
+    }
+    t2 = List<float>()
+    for r in range(runs) {
+        s0 = time.nowUs()
+        out = applyFir(sig65k, kern)
+        s1 = time.nowUs()
+        chk2 = sumAbs(out.samples)
+        t2.push(float(s1 - s0) / 1000.0)
+    }
+    printRun("fir_64tap", t2, chk2)
+
+    # 3. STFT 1024-pt Hann (65,536 samples, hop 256 -> 253 frames)
+    chk3 = 0.0
+    for w in range(warmup) {
+        sp = stft(sig65k, 1024, 256)
+        chk3 = sumAbs(sp.mag)
+    }
+    t3 = List<float>()
+    for r in range(runs) {
+        s0 = time.nowUs()
+        sp = stft(sig65k, 1024, 256)
+        s1 = time.nowUs()
+        chk3 = sumAbs(sp.mag)
+        t3.push(float(s1 - s0) / 1000.0)
+    }
+    printRun("stft_1024", t3, chk3)
+
+    # 4. Polyphonic FM Chord + Karplus-Strong Synthesis (2.0s audio @ 44.1kHz)
+    notes = [60.0, 64.0, 67.0, 71.0]
+    chk4 = 0.0
+    for w in range(warmup) {
+        fm = synthChordFm(notes, 1.0, sr, 2.0, 2.5)
+        ks = karplusStrong(220.0, 1.0, sr, 0.996, 42)
+        chk4 = sumAbs(fm.samples) + sumAbs(ks.samples)
+    }
+    t4 = List<float>()
+    for r in range(runs) {
+        s0 = time.nowUs()
+        fm = synthChordFm(notes, 1.0, sr, 2.0, 2.5)
+        ks = karplusStrong(220.0, 1.0, sr, 0.996, 42)
+        s1 = time.nowUs()
+        chk4 = sumAbs(fm.samples) + sumAbs(ks.samples)
+        t4.push(float(s1 - s0) / 1000.0)
+    }
+    printRun("synth_fm_ks", t4, chk4)
+
+    # 5. WAV 16-bit PCM Encode + Decode Roundtrip (262,144 samples)
+    chk5 = 0.0
+    for w in range(warmup) {
+        raw = wavEncode16(sig262k)
+        dec = wavDecode(raw)
+        chk5 = sumAbs(dec.samples)
+    }
+    t5 = List<float>()
+    for r in range(runs) {
+        s0 = time.nowUs()
+        raw = wavEncode16(sig262k)
+        dec = wavDecode(raw)
+        s1 = time.nowUs()
+        chk5 = sumAbs(dec.samples)
+        t5.push(float(s1 - s0) / 1000.0)
+    }
+    printRun("wav_16bit_io", t5, chk5)
+}

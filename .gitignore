@@ -2,6 +2,7 @@
 *.ll
 *.exe
 *.bin
+benchmarks/compare/.bin/
 website/dist/
 website/.ssr/
 website/.cache/

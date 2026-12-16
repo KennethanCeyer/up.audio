@@ -1,4 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#111111" />
-  <text x="32" y="42" text-anchor="middle" font-family="monospace" font-weight="700" font-size="24" fill="#34d399">audio</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="up.audio">
+  <style>
+    .bg { fill: #ffffff; stroke: #e4e4e7; stroke-width: 2; }
+    .bar-p { fill: #0a0a0a; }
+    .bar-s { fill: #71717a; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0a0a0a; stroke: #27272a; stroke-width: 2; }
+      .bar-p { fill: #ffffff; }
+      .bar-s { fill: #8c8c8c; }
+    }
+  </style>
+  <rect class="bg" x="1" y="1" width="62" height="62" rx="14" />
+  <rect class="bar-s" x="15.33" y="27.00" width="4.17" height="10.00" rx="1.2" />
+  <rect class="bar-p" x="22.42" y="21.17" width="4.17" height="21.67" rx="1.2" />
+  <rect class="bar-p" x="29.92" y="15.33" width="4.17" height="33.33" rx="1.2" />
+  <rect class="bar-p" x="37.42" y="21.17" width="4.17" height="21.67" rx="1.2" />
+  <rect class="bar-s" x="44.50" y="27.00" width="4.17" height="10.00" rx="1.2" />
 </svg>

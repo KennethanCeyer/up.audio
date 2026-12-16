@@ -83,7 +83,7 @@ func main() {
     }
 ]
 
-const HIGHLIGHT_IDS = ["biquad_lowpass", "fft_1024", "stft_2s", "karplus_arp", "fx_chain", "wav_encode16"]
+const HIGHLIGHT_IDS = ["biquad_lowpass", "fir_64tap", "stft_1024", "synth_fm_ks", "wav_16bit_io"]
 
 export func HomePage({ onNavigate }) {
     const [activeDemoId, setActiveDemoId] = useState(null)
@@ -128,20 +128,20 @@ export func HomePage({ onNavigate }) {
                         </div>
                         <div className="audio-stat-strip">
                             <div className="audio-stat-item">
-                                <span className="audio-stat-val">61.6 MS/s</span>
+                                <span className="audio-stat-val">151.3 MS/s</span>
                                 <span className="audio-stat-lbl">Biquad throughput</span>
                             </div>
                             <div className="audio-stat-item">
-                                <span className="audio-stat-val">45.2 us</span>
-                                <span className="audio-stat-lbl">1024 pt FFT</span>
+                                <span className="audio-stat-val">13.8 us</span>
+                                <span className="audio-stat-lbl">1024 pt STFT frame</span>
+                            </div>
+                            <div className="audio-stat-item">
+                                <span className="audio-stat-val">626x RT</span>
+                                <span className="audio-stat-lbl">FM + Karplus synth</span>
                             </div>
                             <div className="audio-stat-item">
                                 <span className="audio-stat-val">{String(REFERENCE_STATS.coveragePercent)}%</span>
                                 <span className="audio-stat-lbl">Docstring coverage</span>
-                            </div>
-                            <div className="audio-stat-item">
-                                <span className="audio-stat-val">0</span>
-                                <span className="audio-stat-lbl">C dependencies</span>
                             </div>
                         </div>
                     </div>
@@ -210,9 +210,9 @@ export func HomePage({ onNavigate }) {
             <div className="audio-container">
                 <div className="audio-section-head">
                     <div>
-                        <h2 className="audio-section-title">Measured Native Throughput</h2>
+                        <h2 className="audio-section-title">Measured Native Performance</h2>
                         <p className="audio-section-sub">
-                            Real measurements compiled with up -O3 compared against Python 3.12 stdlib on {BENCHMARK_DATA.environment.cpu}.
+                            Real measurements compiled with up -O3 against C++20, Rust, Go, and Java 21 on {BENCHMARK_DATA.environment.cpu} with verified checksums.
                         </p>
                     </div>
                     <a href="/benchmarks" onClick={go("/benchmarks")} className="audio-secondary-btn">
@@ -220,7 +220,7 @@ export func HomePage({ onNavigate }) {
                         <span>Full Benchmark Suite</span>
                     </a>
                 </div>
-                <BenchmarkChart items={highlightBenchmarks} mode="speedup" />
+                <BenchmarkChart items={highlightBenchmarks} mode="cpp" />
             </div>
         </section>
 

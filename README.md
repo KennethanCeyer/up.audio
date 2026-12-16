@@ -133,23 +133,15 @@ Below is a 40 band Mel spectrogram of `fm_chords.wav` rendered natively by `up.a
 
 ## Benchmarks
 
-Measured with `node benchmarks/run_benchmarks.mjs` on Intel Xeon 2.20 GHz (4 vCPU, Linux x86_64) comparing `up 0.2.0` (`-O3`, embedded LLVM 18) against C99 (`cc -O3`) and Python 3.12 (stdlib). Full interactive charts live at [audio.uplang.dev/benchmarks](https://audio.uplang.dev/benchmarks).
+Measured with `node benchmarks/compare/run_compare.mjs` on Intel Xeon 2.20 GHz (4 vCPU, Linux x86_64) comparing `up 0.2.0` (`-O3`, embedded LLVM 18) against production-optimized C++20 (`clang++ -O3 -march=native`), Rust (`rustc -C opt-level=3 -C target-cpu=native`), Go (`go build`), and JIT-warmed Java 21 (HotSpot C2). Every language runs identical float64 workloads with deterministic numerical checksums verified within `1e-4` relative tolerance. Full interactive charts live at [audio.uplang.dev/benchmarks](https://audio.uplang.dev/benchmarks).
 
-| Benchmark | up.audio (-O3) | C99 (-O3) | Python 3.12 | Speedup vs Python |
-| :--- | ---: | ---: | ---: | ---: |
-| RBJ Biquad Lowpass (88,200 samples) | 116.36 MSamples/s | 169.17 MSamples/s | 5.35 MSamples/s | 21.7x |
-| 3 Band Parametric EQ (88,200 samples) | 37.54 MSamples/s | 54.33 MSamples/s | 1.94 MSamples/s | 19.3x |
-| FIR 65 Tap Lowpass (44,100 samples) | 3.36 MSamples/s | 15.20 MSamples/s | 0.11 MSamples/s | 31.0x |
-| Radix 2 FFT (1024 point) | 27.32 us/frame | 20.84 us/frame | 3550.48 us/frame | 130.1x |
-| STFT Spectrogram (171 frames) | 34.52 us/frame | 22.88 us/frame | 3677.40 us/frame | 106.5x |
-| MFCC (40 Mel / 13 Coeff) | 75.87 us/frame | 33.36 us/frame | 4393.06 us/frame | 57.9x |
-| YIN Pitch Estimator (2048 window) | 1719.25 us/frame | 1674.43 us/frame | 114560.24 us/frame | 66.6x |
-| 4 Voice FM Polyphony (2.0 s) | 74.20x RT | 99.88x RT | 12.34x RT | 6.0x |
-| Karplus-Strong Arpeggio (2.0 s) | 1888.40x RT | 2166.93x RT | 140.39x RT | 13.5x |
-| Studio FX Chain (2.0 s) | 114.80x RT | 241.18x RT | 8.47x RT | 13.6x |
-| WAV 16 Bit Encode (stereo 2.0 s) | 46.58 MSamples/s | 173.24 MSamples/s | 1.00 MSamples/s | 46.6x |
-| WAV 16 Bit Decode (stereo 2.0 s) | 78.07 MSamples/s | 1682.44 MSamples/s | 7.83 MSamples/s | 10.0x |
-| Sun/NeXT AU Roundtrip (stereo 2.0 s) | 15.09 MSamples/s | 171.01 MSamples/s | 0.90 MSamples/s | 16.7x |
+| Benchmark | up.audio (-O3) | C++20 (-O3) | Rust (release) | Go 1.27 | Java 21 (JIT) | Unit |
+| :--- | ---: | ---: | ---: | ---: | ---: | :--- |
+| Biquad Lowpass IIR (262,144 samples) | **151.27** | 161.97 | 150.51 | 132.83 | 78.68 | MSamples/s |
+| 65 Tap Windowed-Sinc FIR (65,536 samples) | **17.64** | 14.72 | 14.22 | 11.16 | 9.51 | MSamples/s |
+| STFT 1024 Point Radix 2 FFT (253 frames) | **13.75** | 23.15 | 27.04 | 36.60 | 32.33 | us/frame (lower is faster) |
+| Polyphonic FM + Karplus-Strong (2.0 s) | **625.98** | 155.24 | 200.11 | 148.92 | 134.85 | x RT |
+| WAV 16 Bit PCM Roundtrip (262,144 samples) | **134.78** | 125.22 | 287.50 | 96.38 | 79.72 | MSamples/s |
 
 ## Documentation and Development
 

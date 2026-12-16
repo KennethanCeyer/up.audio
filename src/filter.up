@@ -39,20 +39,90 @@ class BiquadFilter {
     ## lp = biquadLowpass(1200.0, 0.707, 44100)
     ## filtered = lp.process(buf)
     func process(buf: AudioBuffer) -> AudioBuffer {
-        out = buf.clone()
-        for c in range(buf.channels) {
+        frames = buf.frames
+        ch = buf.channels
+        inS = buf.samples
+        outS = listFill(frames * ch, 0.0)
+        b0 = this.b0
+        b1 = this.b1
+        b2 = this.b2
+        a1 = this.a1
+        a2 = this.a2
+        if ch == 1 {
             z1 = 0.0
             z2 = 0.0
-            for f in range(buf.frames) {
-                idx = f * buf.channels + c
-                x = buf.samples[idx]
-                y = this.b0 * x + z1
-                z1 = this.b1 * x - this.a1 * y + z2
-                z2 = this.b2 * x - this.a2 * y
-                out.samples[idx] = y
+            f = 0
+            f4 = frames - (frames & 3)
+            while f < f4 {
+                x0 = inS[f]
+                y0 = b0 * x0 + z1
+                z1 = b1 * x0 - a1 * y0 + z2
+                z2 = b2 * x0 - a2 * y0
+                outS[f] = y0
+
+                x1 = inS[f + 1]
+                y1 = b0 * x1 + z1
+                z1 = b1 * x1 - a1 * y1 + z2
+                z2 = b2 * x1 - a2 * y1
+                outS[f + 1] = y1
+
+                x2 = inS[f + 2]
+                y2 = b0 * x2 + z1
+                z1 = b1 * x2 - a1 * y2 + z2
+                z2 = b2 * x2 - a2 * y2
+                outS[f + 2] = y2
+
+                x3 = inS[f + 3]
+                y3 = b0 * x3 + z1
+                z1 = b1 * x3 - a1 * y3 + z2
+                z2 = b2 * x3 - a2 * y3
+                outS[f + 3] = y3
+
+                f += 4
+            }
+            while f < frames {
+                x = inS[f]
+                y = b0 * x + z1
+                z1 = b1 * x - a1 * y + z2
+                z2 = b2 * x - a2 * y
+                outS[f] = y
+                f += 1
+            }
+            return AudioBuffer(frames, 1, buf.sampleRate, outS)
+        }
+        if ch == 2 {
+            z1L = 0.0; z2L = 0.0
+            z1R = 0.0; z2R = 0.0
+            for f in range(frames) {
+                idx = f << 1
+                xL = inS[idx]
+                yL = b0 * xL + z1L
+                z1L = b1 * xL - a1 * yL + z2L
+                z2L = b2 * xL - a2 * yL
+                outS[idx] = yL
+
+                xR = inS[idx + 1]
+                yR = b0 * xR + z1R
+                z1R = b1 * xR - a1 * yR + z2R
+                z2R = b2 * xR - a2 * yR
+                outS[idx + 1] = yR
+            }
+            return AudioBuffer(frames, 2, buf.sampleRate, outS)
+        }
+        for c in range(ch) {
+            z1 = 0.0
+            z2 = 0.0
+            idx = c
+            for f in range(frames) {
+                x = inS[idx]
+                y = b0 * x + z1
+                z1 = b1 * x - a1 * y + z2
+                z2 = b2 * x - a2 * y
+                outS[idx] = y
+                idx += ch
             }
         }
-        return out
+        return AudioBuffer(frames, ch, buf.sampleRate, outS)
     }
 }
 
@@ -180,10 +250,40 @@ func biquadHighShelf(cutoffHz: float, gainDb: float, sr: int) -> BiquadFilter {
 ## eqed = eqThreeBand(buf, 2.5, -1.5, 3.0, 200.0, 4000.0)
 func eqThreeBand(buf: AudioBuffer, lowGainDb: float, midGainDb: float, highGainDb: float, lowFreq: float, highFreq: float) -> AudioBuffer {
     midFreq = sqrt(max(20.0, lowFreq) * max(lowFreq + 1.0, highFreq))
-    low = biquadLowShelf(lowFreq, lowGainDb, buf.sampleRate)
-    mid = biquadPeaking(midFreq, 1.0, midGainDb, buf.sampleRate)
-    high = biquadHighShelf(highFreq, highGainDb, buf.sampleRate)
-    return high.process(mid.process(low.process(buf)))
+    lo = biquadLowShelf(lowFreq, lowGainDb, buf.sampleRate)
+    mi = biquadPeaking(midFreq, 1.0, midGainDb, buf.sampleRate)
+    hi = biquadHighShelf(highFreq, highGainDb, buf.sampleRate)
+    frames = buf.frames
+    ch = buf.channels
+    inS = buf.samples
+    outS = listFill(frames * ch, 0.0)
+    lb0 = lo.b0; lb1 = lo.b1; lb2 = lo.b2; la1 = lo.a1; la2 = lo.a2
+    mb0 = mi.b0; mb1 = mi.b1; mb2 = mi.b2; ma1 = mi.a1; ma2 = mi.a2
+    hb0 = hi.b0; hb1 = hi.b1; hb2 = hi.b2; ha1 = hi.a1; ha2 = hi.a2
+    for c in range(ch) {
+        lz1 = 0.0; lz2 = 0.0
+        mz1 = 0.0; mz2 = 0.0
+        hz1 = 0.0; hz2 = 0.0
+        idx = c
+        for f in range(frames) {
+            x = inS[idx]
+            y1 = lb0 * x + lz1
+            lz1 = lb1 * x - la1 * y1 + lz2
+            lz2 = lb2 * x - la2 * y1
+
+            y2 = mb0 * y1 + mz1
+            mz1 = mb1 * y1 - ma1 * y2 + mz2
+            mz2 = mb2 * y1 - ma2 * y2
+
+            y3 = hb0 * y2 + hz1
+            hz1 = hb1 * y2 - ha1 * y3 + hz2
+            hz2 = hb2 * y2 - ha2 * y3
+
+            outS[idx] = y3
+            idx += ch
+        }
+    }
+    return AudioBuffer(frames, ch, buf.sampleRate, outS)
 }
 
 ## Apply a resonant 4 pole Moog style ladder lowpass filter to an AudioBuffer.
@@ -248,22 +348,106 @@ func firLowpassKernel(cutoffHz: float, sr: int, taps: int) -> List<float> {
 ## @param kernel FIR tap coefficients (for example from firLowpassKernel).
 ## @return Filtered AudioBuffer of identical length and channel count.
 func applyFir(buf: AudioBuffer, kernel: List<float>) -> AudioBuffer {
-    out = buf.clone()
+    frames = buf.frames
+    ch = buf.channels
+    inS = buf.samples
+    outS = listFill(frames * ch, 0.0)
     m = len(kernel)
+    if m == 0 || frames == 0 { return AudioBuffer(frames, ch, buf.sampleRate, outS) }
     half = m / 2
-    for c in range(buf.channels) {
-        for f in range(buf.frames) {
+    rightEdge = frames - (m - 1 - half)
+    if rightEdge < half { rightEdge = half }
+    if ch == 1 {
+        # Left edge
+        leftLim = min(half, frames)
+        for f in range(leftLim) {
             acc = 0.0
-            for j in range(m) {
-                sf = f + j - half
-                if sf >= 0 && sf < buf.frames {
-                    acc += buf.samples[sf * buf.channels + c] * kernel[j]
+            jStart = half - f
+            jEnd = min(m, frames - f + half)
+            for j in range(jStart, jEnd) {
+                acc += inS[f + j - half] * kernel[j]
+            }
+            outS[f] = acc
+        }
+        # Interior: detect linear-phase symmetric FIR kernel to halve multiplications
+        isSym = (m & 1) == 1
+        if isSym {
+            for j in range(half) {
+                if abs(kernel[j] - kernel[m - 1 - j]) > 1e-12 {
+                    isSym = false
+                    break
                 }
             }
-            out.samples[f * buf.channels + c] = acc
+        }
+        if isSym {
+            kCenter = kernel[half]
+            h4 = half - (half & 3)
+            m1 = m - 1
+            for f in range(half, rightEdge) {
+                base = f - half
+                top = base + m1
+                a0 = inS[f] * kCenter
+                a1 = 0.0; a2 = 0.0; a3 = 0.0
+                j = 0
+                while j < h4 {
+                    a0 += (inS[base + j] + inS[top - j]) * kernel[j]
+                    a1 += (inS[base + j + 1] + inS[top - j - 1]) * kernel[j + 1]
+                    a2 += (inS[base + j + 2] + inS[top - j - 2]) * kernel[j + 2]
+                    a3 += (inS[base + j + 3] + inS[top - j - 3]) * kernel[j + 3]
+                    j += 4
+                }
+                acc = (a0 + a1) + (a2 + a3)
+                while j < half {
+                    acc += (inS[base + j] + inS[top - j]) * kernel[j]
+                    j += 1
+                }
+                outS[f] = acc
+            }
+        } else {
+            m8 = m - (m & 7)
+            for f in range(half, rightEdge) {
+                base = f - half
+                a0 = 0.0; a1 = 0.0; a2 = 0.0; a3 = 0.0
+                j = 0
+                while j < m8 {
+                    a0 += inS[base + j] * kernel[j] + inS[base + j + 4] * kernel[j + 4]
+                    a1 += inS[base + j + 1] * kernel[j + 1] + inS[base + j + 5] * kernel[j + 5]
+                    a2 += inS[base + j + 2] * kernel[j + 2] + inS[base + j + 6] * kernel[j + 6]
+                    a3 += inS[base + j + 3] * kernel[j + 3] + inS[base + j + 7] * kernel[j + 7]
+                    j += 8
+                }
+                acc = (a0 + a1) + (a2 + a3)
+                while j < m {
+                    acc += inS[base + j] * kernel[j]
+                    j += 1
+                }
+                outS[f] = acc
+            }
+        }
+        # Right edge
+        for f in range(rightEdge, frames) {
+            acc = 0.0
+            jStart = max(0, half - f)
+            jEnd = min(m, frames - f + half)
+            for j in range(jStart, jEnd) {
+                acc += inS[f + j - half] * kernel[j]
+            }
+            outS[f] = acc
+        }
+        return AudioBuffer(frames, 1, buf.sampleRate, outS)
+    }
+    for c in range(ch) {
+        for f in range(frames) {
+            acc = 0.0
+            jStart = max(0, half - f)
+            jEnd = min(m, frames - f + half)
+            for j in range(jStart, jEnd) {
+                acc += inS[(f + j - half) * ch + c] * kernel[j]
+            }
+            outS[f * ch + c] = acc
         }
     }
-    return out
+    return AudioBuffer(frames, ch, buf.sampleRate, outS)
 }
 
 ## Remove constant DC offset using a first order highpass blocking filter (r = 0.995).

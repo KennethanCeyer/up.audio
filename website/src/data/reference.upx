@@ -954,7 +954,7 @@ export const REFERENCE_MODULES = [
         "name": "noiseWhite",
         "owner": "",
         "signature": "func noiseWhite(duration: float, sr: int, amp: float, seed: int) -> AudioBuffer",
-        "line": 155,
+        "line": 184,
         "summary": "Generate deterministic uniform white noise using a linear congruential generator.",
         "details": "",
         "params": [
@@ -985,7 +985,7 @@ export const REFERENCE_MODULES = [
         "name": "karplusStrong",
         "owner": "",
         "signature": "func karplusStrong(freq: float, duration: float, sr: int, decay: float, seed: int) -> AudioBuffer",
-        "line": 176,
+        "line": 205,
         "summary": "Synthesize a plucked string note via the Karplus-Strong waveguide algorithm.",
         "details": "",
         "params": [
@@ -1020,7 +1020,7 @@ export const REFERENCE_MODULES = [
         "name": "applyAdsr",
         "owner": "",
         "signature": "func applyAdsr(buf: AudioBuffer, attack: float, decay: float, sustain: float, release: float) -> AudioBuffer",
-        "line": 205,
+        "line": 236,
         "summary": "Shape an AudioBuffer with a linear Attack, Decay, Sustain, Release (ADSR) amplitude envelope.",
         "details": "",
         "params": [
@@ -1055,7 +1055,7 @@ export const REFERENCE_MODULES = [
         "name": "synthChordFm",
         "owner": "",
         "signature": "func synthChordFm(midiNotes: List<float>, duration: float, sr: int, modRatio: float, modIndex: float) -> AudioBuffer",
-        "line": 242,
+        "line": 273,
         "summary": "Synthesize a polyphonic FM chord from a list of MIDI note numbers.",
         "details": "Each voice is scaled evenly and shaped with a default ADSR envelope to prevent clipping.",
         "params": [
@@ -1090,7 +1090,7 @@ export const REFERENCE_MODULES = [
         "name": "noisePink",
         "owner": "",
         "signature": "func noisePink(duration: float, sr: int, amp: float, seed: int) -> AudioBuffer",
-        "line": 261,
+        "line": 344,
         "summary": "Generate deterministic pink (1/f) noise using Paul Kellet's 7 stage IIR filter.",
         "details": "",
         "params": [
@@ -1121,7 +1121,7 @@ export const REFERENCE_MODULES = [
         "name": "AdsrEnvelope",
         "owner": "",
         "signature": "class AdsrEnvelope",
-        "line": 284,
+        "line": 367,
         "summary": "Reusable Attack, Decay, Sustain, Release (ADSR) amplitude envelope generator.",
         "details": "",
         "params": [],
@@ -1135,7 +1135,7 @@ export const REFERENCE_MODULES = [
         "name": "AdsrEnvelope.init",
         "owner": "AdsrEnvelope",
         "signature": "func AdsrEnvelope.init(attack: float, decay: float, sustain: float, release: float)",
-        "line": 296,
+        "line": 379,
         "summary": "Construct an AdsrEnvelope with timing in seconds and sustain level in [0.0, 1.0].",
         "details": "",
         "params": [
@@ -1166,7 +1166,7 @@ export const REFERENCE_MODULES = [
         "name": "AdsrEnvelope.sampleAt",
         "owner": "AdsrEnvelope",
         "signature": "func AdsrEnvelope.sampleAt(t: float, noteDur: float) -> float",
-        "line": 308,
+        "line": 391,
         "summary": "Evaluate the envelope amplitude at time t within a note of length noteDur.",
         "details": "",
         "params": [
@@ -1189,7 +1189,7 @@ export const REFERENCE_MODULES = [
         "name": "AdsrEnvelope.apply",
         "owner": "AdsrEnvelope",
         "signature": "func AdsrEnvelope.apply(buf: AudioBuffer) -> AudioBuffer",
-        "line": 329,
+        "line": 412,
         "summary": "Apply this ADSR envelope to every channel of an AudioBuffer.",
         "details": "",
         "params": [
@@ -1208,7 +1208,7 @@ export const REFERENCE_MODULES = [
         "name": "applyLfoTremolo",
         "owner": "",
         "signature": "func applyLfoTremolo(buf: AudioBuffer, rateHz: float, depth: float) -> AudioBuffer",
-        "line": 340,
+        "line": 423,
         "summary": "Apply sinusoidal LFO amplitude modulation (tremolo) to an AudioBuffer.",
         "details": "",
         "params": [
@@ -1235,7 +1235,7 @@ export const REFERENCE_MODULES = [
         "name": "applyLfoVibrato",
         "owner": "",
         "signature": "func applyLfoVibrato(buf: AudioBuffer, rateHz: float, depthMs: float) -> AudioBuffer",
-        "line": 359,
+        "line": 442,
         "summary": "Apply sinusoidal LFO pitch modulation (vibrato) using a fractional delay line.",
         "details": "",
         "params": [
@@ -1262,7 +1262,7 @@ export const REFERENCE_MODULES = [
         "name": "oscWavetable",
         "owner": "",
         "signature": "func oscWavetable(table: List<float>, freq: float, duration: float, sr: int, amp: float) -> AudioBuffer",
-        "line": 391,
+        "line": 474,
         "summary": "Synthesize a single cycle wavetable oscillator using linear phase interpolation.",
         "details": "",
         "params": [
@@ -1297,7 +1297,7 @@ export const REFERENCE_MODULES = [
         "name": "synthChordPoly",
         "owner": "",
         "signature": "func synthChordPoly(midiNotes: List<float>, wave: str, duration: float, sr: int, attack: float, decay: float, sustain: float, release: float) -> AudioBuffer",
-        "line": 423,
+        "line": 506,
         "summary": "Synthesize a polyphonic chord using any standard oscillator waveform and ADSR envelope.",
         "details": "Supported waveforms: \"sine\", \"saw\", \"square\", and \"triangle\".",
         "params": [
@@ -1424,7 +1424,7 @@ export const REFERENCE_MODULES = [
         "name": "biquadLowpass",
         "owner": "",
         "signature": "func biquadLowpass(cutoffHz: float, q: float, sr: int) -> BiquadFilter",
-        "line": 65,
+        "line": 135,
         "summary": "Design an RBJ second order lowpass biquad filter.",
         "details": "",
         "params": [
@@ -1451,7 +1451,7 @@ export const REFERENCE_MODULES = [
         "name": "biquadHighpass",
         "owner": "",
         "signature": "func biquadHighpass(cutoffHz: float, q: float, sr: int) -> BiquadFilter",
-        "line": 78,
+        "line": 148,
         "summary": "Design an RBJ second order highpass biquad filter.",
         "details": "",
         "params": [
@@ -1478,7 +1478,7 @@ export const REFERENCE_MODULES = [
         "name": "biquadBandpass",
         "owner": "",
         "signature": "func biquadBandpass(centerHz: float, q: float, sr: int) -> BiquadFilter",
-        "line": 91,
+        "line": 161,
         "summary": "Design an RBJ constant skirt gain bandpass biquad filter.",
         "details": "",
         "params": [
@@ -1505,7 +1505,7 @@ export const REFERENCE_MODULES = [
         "name": "biquadNotch",
         "owner": "",
         "signature": "func biquadNotch(centerHz: float, q: float, sr: int) -> BiquadFilter",
-        "line": 104,
+        "line": 174,
         "summary": "Design an RBJ band reject (notch) biquad filter.",
         "details": "",
         "params": [
@@ -1532,7 +1532,7 @@ export const REFERENCE_MODULES = [
         "name": "biquadPeaking",
         "owner": "",
         "signature": "func biquadPeaking(centerHz: float, q: float, gainDb: float, sr: int) -> BiquadFilter",
-        "line": 118,
+        "line": 188,
         "summary": "Design an RBJ parametric peaking equalizer biquad filter.",
         "details": "",
         "params": [
@@ -1563,7 +1563,7 @@ export const REFERENCE_MODULES = [
         "name": "biquadLowShelf",
         "owner": "",
         "signature": "func biquadLowShelf(cutoffHz: float, gainDb: float, sr: int) -> BiquadFilter",
-        "line": 132,
+        "line": 202,
         "summary": "Design an RBJ low shelf biquad equalizer filter.",
         "details": "",
         "params": [
@@ -1590,7 +1590,7 @@ export const REFERENCE_MODULES = [
         "name": "biquadHighShelf",
         "owner": "",
         "signature": "func biquadHighShelf(cutoffHz: float, gainDb: float, sr: int) -> BiquadFilter",
-        "line": 154,
+        "line": 224,
         "summary": "Design an RBJ high shelf biquad equalizer filter.",
         "details": "",
         "params": [
@@ -1617,7 +1617,7 @@ export const REFERENCE_MODULES = [
         "name": "eqThreeBand",
         "owner": "",
         "signature": "func eqThreeBand(buf: AudioBuffer, lowGainDb: float, midGainDb: float, highGainDb: float, lowFreq: float, highFreq: float) -> AudioBuffer",
-        "line": 181,
+        "line": 251,
         "summary": "Apply a 3 band parametric equalizer chaining low shelf, mid peaking, and high shelf sections.",
         "details": "",
         "params": [
@@ -1656,7 +1656,7 @@ export const REFERENCE_MODULES = [
         "name": "moogLadderLowpass",
         "owner": "",
         "signature": "func moogLadderLowpass(buf: AudioBuffer, cutoffHz: float, resonance: float) -> AudioBuffer",
-        "line": 195,
+        "line": 295,
         "summary": "Apply a resonant 4 pole Moog style ladder lowpass filter to an AudioBuffer.",
         "details": "",
         "params": [
@@ -1683,7 +1683,7 @@ export const REFERENCE_MODULES = [
         "name": "firLowpassKernel",
         "owner": "",
         "signature": "func firLowpassKernel(cutoffHz: float, sr: int, taps: int) -> List<float>",
-        "line": 224,
+        "line": 324,
         "summary": "Design a linear phase Hamming windowed sinc lowpass FIR filter kernel.",
         "details": "Even tap counts are rounded up by 1 so the impulse response stays symmetric.",
         "params": [
@@ -1710,7 +1710,7 @@ export const REFERENCE_MODULES = [
         "name": "applyFir",
         "owner": "",
         "signature": "func applyFir(buf: AudioBuffer, kernel: List<float>) -> AudioBuffer",
-        "line": 250,
+        "line": 350,
         "summary": "Convolve each channel of an AudioBuffer with a zero centered FIR kernel.",
         "details": "",
         "params": [
@@ -1733,7 +1733,7 @@ export const REFERENCE_MODULES = [
         "name": "dcBlock",
         "owner": "",
         "signature": "func dcBlock(buf: AudioBuffer) -> AudioBuffer",
-        "line": 273,
+        "line": 457,
         "summary": "Remove constant DC offset using a first order highpass blocking filter (r = 0.995).",
         "details": "",
         "params": [
@@ -1752,7 +1752,7 @@ export const REFERENCE_MODULES = [
         "name": "preEmphasis",
         "owner": "",
         "signature": "func preEmphasis(buf: AudioBuffer, coeff: float) -> AudioBuffer",
-        "line": 298,
+        "line": 482,
         "summary": "Apply a first order high frequency pre-emphasis filter y[n] = x[n] - coeff * x[n - 1].",
         "details": "Commonly used with coeff around 0.97 before speech MFCC extraction.",
         "params": [
@@ -1867,7 +1867,7 @@ export const REFERENCE_MODULES = [
         "name": "Spectrogram",
         "owner": "",
         "signature": "class Spectrogram",
-        "line": 105,
+        "line": 147,
         "summary": "Time frequency magnitude matrix returned by STFT and Mel spectrogram routines.",
         "details": "",
         "params": [],
@@ -1881,7 +1881,7 @@ export const REFERENCE_MODULES = [
         "name": "Spectrogram.init",
         "owner": "Spectrogram",
         "signature": "func Spectrogram.init(frames: int, bins: int, sr: int, nFft: int, hop: int, mag: List<float>)",
-        "line": 121,
+        "line": 163,
         "summary": "Construct a Spectrogram from dimensions and row major magnitude data.",
         "details": "",
         "params": [
@@ -1920,7 +1920,7 @@ export const REFERENCE_MODULES = [
         "name": "Spectrogram.at",
         "owner": "Spectrogram",
         "signature": "func Spectrogram.at(frame: int, bin: int) -> float",
-        "line": 135,
+        "line": 177,
         "summary": "Return the magnitude value at a specific time frame and frequency bin.",
         "details": "",
         "params": [
@@ -1943,7 +1943,7 @@ export const REFERENCE_MODULES = [
         "name": "stft",
         "owner": "",
         "signature": "func stft(buf: AudioBuffer, nFft: int, hopSize: int) -> Spectrogram",
-        "line": 150,
+        "line": 192,
         "summary": "Compute the Short-Time Fourier Transform (STFT) magnitude spectrogram of an AudioBuffer.",
         "details": "Uses a Hann window and computes nFft / 2 + 1 non-negative frequency bins per frame.",
         "params": [
@@ -1970,7 +1970,7 @@ export const REFERENCE_MODULES = [
         "name": "hzToMel",
         "owner": "",
         "signature": "func hzToMel(hz: float) -> float",
-        "line": 180,
+        "line": 307,
         "summary": "Convert a frequency in Hertz to the HTK Mel scale.",
         "details": "",
         "params": [
@@ -1989,7 +1989,7 @@ export const REFERENCE_MODULES = [
         "name": "melToHz",
         "owner": "",
         "signature": "func melToHz(mel: float) -> float",
-        "line": 188,
+        "line": 315,
         "summary": "Convert a value on the HTK Mel scale back to Hertz.",
         "details": "",
         "params": [
@@ -2008,7 +2008,7 @@ export const REFERENCE_MODULES = [
         "name": "melSpectrogram",
         "owner": "",
         "signature": "func melSpectrogram(buf: AudioBuffer, nFft: int, hopSize: int, nMels: int) -> Spectrogram",
-        "line": 199,
+        "line": 326,
         "summary": "Compute a log power Mel filterbank spectrogram from an AudioBuffer.",
         "details": "",
         "params": [
@@ -2039,7 +2039,7 @@ export const REFERENCE_MODULES = [
         "name": "mfcc",
         "owner": "",
         "signature": "func mfcc(buf: AudioBuffer, nFft: int, hopSize: int, nMels: int, nMfcc: int) -> List<List<float>>",
-        "line": 243,
+        "line": 370,
         "summary": "Extract Mel-Frequency Cepstral Coefficients (MFCC) per analysis frame.",
         "details": "Applies a Type II Discrete Cosine Transform across the log Mel spectrogram bands.",
         "params": [
@@ -2074,7 +2074,7 @@ export const REFERENCE_MODULES = [
         "name": "zeroCrossingRate",
         "owner": "",
         "signature": "func zeroCrossingRate(buf: AudioBuffer) -> float",
-        "line": 264,
+        "line": 391,
         "summary": "Compute the normalized zero crossing rate across the buffer.",
         "details": "",
         "params": [
@@ -2093,7 +2093,7 @@ export const REFERENCE_MODULES = [
         "name": "spectralCentroid",
         "owner": "",
         "signature": "func spectralCentroid(buf: AudioBuffer, nFft: int) -> float",
-        "line": 281,
+        "line": 408,
         "summary": "Estimate the spectral centroid (center of mass of the magnitude spectrum) in Hz.",
         "details": "",
         "params": [
@@ -2116,7 +2116,7 @@ export const REFERENCE_MODULES = [
         "name": "detectPitchAutocorr",
         "owner": "",
         "signature": "func detectPitchAutocorr(buf: AudioBuffer, minHz: float, maxHz: float) -> float",
-        "line": 301,
+        "line": 428,
         "summary": "Estimate the fundamental pitch in Hz using time domain autocorrelation.",
         "details": "",
         "params": [
@@ -2143,7 +2143,7 @@ export const REFERENCE_MODULES = [
         "name": "renderWaveformSvg",
         "owner": "",
         "signature": "func renderWaveformSvg(buf: AudioBuffer, width: int, height: int, strokeHex: str, bgHex: str) -> str",
-        "line": 327,
+        "line": 454,
         "summary": "Render a mono peak envelope waveform of an AudioBuffer as a standalone SVG string.",
         "details": "",
         "params": [
@@ -2178,7 +2178,7 @@ export const REFERENCE_MODULES = [
         "name": "spectralRolloff",
         "owner": "",
         "signature": "func spectralRolloff(buf: AudioBuffer, nFft: int, rollPercent: float) -> float",
-        "line": 361,
+        "line": 488,
         "summary": "Compute the spectral rolloff frequency below which rollPercent of spectral energy lies.",
         "details": "",
         "params": [
@@ -2205,7 +2205,7 @@ export const REFERENCE_MODULES = [
         "name": "spectralFlux",
         "owner": "",
         "signature": "func spectralFlux(buf: AudioBuffer, nFft: int, hopSize: int) -> List<float>",
-        "line": 389,
+        "line": 516,
         "summary": "Compute frame by frame half wave rectified spectral flux from an STFT.",
         "details": "Positive changes in magnitude across frequency bins highlight percussive transients and note attacks.",
         "params": [
@@ -2232,7 +2232,7 @@ export const REFERENCE_MODULES = [
         "name": "onsetStrength",
         "owner": "",
         "signature": "func onsetStrength(buf: AudioBuffer, nFft: int, hopSize: int) -> List<float>",
-        "line": 409,
+        "line": 536,
         "summary": "Compute a normalized onset strength envelope in [0.0, 1.0] per STFT frame.",
         "details": "",
         "params": [
@@ -2259,7 +2259,7 @@ export const REFERENCE_MODULES = [
         "name": "detectOnsets",
         "owner": "",
         "signature": "func detectOnsets(buf: AudioBuffer, nFft: int, hopSize: int, threshold: float) -> List<float>",
-        "line": 430,
+        "line": 557,
         "summary": "Detect note and transient onset timestamps in seconds using peak picking on onsetStrength.",
         "details": "",
         "params": [
@@ -2290,7 +2290,7 @@ export const REFERENCE_MODULES = [
         "name": "pitchEstimateYin",
         "owner": "",
         "signature": "func pitchEstimateYin(buf: AudioBuffer, minHz: float, maxHz: float, threshold: float) -> float",
-        "line": 454,
+        "line": 581,
         "summary": "Estimate the fundamental frequency in Hz using the YIN cumulative mean normalized difference algorithm.",
         "details": "Applies parabolic interpolation around the detected lag minimum for sub-sample pitch precision.",
         "params": [
@@ -2321,7 +2321,7 @@ export const REFERENCE_MODULES = [
         "name": "renderSpectrogramSvg",
         "owner": "",
         "signature": "func renderSpectrogramSvg(spec: Spectrogram, width: int, height: int, darkTheme: bool) -> str",
-        "line": 526,
+        "line": 653,
         "summary": "Render a monochrome STFT or Mel Spectrogram as a standalone SVG string.",
         "details": "Uses an 8 step achromatic luminance ramp matching the flat Light and Dark design tokens.",
         "params": [
@@ -2809,7 +2809,7 @@ export const REFERENCE_MODULES = [
         "name": "wavEncodeF32",
         "owner": "",
         "signature": "func wavEncodeF32(buf: AudioBuffer) -> Bytes",
-        "line": 76,
+        "line": 91,
         "summary": "Encode an AudioBuffer into RIFF WAVE 32 bit IEEE floating point bytes.",
         "details": "",
         "params": [
@@ -2828,7 +2828,7 @@ export const REFERENCE_MODULES = [
         "name": "wavDecode",
         "owner": "",
         "signature": "func wavDecode(data: Bytes) -> AudioBuffer",
-        "line": 106,
+        "line": 121,
         "summary": "Decode a RIFF WAVE byte buffer supporting 16 bit integer PCM and 32 bit IEEE float.",
         "details": "Throws an Error on malformed headers, unsupported formats, or missing data chunks.",
         "params": [
@@ -2847,7 +2847,7 @@ export const REFERENCE_MODULES = [
         "name": "auEncode16",
         "owner": "",
         "signature": "func auEncode16(buf: AudioBuffer) -> Bytes",
-        "line": 155,
+        "line": 182,
         "summary": "Encode an AudioBuffer into Sun/NeXT AU big endian 16 bit linear PCM bytes.",
         "details": "",
         "params": [
@@ -2866,7 +2866,7 @@ export const REFERENCE_MODULES = [
         "name": "auDecode",
         "owner": "",
         "signature": "func auDecode(data: Bytes) -> AudioBuffer",
-        "line": 176,
+        "line": 203,
         "summary": "Decode a Sun/NeXT AU 16 bit linear PCM byte buffer into an AudioBuffer.",
         "details": "",
         "params": [
@@ -2885,7 +2885,7 @@ export const REFERENCE_MODULES = [
         "name": "upaudEncode",
         "owner": "",
         "signature": "func upaudEncode(buf: AudioBuffer) -> Bytes",
-        "line": 200,
+        "line": 227,
         "summary": "Encode an AudioBuffer into the lossless delta plus zlib compressed .upaud format.",
         "details": "",
         "params": [
@@ -2904,7 +2904,7 @@ export const REFERENCE_MODULES = [
         "name": "upaudDecode",
         "owner": "",
         "signature": "func upaudDecode(data: Bytes) -> AudioBuffer",
-        "line": 227,
+        "line": 254,
         "summary": "Decode a lossless compressed .upaud byte buffer back into an AudioBuffer.",
         "details": "",
         "params": [
@@ -2923,7 +2923,7 @@ export const REFERENCE_MODULES = [
         "name": "saveWav",
         "owner": "",
         "signature": "func saveWav(path: str, buf: AudioBuffer) -> int",
-        "line": 253,
+        "line": 280,
         "summary": "Encode and write an AudioBuffer to disk as a 16 bit PCM WAV file.",
         "details": "",
         "params": [
@@ -2946,7 +2946,7 @@ export const REFERENCE_MODULES = [
         "name": "saveWavFloat",
         "owner": "",
         "signature": "func saveWavFloat(path: str, buf: AudioBuffer) -> int",
-        "line": 260,
+        "line": 287,
         "summary": "Encode and write an AudioBuffer to disk as a 32 bit IEEE float WAV file.",
         "details": "",
         "params": [
@@ -2969,7 +2969,7 @@ export const REFERENCE_MODULES = [
         "name": "loadWav",
         "owner": "",
         "signature": "func loadWav(path: str) -> AudioBuffer",
-        "line": 266,
+        "line": 293,
         "summary": "Read and decode a WAV file from disk into an AudioBuffer.",
         "details": "",
         "params": [
@@ -2988,7 +2988,7 @@ export const REFERENCE_MODULES = [
         "name": "saveAu",
         "owner": "",
         "signature": "func saveAu(path: str, buf: AudioBuffer) -> int",
-        "line": 273,
+        "line": 300,
         "summary": "Encode and write an AudioBuffer to disk as a 16 bit PCM Sun/NeXT AU file.",
         "details": "",
         "params": [
@@ -3011,7 +3011,7 @@ export const REFERENCE_MODULES = [
         "name": "loadAu",
         "owner": "",
         "signature": "func loadAu(path: str) -> AudioBuffer",
-        "line": 279,
+        "line": 306,
         "summary": "Read and decode a Sun/NeXT AU file from disk into an AudioBuffer.",
         "details": "",
         "params": [
@@ -3030,7 +3030,7 @@ export const REFERENCE_MODULES = [
         "name": "saveUpaud",
         "owner": "",
         "signature": "func saveUpaud(path: str, buf: AudioBuffer) -> int",
-        "line": 286,
+        "line": 313,
         "summary": "Encode and write an AudioBuffer to disk in the lossless .upaud format.",
         "details": "",
         "params": [
@@ -3053,7 +3053,7 @@ export const REFERENCE_MODULES = [
         "name": "loadUpaud",
         "owner": "",
         "signature": "func loadUpaud(path: str) -> AudioBuffer",
-        "line": 292,
+        "line": 319,
         "summary": "Read and decode a lossless .upaud file from disk into an AudioBuffer.",
         "details": "",
         "params": [

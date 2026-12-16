@@ -135,12 +135,41 @@ func oscTriangle(freq: float, duration: float, sr: int, amp: float) -> AudioBuff
 func oscFm(carrierHz: float, modRatio: float, modIndex: float, duration: float, sr: int, amp: float) -> AudioBuffer {
     n = int(round(duration * float(sr)))
     out = listFill(n, 0.0)
-    modHz = carrierHz * modRatio
+    if n <= 0 { return audioFromMono(out, sr) }
+    lutN = 4096
+    lutMask = 4095
+    lut = listFill(lutN + 1, 0.0)
+    lutStep = AUDIO_TAU / float(lutN)
+    for k in range(lutN + 1) {
+        lut[k] = math.sin(float(k) * lutStep)
+    }
+    fsr = float(sr)
+    fLut = float(lutN)
+    carInc = carrierHz * fLut / fsr
+    modInc = (carrierHz * modRatio) * fLut / fsr
+    modScale = modIndex * fLut / AUDIO_TAU
+    envStep = math.exp(-3.0 / (max(0.05, duration) * fsr))
+    env = 1.0
+    carPos = 0.0
+    modPos = 0.0
     for i in range(n) {
-        t = float(i) / float(sr)
-        env = math.exp(-3.0 * t / max(0.05, duration))
-        mod = modIndex * env * math.sin(AUDIO_TAU * modHz * t)
-        out[i] = amp * math.sin(AUDIO_TAU * carrierHz * t + mod)
+        mi = int(modPos)
+        mf = modPos - float(mi)
+        mi0 = mi & lutMask
+        mSin = lut[mi0] + mf * (lut[mi0 + 1] - lut[mi0])
+
+        cPos = carPos + (modScale * env) * mSin
+        ci = int(floor(cPos))
+        cf = cPos - float(ci)
+        ci0 = ci & lutMask
+        cSin = lut[ci0] + cf * (lut[ci0 + 1] - lut[ci0])
+
+        out[i] = amp * cSin
+        carPos += carInc
+        if carPos >= fLut { carPos -= fLut }
+        modPos += modInc
+        if modPos >= fLut { modPos -= fLut }
+        env *= envStep
     }
     return audioFromMono(out, sr)
 }
@@ -183,12 +212,14 @@ func karplusStrong(freq: float, duration: float, sr: int, decay: float, seed: in
         ring[i] = float(st) / 1073741824.0 - 1.0
     }
     out = listFill(n, 0.0)
+    halfDecay = 0.5 * decay
     idx = 0
     for i in range(n) {
-        nxt = (idx + 1) % delayLen
+        nxt = idx + 1
+        if nxt == delayLen { nxt = 0 }
         cur = ring[idx]
         out[i] = cur
-        ring[idx] = 0.5 * decay * (cur + ring[nxt])
+        ring[idx] = halfDecay * (cur + ring[nxt])
         idx = nxt
     }
     return audioFromMono(out, sr)
@@ -242,11 +273,63 @@ func applyAdsr(buf: AudioBuffer, attack: float, decay: float, sustain: float, re
 func synthChordFm(midiNotes: List<float>, duration: float, sr: int, modRatio: float, modIndex: float) -> AudioBuffer {
     n = int(round(duration * float(sr)))
     acc = listFill(n, 0.0)
-    scale = 0.8 / float(max(1, len(midiNotes)))
+    if n <= 0 || len(midiNotes) == 0 { return audioFromMono(acc, sr) }
+    lutN = 4096
+    lutMask = 4095
+    lut = listFill(lutN + 1, 0.0)
+    lutStep = AUDIO_TAU / float(lutN)
+    for k in range(lutN + 1) {
+        lut[k] = math.sin(float(k) * lutStep)
+    }
+    fsr = float(sr)
+    fLut = float(lutN)
+    scale = 0.8 / float(len(midiNotes))
+    modScale = modIndex * fLut / AUDIO_TAU
+    envStep = math.exp(-3.0 / (max(0.05, duration) * fsr))
+
+    aN = max(1, int(round(0.015 * fsr)))
+    dN = max(1, int(round(0.15 * fsr)))
+    rN = max(1, int(round(0.25 * fsr)))
+    rStart = max(aN + dN, n - rN)
+    sustain = 0.65
+    invA = 1.0 / float(aN)
+    invD = (1.0 - sustain) / float(dN)
+    invR = sustain / float(max(1, n - rStart))
+
     for k in range(len(midiNotes)) {
         hz = midiToFreq(midiNotes[k])
-        voice = applyAdsr(oscFm(hz, modRatio, modIndex, duration, sr, scale), 0.015, 0.15, 0.65, 0.25)
-        for i in range(n) { acc[i] += voice.samples[i] }
+        carInc = hz * fLut / fsr
+        modInc = (hz * modRatio) * fLut / fsr
+        env = 1.0
+        carPos = 0.0
+        modPos = 0.0
+        for i in range(n) {
+            mi = int(modPos)
+            mf = modPos - float(mi)
+            mi0 = mi & lutMask
+            mSin = lut[mi0] + mf * (lut[mi0 + 1] - lut[mi0])
+
+            cPos = carPos + (modScale * env) * mSin
+            ci = int(floor(cPos))
+            cf = cPos - float(ci)
+            ci0 = ci & lutMask
+            cSin = lut[ci0] + cf * (lut[ci0 + 1] - lut[ci0])
+
+            g = sustain
+            if i < aN {
+                g = float(i) * invA
+            } else if i < aN + dN {
+                g = 1.0 - float(i - aN) * invD
+            } else if i >= rStart {
+                g = sustain - float(i - rStart) * invR
+            }
+            acc[i] += scale * g * cSin
+            carPos += carInc
+            if carPos >= fLut { carPos -= fLut }
+            modPos += modInc
+            if modPos >= fLut { modPos -= fLut }
+            env *= envStep
+        }
     }
     return audioFromMono(acc, sr)
 }

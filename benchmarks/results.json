@@ -1,431 +1,230 @@
 {
-  "generatedAt": "2026-12-16",
+  "generatedAt": "2026-12-16T14:48:38.197Z",
   "environment": {
+    "os": "Linux 7.0.0-1021-gcp x64",
     "cpu": "Intel(R) Xeon(R) CPU @ 2.20GHz",
     "cores": 4,
-    "os": "linux x64",
-    "upVersion": "up 0.2.0 (LLVM 18 embedded -O3)",
-    "cCompiler": "C99 (Clang/Zig cc -O3)",
-    "pythonVersion": "Python 3.12.3 (pure stdlib)",
-    "upRssMb": 16.74,
-    "sampleRate": 44100
+    "warmupNative": 3,
+    "warmupJvm": 10,
+    "timedRuns": 11,
+    "compilers": {
+      "up": "up 0.2.0 (-O3, embedded libLLVM 18 + lld 18)",
+      "cpp": "clang version 18.1.6 (https://github.com/ziglang/zig-bootstrap 98bc6bf4fc4009888d33941daf6b600d20a42a56) (-O3 -march=native -std=c++20)",
+      "rust": "rustc 1.100.1 (20ddd0171 2026-11-25) (-C opt-level=3 -C target-cpu=native)",
+      "go": "go version go1.27.5 linux/amd64 (go build)",
+      "java": " (HotSpot C2 JIT, 10 warmup runs)"
+    }
   },
   "benchmarks": [
     {
       "id": "biquad_lowpass",
-      "category": "filters",
-      "label": "RBJ Biquad Lowpass",
-      "workload": "2.0 s mono @ 44.1 kHz (88,200 samples)",
-      "primaryMetric": "msps",
+      "title": "Biquad Lowpass IIR",
+      "category": "Filters",
+      "workload": "262,144 mono f64 samples at 44.1 kHz (Direct Form II Transposed)",
       "unit": "MSamples/s",
       "higherIsBetter": true,
-      "up": {
-        "avg_ms": 0.758,
-        "msps": 116.359,
-        "us_frame": 758,
-        "rtf": 2638.52,
-        "iters": 20
+      "checksum": 82718.3337,
+      "metrics": {
+        "up": {
+          "value": 151.27,
+          "medianMs": 1.733,
+          "p95Ms": 1.759
+        },
+        "cpp": {
+          "value": 161.97,
+          "medianMs": 1.6185,
+          "p95Ms": 3.0789
+        },
+        "rust": {
+          "value": 150.51,
+          "medianMs": 1.7417,
+          "p95Ms": 3.4694
+        },
+        "go": {
+          "value": 132.83,
+          "medianMs": 1.9736,
+          "p95Ms": 3.4382
+        },
+        "java": {
+          "value": 78.68,
+          "medianMs": 3.3317,
+          "p95Ms": 3.7466
+        }
       },
-      "c": {
-        "avg_ms": 0.5214,
-        "msps": 169.165,
-        "us_frame": 521.38,
-        "rtf": 3835.95,
-        "iters": 40
-      },
-      "python": {
-        "avg_ms": 16.4817,
-        "msps": 5.351,
-        "us_frame": 16481.72,
-        "rtf": 121.35,
-        "iters": 3
-      },
-      "speedupVsPython": 21.7,
-      "efficiencyVsC": 0.69
+      "speedupVs": {
+        "cpp": 0.93,
+        "rust": 1.01,
+        "go": 1.14,
+        "java": 1.92
+      }
     },
     {
-      "id": "fir_65tap",
-      "category": "filters",
-      "label": "FIR 65 Tap Lowpass",
-      "workload": "1.0 s mono @ 44.1 kHz (44,100 samples)",
-      "primaryMetric": "msps",
+      "id": "fir_64tap",
+      "title": "65-Tap Windowed-Sinc FIR",
+      "category": "Filters",
+      "workload": "65,536 mono f64 samples convolved with 65-tap Hamming sinc kernel",
       "unit": "MSamples/s",
       "higherIsBetter": true,
-      "up": {
-        "avg_ms": 13.1081,
-        "msps": 3.364,
-        "us_frame": 13108.12,
-        "rtf": 76.29,
-        "iters": 8
+      "checksum": 22331.7264,
+      "metrics": {
+        "up": {
+          "value": 17.64,
+          "medianMs": 3.716,
+          "p95Ms": 3.907
+        },
+        "cpp": {
+          "value": 14.72,
+          "medianMs": 4.4536,
+          "p95Ms": 4.6223
+        },
+        "rust": {
+          "value": 14.22,
+          "medianMs": 4.6087,
+          "p95Ms": 4.6988
+        },
+        "go": {
+          "value": 11.16,
+          "medianMs": 5.8736,
+          "p95Ms": 8.879
+        },
+        "java": {
+          "value": 9.51,
+          "medianMs": 6.8878,
+          "p95Ms": 9.9061
+        }
       },
-      "c": {
-        "avg_ms": 2.902,
-        "msps": 15.196,
-        "us_frame": 2901.99,
-        "rtf": 344.59,
-        "iters": 16
-      },
-      "python": {
-        "avg_ms": 405.8741,
-        "msps": 0.109,
-        "us_frame": 405874.06,
-        "rtf": 2.46,
-        "iters": 1
-      },
-      "speedupVsPython": 31,
-      "efficiencyVsC": 0.22
+      "speedupVs": {
+        "cpp": 1.2,
+        "rust": 1.24,
+        "go": 1.58,
+        "java": 1.85
+      }
     },
     {
-      "id": "fft_1024",
-      "category": "spectral",
-      "label": "Radix 2 FFT (1024 pt)",
-      "workload": "1024 point complex in-place FFT",
-      "primaryMetric": "us_frame",
+      "id": "stft_1024",
+      "title": "STFT 1024-pt Radix-2 FFT",
+      "category": "Spectral",
+      "workload": "65,536 samples, Hann 1024-pt FFT, hop 256 (253 frames)",
       "unit": "us/frame",
       "higherIsBetter": false,
-      "up": {
-        "avg_ms": 0.0273,
-        "msps": 37.479,
-        "us_frame": 27.32,
-        "rtf": 849.86,
-        "iters": 500
+      "checksum": 134542.1002,
+      "metrics": {
+        "up": {
+          "value": 13.75,
+          "medianMs": 3.48,
+          "p95Ms": 3.572
+        },
+        "cpp": {
+          "value": 23.15,
+          "medianMs": 5.8577,
+          "p95Ms": 6.135
+        },
+        "rust": {
+          "value": 27.04,
+          "medianMs": 6.8417,
+          "p95Ms": 7.1858
+        },
+        "go": {
+          "value": 36.6,
+          "medianMs": 9.2599,
+          "p95Ms": 11.9336
+        },
+        "java": {
+          "value": 32.33,
+          "medianMs": 8.1784,
+          "p95Ms": 10.1483
+        }
       },
-      "c": {
-        "avg_ms": 0.0208,
-        "msps": 49.132,
-        "us_frame": 20.84,
-        "rtf": 1114.1,
-        "iters": 1000
-      },
-      "python": {
-        "avg_ms": 3.5505,
-        "msps": 0.288,
-        "us_frame": 3550.48,
-        "rtf": 6.54,
-        "iters": 25
-      },
-      "speedupVsPython": 130.1,
-      "efficiencyVsC": 0.76
+      "speedupVs": {
+        "cpp": 1.68,
+        "rust": 1.97,
+        "go": 2.66,
+        "java": 2.35
+      }
     },
     {
-      "id": "stft_2s",
-      "category": "spectral",
-      "label": "STFT Spectrogram",
-      "workload": "2.0 s mono, nFft=1024, hop=512 (171 frames)",
-      "primaryMetric": "us_frame",
-      "unit": "us/frame",
-      "higherIsBetter": false,
-      "up": {
-        "avg_ms": 5.9022,
-        "msps": 14.944,
-        "us_frame": 34.52,
-        "rtf": 338.86,
-        "iters": 10
-      },
-      "c": {
-        "avg_ms": 3.9124,
-        "msps": 22.544,
-        "us_frame": 22.88,
-        "rtf": 511.2,
-        "iters": 20
-      },
-      "python": {
-        "avg_ms": 628.8361,
-        "msps": 0.14,
-        "us_frame": 3677.4,
-        "rtf": 3.18,
-        "iters": 1
-      },
-      "speedupVsPython": 106.5,
-      "efficiencyVsC": 0.66
-    },
-    {
-      "id": "mfcc_2s",
-      "category": "spectral",
-      "label": "MFCC (40 Mel / 13 Coeff)",
-      "workload": "2.0 s mono, nFft=1024, hop=512 (171 frames)",
-      "primaryMetric": "us_frame",
-      "unit": "us/frame",
-      "higherIsBetter": false,
-      "up": {
-        "avg_ms": 12.9743,
-        "msps": 6.798,
-        "us_frame": 75.87,
-        "rtf": 154.15,
-        "iters": 6
-      },
-      "c": {
-        "avg_ms": 5.7039,
-        "msps": 15.463,
-        "us_frame": 33.36,
-        "rtf": 350.64,
-        "iters": 12
-      },
-      "python": {
-        "avg_ms": 751.2125,
-        "msps": 0.117,
-        "us_frame": 4393.06,
-        "rtf": 2.66,
-        "iters": 1
-      },
-      "speedupVsPython": 57.9,
-      "efficiencyVsC": 0.44
-    },
-    {
-      "id": "fm_poly4",
-      "category": "synthesis",
-      "label": "4 Voice FM Polyphony",
-      "workload": "4 note FM chord + ADSR, 2.0 s @ 44.1 kHz",
-      "primaryMetric": "rtf",
+      "id": "synth_fm_ks",
+      "title": "Polyphonic FM + Karplus-Strong",
+      "category": "Synthesis",
+      "workload": "4 voice FM chord (1.0 s) + plucked string (1.0 s) at 44.1 kHz",
       "unit": "x RT",
       "higherIsBetter": true,
-      "up": {
-        "avg_ms": 26.9553,
-        "msps": 3.272,
-        "us_frame": 26955.33,
-        "rtf": 74.2,
-        "iters": 6
+      "checksum": 10386.7936,
+      "metrics": {
+        "up": {
+          "value": 625.98,
+          "medianMs": 3.195,
+          "p95Ms": 3.366
+        },
+        "cpp": {
+          "value": 155.24,
+          "medianMs": 12.883,
+          "p95Ms": 13.9013
+        },
+        "rust": {
+          "value": 200.11,
+          "medianMs": 9.9946,
+          "p95Ms": 10.3688
+        },
+        "go": {
+          "value": 148.92,
+          "medianMs": 13.4298,
+          "p95Ms": 16.7845
+        },
+        "java": {
+          "value": 134.85,
+          "medianMs": 14.8316,
+          "p95Ms": 16.1941
+        }
       },
-      "c": {
-        "avg_ms": 20.0242,
-        "msps": 4.405,
-        "us_frame": 20024.19,
-        "rtf": 99.88,
-        "iters": 10
-      },
-      "python": {
-        "avg_ms": 162.1261,
-        "msps": 0.544,
-        "us_frame": 162126.07,
-        "rtf": 12.34,
-        "iters": 1
-      },
-      "speedupVsPython": 6,
-      "efficiencyVsC": 0.74
+      "speedupVs": {
+        "cpp": 4.03,
+        "rust": 3.13,
+        "go": 4.2,
+        "java": 4.64
+      }
     },
     {
-      "id": "karplus_arp",
-      "category": "synthesis",
-      "label": "Karplus-Strong Pluck",
-      "workload": "4 note waveguide arpeggio, 2.0 s @ 44.1 kHz",
-      "primaryMetric": "rtf",
-      "unit": "x RT",
-      "higherIsBetter": true,
-      "up": {
-        "avg_ms": 1.0591,
-        "msps": 83.278,
-        "us_frame": 1059.1,
-        "rtf": 1888.4,
-        "iters": 10
-      },
-      "c": {
-        "avg_ms": 0.923,
-        "msps": 95.561,
-        "us_frame": 922.97,
-        "rtf": 2166.93,
-        "iters": 20
-      },
-      "python": {
-        "avg_ms": 14.2456,
-        "msps": 6.191,
-        "us_frame": 14245.61,
-        "rtf": 140.39,
-        "iters": 1
-      },
-      "speedupVsPython": 13.5,
-      "efficiencyVsC": 0.87
-    },
-    {
-      "id": "fx_chain",
-      "category": "fx",
-      "label": "Studio FX Chain",
-      "workload": "Delay + Reverb + Compressor + Limiter (2.0 s)",
-      "primaryMetric": "rtf",
-      "unit": "x RT",
-      "higherIsBetter": true,
-      "up": {
-        "avg_ms": 17.4212,
-        "msps": 5.063,
-        "us_frame": 17421.2,
-        "rtf": 114.8,
-        "iters": 5
-      },
-      "c": {
-        "avg_ms": 8.2924,
-        "msps": 10.636,
-        "us_frame": 8292.43,
-        "rtf": 241.18,
-        "iters": 10
-      },
-      "python": {
-        "avg_ms": 236.1144,
-        "msps": 0.374,
-        "us_frame": 236114.43,
-        "rtf": 8.47,
-        "iters": 1
-      },
-      "speedupVsPython": 13.6,
-      "efficiencyVsC": 0.48
-    },
-    {
-      "id": "wav_encode16",
-      "category": "codecs",
-      "label": "WAV 16 Bit Encode",
-      "workload": "2.0 s stereo PCM (176,400 samples)",
-      "primaryMetric": "msps",
+      "id": "wav_16bit_io",
+      "title": "WAV 16-Bit PCM Roundtrip",
+      "category": "Codecs",
+      "workload": "262,144 samples RIFF WAV 16-bit encode + decode",
       "unit": "MSamples/s",
       "higherIsBetter": true,
-      "up": {
-        "avg_ms": 3.7868,
-        "msps": 46.583,
-        "us_frame": 3786.75,
-        "rtf": 528.16,
-        "iters": 20
+      "checksum": 95219.3979,
+      "metrics": {
+        "up": {
+          "value": 134.78,
+          "medianMs": 1.945,
+          "p95Ms": 2.091
+        },
+        "cpp": {
+          "value": 125.22,
+          "medianMs": 2.0934,
+          "p95Ms": 3.6339
+        },
+        "rust": {
+          "value": 287.5,
+          "medianMs": 0.9118,
+          "p95Ms": 1.0502
+        },
+        "go": {
+          "value": 96.38,
+          "medianMs": 2.7198,
+          "p95Ms": 3.3448
+        },
+        "java": {
+          "value": 79.72,
+          "medianMs": 3.2884,
+          "p95Ms": 3.3974
+        }
       },
-      "c": {
-        "avg_ms": 1.0182,
-        "msps": 173.239,
-        "us_frame": 1018.25,
-        "rtf": 1964.16,
-        "iters": 40
-      },
-      "python": {
-        "avg_ms": 176.4865,
-        "msps": 1,
-        "us_frame": 176486.48,
-        "rtf": 11.33,
-        "iters": 3
-      },
-      "speedupVsPython": 46.6,
-      "efficiencyVsC": 0.27
-    },
-    {
-      "id": "wav_decode16",
-      "category": "codecs",
-      "label": "WAV 16 Bit Decode",
-      "workload": "2.0 s stereo PCM (176,400 samples)",
-      "primaryMetric": "msps",
-      "unit": "MSamples/s",
-      "higherIsBetter": true,
-      "up": {
-        "avg_ms": 2.2595,
-        "msps": 78.07,
-        "us_frame": 2259.5,
-        "rtf": 885.15,
-        "iters": 20
-      },
-      "c": {
-        "avg_ms": 0.1048,
-        "msps": 1682.44,
-        "us_frame": 104.85,
-        "rtf": 19075.28,
-        "iters": 40
-      },
-      "python": {
-        "avg_ms": 22.5233,
-        "msps": 7.832,
-        "us_frame": 22523.33,
-        "rtf": 88.8,
-        "iters": 3
-      },
-      "speedupVsPython": 10,
-      "efficiencyVsC": 0.05
-    },
-    {
-      "id": "au_roundtrip",
-      "category": "codecs",
-      "label": "Sun/NeXT AU Roundtrip",
-      "workload": "2.0 s stereo big endian encode + decode",
-      "primaryMetric": "msps",
-      "unit": "MSamples/s",
-      "higherIsBetter": true,
-      "up": {
-        "avg_ms": 11.6932,
-        "msps": 15.086,
-        "us_frame": 11693.17,
-        "rtf": 171.04,
-        "iters": 12
-      },
-      "c": {
-        "avg_ms": 1.0316,
-        "msps": 171.005,
-        "us_frame": 1031.55,
-        "rtf": 1938.83,
-        "iters": 24
-      },
-      "python": {
-        "avg_ms": 195.2134,
-        "msps": 0.904,
-        "us_frame": 195213.45,
-        "rtf": 10.25,
-        "iters": 2
-      },
-      "speedupVsPython": 16.7,
-      "efficiencyVsC": 0.09
-    },
-    {
-      "id": "eq_3band",
-      "category": "filters",
-      "label": "3 Band Parametric EQ",
-      "workload": "Low shelf + peaking + high shelf (2.0 s mono)",
-      "primaryMetric": "msps",
-      "unit": "MSamples/s",
-      "higherIsBetter": true,
-      "up": {
-        "avg_ms": 2.3495,
-        "msps": 37.54,
-        "us_frame": 2349.5,
-        "rtf": 851.24,
-        "iters": 12
-      },
-      "c": {
-        "avg_ms": 1.6234,
-        "msps": 54.332,
-        "us_frame": 1623.36,
-        "rtf": 1232.01,
-        "iters": 20
-      },
-      "python": {
-        "avg_ms": 45.4221,
-        "msps": 1.942,
-        "us_frame": 45422.06,
-        "rtf": 44.03,
-        "iters": 1
-      },
-      "speedupVsPython": 19.3,
-      "efficiencyVsC": 0.69
-    },
-    {
-      "id": "yin_pitch",
-      "category": "spectral",
-      "label": "YIN Pitch Estimator",
-      "workload": "2048 sample CMND pitch search (80 to 1000 Hz)",
-      "primaryMetric": "us_frame",
-      "unit": "us/frame",
-      "higherIsBetter": false,
-      "up": {
-        "avg_ms": 1.7192,
-        "msps": 1.191,
-        "us_frame": 1719.25,
-        "rtf": 27.01,
-        "iters": 8
-      },
-      "c": {
-        "avg_ms": 1.6744,
-        "msps": 1.223,
-        "us_frame": 1674.43,
-        "rtf": 27.73,
-        "iters": 16
-      },
-      "python": {
-        "avg_ms": 114.5602,
-        "msps": 0.018,
-        "us_frame": 114560.24,
-        "rtf": 0.41,
-        "iters": 1
-      },
-      "speedupVsPython": 66.6,
-      "efficiencyVsC": 0.97
+      "speedupVs": {
+        "cpp": 1.08,
+        "rust": 0.47,
+        "go": 1.4,
+        "java": 1.69
+      }
     }
   ]
 }

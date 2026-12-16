@@ -619,7 +619,7 @@
 
 .bench-track-line {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) 128px;
+  grid-template-columns: 64px minmax(0, 1fr) 124px;
   align-items: center;
   gap: var(--space-2);
 }
@@ -627,7 +627,8 @@
 .bench-tag {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
+  white-space: nowrap;
 }
 
 .bench-num {
@@ -652,12 +653,33 @@
   border-radius: 2px;
 }
 
-.bench-fill.is-primary {
+.bench-fill.is-primary,
+.bench-swatch.is-primary {
   background: var(--text-primary);
 }
 
-.bench-fill.is-secondary {
+.bench-fill.is-secondary,
+.bench-swatch.is-secondary {
+  background: var(--text-secondary);
+  opacity: 0.85;
+}
+
+.bench-fill.is-tertiary,
+.bench-swatch.is-tertiary {
   background: var(--text-tertiary);
+  opacity: 0.85;
+}
+
+.bench-fill.is-quaternary,
+.bench-swatch.is-quaternary {
+  background: var(--text-tertiary);
+  opacity: 0.55;
+}
+
+.bench-fill.is-quinary,
+.bench-swatch.is-quinary {
+  background: var(--text-tertiary);
+  opacity: 0.32;
 }
 
 .bench-table-scroll {

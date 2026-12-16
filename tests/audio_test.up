@@ -235,4 +235,25 @@ test "up.audio: MIR features, YIN pitch, spectrogram SVG, ADSR/LFO/wavetable, 3-
     assertEq(flanged.channels, 2)
     softLim = fxSoftLimiter(polySaw.applyGain(3.0), -0.5, 3.0)
     assertTrue(softLim.peak() <= dbToLinear(-0.45))
+
+    # Multi-channel and tail-path coverage for optimized Biquad, FIR, STFT, and WAV
+    lp = biquadLowpass(1200.0, 0.707, sr)
+    oddMono = audioFromMono([0.2, -0.4, 0.6, -0.8, 0.5], sr)
+    assertEq(lp.process(oddMono).frames, 5)
+    assertEq(lp.process(oddMono.toStereo(0.0)).channels, 2)
+    ch3 = audioNew(16, 3, sr)
+    ch3.set(2, 1, 0.5)
+    assertEq(lp.process(ch3).channels, 3)
+
+    asymKern = [0.05, 0.1, 0.15, 0.2, 0.25, 0.12, 0.08, 0.03, 0.02]
+    assertEq(applyFir(tone, asymKern).frames, tone.frames)
+    assertEq(applyFir(oddMono.toStereo(0.0), [0.25, 0.5, 0.25]).channels, 2)
+    assertEq(applyFir(oddMono, List<float>()).frames, 5)
+
+    wavOdd = wavDecode(wavEncode16(oddMono))
+    assertEq(wavOdd.frames, 5)
+    assertTrue(abs(wavOdd.get(4, 0) - 0.5) < 1e-3)
+
+    stftStereo = stft(tone.toStereo(0.0), 256, 128)
+    assertTrue(stftStereo.frames >= 1)
 }

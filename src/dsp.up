@@ -69,27 +69,69 @@ func audioFftInPlace(re: List<float>, im: List<float>, inverse: bool) -> nil {
             ti = im[i]; im[i] = im[j]; im[j] = ti
         }
     }
+    # Stage sz = 2 (no twiddle multiplications)
+    i = 0
+    while i < n {
+        ur = re[i]; ui = im[i]
+        vr = re[i + 1]; vi = im[i + 1]
+        re[i] = ur + vr; im[i] = ui + vi
+        re[i + 1] = ur - vr; im[i + 1] = ui - vi
+        i += 2
+    }
+    if n >= 4 {
+        # Stage sz = 4 (trivial +/- i twiddle)
+        i = 0
+        if !inverse {
+            while i < n {
+                u0r = re[i]; u0i = im[i]
+                v0r = re[i + 2]; v0i = im[i + 2]
+                u1r = re[i + 1]; u1i = im[i + 1]
+                v1r = re[i + 3]; v1i = im[i + 3]
+                re[i] = u0r + v0r; im[i] = u0i + v0i
+                re[i + 2] = u0r - v0r; im[i + 2] = u0i - v0i
+                re[i + 1] = u1r + v1i; im[i + 1] = u1i - v1r
+                re[i + 3] = u1r - v1i; im[i + 3] = u1i + v1r
+                i += 4
+            }
+        } else {
+            while i < n {
+                u0r = re[i]; u0i = im[i]
+                v0r = re[i + 2]; v0i = im[i + 2]
+                u1r = re[i + 1]; u1i = im[i + 1]
+                v1r = re[i + 3]; v1i = im[i + 3]
+                re[i] = u0r + v0r; im[i] = u0i + v0i
+                re[i + 2] = u0r - v0r; im[i + 2] = u0i - v0i
+                re[i + 1] = u1r - v1i; im[i + 1] = u1i + v1r
+                re[i + 3] = u1r + v1i; im[i + 3] = u1i - v1r
+                i += 4
+            }
+        }
+    }
     sgn = -AUDIO_TAU
     if inverse { sgn = AUDIO_TAU }
-    sz = 2
+    twRe = listFill(n >> 1, 0.0)
+    twIm = listFill(n >> 1, 0.0)
+    sz = 8
     while sz <= n {
         half = sz >> 1
         ang = sgn / float(sz)
-        wlRe = math.cos(ang)
-        wlIm = math.sin(ang)
+        for k in range(half) {
+            a = ang * float(k)
+            twRe[k] = math.cos(a)
+            twIm[k] = math.sin(a)
+        }
         i = 0
         while i < n {
-            wRe = 1.0; wIm = 0.0
             for k in range(half) {
-                ur = re[i + k]; ui = im[i + k]
-                vr = re[i + k + half]; vi = im[i + k + half]
+                wRe = twRe[k]; wIm = twIm[k]
+                idx1 = i + k
+                idx2 = idx1 + half
+                ur = re[idx1]; ui = im[idx1]
+                vr = re[idx2]; vi = im[idx2]
                 tr = wRe * vr - wIm * vi
                 ti = wRe * vi + wIm * vr
-                re[i + k] = ur + tr; im[i + k] = ui + ti
-                re[i + k + half] = ur - tr; im[i + k + half] = ui - ti
-                nr = wRe * wlRe - wIm * wlIm
-                wIm = wRe * wlIm + wIm * wlRe
-                wRe = nr
+                re[idx1] = ur + tr; im[idx1] = ui + ti
+                re[idx2] = ur - tr; im[idx2] = ui - ti
             }
             i += sz
         }
@@ -97,7 +139,7 @@ func audioFftInPlace(re: List<float>, im: List<float>, inverse: bool) -> nil {
     }
     if inverse {
         inv = 1.0 / float(n)
-        for i in range(n) { re[i] *= inv; im[i] *= inv }
+        for k in range(n) { re[k] *= inv; im[k] *= inv }
     }
 }
 
@@ -148,26 +190,111 @@ class Spectrogram {
 ## @example
 ## spec = stft(buf, 1024, 256)
 func stft(buf: AudioBuffer, nFft: int, hopSize: int) -> Spectrogram {
-    mono = buf.toMono()
+    mono = buf
+    if buf.channels != 1 {
+        mono = buf.toMono()
+    }
+    inS = mono.samples
+    totalFrames = mono.frames
     win = windowHann(nFft)
     bins = nFft / 2 + 1
     nFrames = 1
-    if mono.frames > nFft {
-        nFrames = (mono.frames - nFft) / hopSize + 1
+    if totalFrames > nFft {
+        nFrames = (totalFrames - nFft) / hopSize + 1
     }
     mag = listFill(nFrames * bins, 0.0)
+
+    # Precompute bit-reversal table and cached twiddle table across all frames
+    rev = listFill(nFft, 0)
+    j = 0
+    for i in range(1, nFft) {
+        bit = nFft >> 1
+        while (j & bit) != 0 { j = j ^ bit; bit = bit >> 1 }
+        j = j ^ bit
+        rev[i] = j
+    }
+    twRe = listFill(nFft, 0.0)
+    twIm = listFill(nFft, 0.0)
+    sz = 8
+    while sz <= nFft {
+        half = sz >> 1
+        ang = -AUDIO_TAU / float(sz)
+        for k in range(half) {
+            a = ang * float(k)
+            twRe[half + k] = math.cos(a)
+            twIm[half + k] = math.sin(a)
+        }
+        sz = sz << 1
+    }
+
+    re = listFill(nFft, 0.0)
+    im = listFill(nFft, 0.0)
+
     for fi in range(nFrames) {
         start = fi * hopSize
-        re = listFill(nFft, 0.0)
-        im = listFill(nFft, 0.0)
-        for k in range(nFft) {
-            if start + k < mono.frames {
-                re[k] = mono.samples[start + k] * win[k]
+        if start + nFft <= totalFrames {
+            for k in range(nFft) {
+                re[rev[k]] = inS[start + k] * win[k]
+                im[k] = 0.0
+            }
+        } else {
+            for k in range(nFft) {
+                if start + k < totalFrames {
+                    re[rev[k]] = inS[start + k] * win[k]
+                } else {
+                    re[rev[k]] = 0.0
+                }
+                im[k] = 0.0
             }
         }
-        audioFftInPlace(re, im, false)
+
+        # Stage sz = 2 (real-input: im is all 0 so output im stays 0!)
+        i = 0
+        while i < nFft {
+            u = re[i]; v = re[i + 1]
+            re[i] = u + v
+            re[i + 1] = u - v
+            i += 2
+        }
+        # Stage sz = 4 (real-input: im is still 0!)
+        if nFft >= 4 {
+            i = 0
+            while i < nFft {
+                u0 = re[i]; v0 = re[i + 2]
+                u1 = re[i + 1]; v1 = re[i + 3]
+                re[i] = u0 + v0
+                re[i + 2] = u0 - v0
+                re[i + 1] = u1; im[i + 1] = -v1
+                re[i + 3] = u1; im[i + 3] = v1
+                i += 4
+            }
+        }
+        # Stages sz >= 8 with cached flat twiddles
+        sz = 8
+        while sz <= nFft {
+            half = sz >> 1
+            i = 0
+            while i < nFft {
+                for k in range(half) {
+                    wRe = twRe[half + k]; wIm = twIm[half + k]
+                    idx1 = i + k
+                    idx2 = idx1 + half
+                    ur = re[idx1]; ui = im[idx1]
+                    vr = re[idx2]; vi = im[idx2]
+                    tr = wRe * vr - wIm * vi
+                    ti = wRe * vi + wIm * vr
+                    re[idx1] = ur + tr; im[idx1] = ui + ti
+                    re[idx2] = ur - tr; im[idx2] = ui - ti
+                }
+                i += sz
+            }
+            sz = sz << 1
+        }
+
+        base = fi * bins
         for b in range(bins) {
-            mag[fi * bins + b] = sqrt(re[b] * re[b] + im[b] * im[b])
+            rb = re[b]; ib = im[b]
+            mag[base + b] = sqrt(rb * rb + ib * ib)
         }
     }
     return Spectrogram(nFrames, bins, buf.sampleRate, nFft, hopSize, mag)

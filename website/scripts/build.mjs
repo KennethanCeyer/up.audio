@@ -53,6 +53,7 @@ function escapeAttr(str) {
 
 function injectSeo(templateHtml, route, ssrHtml, meta) {
   const canonical = `${SITE_URL}${route === "/" ? "/" : route}`;
+  const ogImage = `${SITE_URL}/og-image.png`;
   const jsonLd = JSON.stringify({
     "@context": "https://schema.org",
     "@type": route === "/" ? "SoftwareApplication" : "TechArticle",
@@ -60,6 +61,7 @@ function injectSeo(templateHtml, route, ssrHtml, meta) {
     headline: meta.title,
     description: meta.description,
     url: canonical,
+    image: ogImage,
     applicationCategory: "DeveloperApplication",
     license: "https://www.apache.org/licenses/LICENSE-2.0",
     codeRepository: "https://github.com/KennethanCeyer/up.audio",
@@ -72,8 +74,10 @@ function injectSeo(templateHtml, route, ssrHtml, meta) {
   html = html.replace(/<meta property="og:title" content="[^"]*"\s*\/>/, `<meta property="og:title" content="${escapeAttr(meta.title)}" />`);
   html = html.replace(/<meta property="og:description" content="[^"]*"\s*\/>/, `<meta property="og:description" content="${escapeAttr(meta.description)}" />`);
   html = html.replace(/<meta property="og:url" content="[^"]*"\s*\/>/, `<meta property="og:url" content="${escapeAttr(canonical)}" />`);
+  html = html.replace(/<meta property="og:image" content="[^"]*"\s*\/>/, `<meta property="og:image" content="${escapeAttr(ogImage)}" />`);
   html = html.replace(/<meta name="twitter:title" content="[^"]*"\s*\/>/, `<meta name="twitter:title" content="${escapeAttr(meta.title)}" />`);
   html = html.replace(/<meta name="twitter:description" content="[^"]*"\s*\/>/, `<meta name="twitter:description" content="${escapeAttr(meta.description)}" />`);
+  html = html.replace(/<meta name="twitter:image" content="[^"]*"\s*\/>/, `<meta name="twitter:image" content="${escapeAttr(ogImage)}" />`);
   html = html.replace("<!--SEO_EXTRA-->", `<script type="application/ld+json">${jsonLd}</script>`);
   html = html.replace("<!--SSR_OUTLET-->", ssrHtml);
   return html;

@@ -4,22 +4,24 @@ import { BenchmarkChart } from '../components/BenchmarkChart.upx'
 import { BENCHMARK_DATA } from '../data/benchmarks.upx'
 
 const CATEGORY_TABS = [
-    { id: "all", label: "All (11)" },
-    { id: "filters", label: "Filters" },
-    { id: "spectral", label: "Spectral" },
-    { id: "synthesis", label: "Synthesis" },
-    { id: "fx", label: "Studio FX" },
-    { id: "codecs", label: "Codecs" },
+    { id: "all", label: "All (5)" },
+    { id: "Filters", label: "Filters" },
+    { id: "Spectral", label: "Spectral" },
+    { id: "Synthesis", label: "Synthesis" },
+    { id: "Codecs", label: "Codecs" },
 ]
 
 const CHART_MODES = [
-    { value: "speedup", label: "Speedup vs Python" },
-    { value: "compare", label: "up -O3 vs C -O3" },
+    { value: "all", label: "All Languages" },
+    { value: "cpp", label: "vs C++20" },
+    { value: "rust", label: "vs Rust" },
+    { value: "go", label: "vs Go" },
+    { value: "java", label: "vs Java 21" },
 ]
 
 export func BenchmarksPage() {
     const [category, setCategory] = useState("all")
-    const [chartMode, setChartMode] = useState("speedup")
+    const [chartMode, setChartMode] = useState("all")
 
     const filtered = useMemo(() => {
         if category === "all" { return BENCHMARK_DATA.benchmarks }
@@ -31,29 +33,29 @@ export func BenchmarksPage() {
     return <div className="audio-page">
         <div className="audio-container">
             <header className="audio-page-header">
-                <div className="audio-kicker">Reproducible Measurements</div>
+                <div className="audio-kicker">Cross-Language Measurements</div>
                 <h1 className="audio-page-title">Benchmarks</h1>
                 <p className="audio-page-lead">
-                    Measured native performance of up.audio compiled with up build -O3 against equivalent C99 (-O3) and pure Python 3.12 stdlib implementations on the same machine.
+                    Apples-to-apples performance of up.audio compiled with up build -O3 against production-optimized C++20, Rust, Go, and JIT-warmed Java 21 implementations on identical signals with verified numerical checksums.
                 </p>
             </header>
 
             <section className="bench-env-grid" aria-label="Benchmark environment">
                 <div className="bench-env-item">
-                    <span className="bench-env-k">CPU</span>
-                    <span className="bench-env-v">{env.cpu} ({String(env.cores)} vCPU)</span>
-                </div>
-                <div className="bench-env-item">
-                    <span className="bench-env-k">OS</span>
-                    <span className="bench-env-v">{env.os}</span>
+                    <span className="bench-env-k">CPU and OS</span>
+                    <span className="bench-env-v">{env.cpu} ({String(env.cores)} vCPU), {env.os}</span>
                 </div>
                 <div className="bench-env-item">
                     <span className="bench-env-k">up Toolchain</span>
-                    <span className="bench-env-v">{env.upVersion}</span>
+                    <span className="bench-env-v">{env.compilers.up}</span>
                 </div>
                 <div className="bench-env-item">
-                    <span className="bench-env-k">Baselines</span>
-                    <span className="bench-env-v">{env.cCompiler}, {env.pythonVersion}</span>
+                    <span className="bench-env-k">C++20 and Rust</span>
+                    <span className="bench-env-v">{env.compilers.cpp} / {env.compilers.rust}</span>
+                </div>
+                <div className="bench-env-item">
+                    <span className="bench-env-k">Go and Java 21</span>
+                    <span className="bench-env-v">{env.compilers.go} / {env.compilers.java}</span>
                 </div>
             </section>
 
@@ -68,7 +70,7 @@ export func BenchmarksPage() {
                         options={CHART_MODES}
                         value={chartMode}
                         onChange={setChartMode}
-                        ariaLabel="Chart metric view"
+                        ariaLabel="Chart comparison view"
                     />
                 </div>
 
@@ -80,29 +82,34 @@ export func BenchmarksPage() {
             <section className="audio-studio-section">
                 <h2 className="audio-section-title">Exact Measured Table</h2>
                 <p className="audio-section-sub">
-                    All timings include warmup runs prior to measured iterations. Captured on {BENCHMARK_DATA.generatedAt} (up.audio peak RSS: {String(env.upRssMb)} MB).
+                    Median of {String(env.timedRuns)} timed runs after warmup ({String(env.warmupNative)} native, {String(env.warmupJvm)} JVM JIT). Every language verified to match deterministic checksums within 1e-4 relative tolerance. Captured on {BENCHMARK_DATA.generatedAt}.
                 </p>
                 <div className="bench-table-scroll">
                     <table className="bench-table">
                         <thead>
                             <tr>
                                 <th>Benchmark</th>
-                                <th>Workload</th>
                                 <th className="num">up -O3</th>
-                                <th className="num">C -O3</th>
-                                <th className="num">Python 3.12</th>
-                                <th className="num">vs Python</th>
+                                <th className="num">C++20</th>
+                                <th className="num">Rust</th>
+                                <th className="num">Go</th>
+                                <th className="num">Java 21</th>
+                                <th className="num">Unit</th>
                             </tr>
                         </thead>
                         <tbody>
                             {filtered.map((b) => (
                                 <tr key={b.id}>
-                                    <td className="bench-td-name">{b.label}</td>
-                                    <td className="bench-td-work">{b.workload}</td>
-                                    <td className="num"><strong>{String(b.up[b.primaryMetric])}</strong> {b.unit}</td>
-                                    <td className="num">{String(b.c[b.primaryMetric])} {b.unit}</td>
-                                    <td className="num">{String(b.python[b.primaryMetric])} {b.unit}</td>
-                                    <td className="num"><strong>{String(b.speedupVsPython)}x</strong></td>
+                                    <td className="bench-td-name">
+                                        <div>{b.title}</div>
+                                        <div className="bench-td-work">{b.workload}</div>
+                                    </td>
+                                    <td className="num"><strong>{String(b.metrics.up.value)}</strong></td>
+                                    <td className="num">{String(b.metrics.cpp.value)} ({String(b.speedupVs.cpp)}x)</td>
+                                    <td className="num">{String(b.metrics.rust.value)} ({String(b.speedupVs.rust)}x)</td>
+                                    <td className="num">{String(b.metrics.go.value)} ({String(b.speedupVs.go)}x)</td>
+                                    <td className="num">{String(b.metrics.java.value)} ({String(b.speedupVs.java)}x)</td>
+                                    <td className="num">{b.unit}</td>
                                 </tr>
                             ))}
                         </tbody>
@@ -113,9 +120,9 @@ export func BenchmarksPage() {
             <section className="audio-studio-section">
                 <h2 className="audio-section-title">Reproduce Locally</h2>
                 <p className="audio-section-sub">
-                    Run the benchmark runner script from the repository root to recompile all targets and regenerate benchmarks/results.json.
+                    Run the cross-language harness from the repository root to recompile all targets, verify numerical checksums, and regenerate benchmarks/results.json.
                 </p>
-                <CodeBlock code="node benchmarks/run_benchmarks.mjs" lang="bash" title="Run Benchmarks" />
+                <CodeBlock code="node benchmarks/compare/run_compare.mjs" lang="bash" title="Run Cross-Language Benchmarks" />
             </section>
         </div>
     </div>
