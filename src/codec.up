@@ -1,27 +1,47 @@
-# up.audio: WAV (16-bit PCM & 32-bit IEEE Float), AIFF, AU, and lossless compressed .upaud codecs
+# up.audio: WAV (16 bit PCM and 32 bit IEEE Float), AU, and lossless compressed .upaud codecs
 
 import bytes
 import compress
 import file
 import AudioBuffer from buffer
 
+## Write an unsigned 16 bit integer in big endian byte order into a Bytes buffer.
+##
+## @param b Destination Bytes buffer.
+## @param off Byte offset to write at.
+## @param v Integer value whose lower 16 bits are written.
+## @return nil
 func writeU16Be(b: Bytes, off: int, v: int) -> nil {
     _ = b.set(off, (v >> 8) & 255)
     _ = b.set(off + 1, v & 255)
 }
 
+## Read an unsigned 16 bit big endian integer from a Bytes buffer.
+##
+## @param b Source Bytes buffer.
+## @param off Byte offset to read from.
+## @return Unsigned integer in [0, 65535].
 func readU16Be(b: Bytes, off: int) -> int {
     return (b.get(off) << 8) | b.get(off + 1)
 }
 
+## Read a signed 16 bit two's complement big endian integer from a Bytes buffer.
+##
+## @param b Source Bytes buffer.
+## @param off Byte offset to read from.
+## @return Signed integer in [-32768, 32767].
 func readI16Be(b: Bytes, off: int) -> int {
     u = readU16Be(b, off)
     if u >= 32768 { return u - 65536 }
     return u
 }
 
-# ==================== WAV (RIFF PCM 16-bit & IEEE Float 32-bit) ====================
+# ==================== WAV (RIFF PCM 16 bit & IEEE Float 32 bit) ====================
 
+## Encode an AudioBuffer into RIFF WAVE 16 bit signed linear PCM bytes.
+##
+## @param buf Input AudioBuffer with samples in [-1.0, 1.0].
+## @return Complete WAV file payload as Bytes.
 func wavEncode16(buf: AudioBuffer) -> Bytes {
     n = buf.frames * buf.channels
     dataBytes = n * 2
@@ -49,6 +69,10 @@ func wavEncode16(buf: AudioBuffer) -> Bytes {
     return out
 }
 
+## Encode an AudioBuffer into RIFF WAVE 32 bit IEEE floating point bytes.
+##
+## @param buf Input AudioBuffer.
+## @return Complete IEEE float WAV payload as Bytes.
 func wavEncodeF32(buf: AudioBuffer) -> Bytes {
     n = buf.frames * buf.channels
     dataBytes = n * 4
@@ -73,6 +97,12 @@ func wavEncodeF32(buf: AudioBuffer) -> Bytes {
     return out
 }
 
+## Decode a RIFF WAVE byte buffer supporting 16 bit integer PCM and 32 bit IEEE float.
+##
+## Throws an Error on malformed headers, unsupported formats, or missing data chunks.
+##
+## @param data Raw WAV file bytes.
+## @return Decoded AudioBuffer.
 func wavDecode(data: Bytes) -> AudioBuffer {
     if data.len() < 44 || data.slice(0, 4).toStr() != "RIFF" || data.slice(8, 12).toStr() != "WAVE" {
         throw Error("wavDecode: invalid RIFF/WAVE header")
@@ -116,8 +146,12 @@ func wavDecode(data: Bytes) -> AudioBuffer {
     throw Error("wavDecode: missing data chunk")
 }
 
-# ==================== AU (Sun/NeXT Big-Endian 16-bit PCM) ====================
+# ==================== AU (Sun/NeXT Big-Endian 16 bit PCM) ====================
 
+## Encode an AudioBuffer into Sun/NeXT AU big endian 16 bit linear PCM bytes.
+##
+## @param buf Input AudioBuffer.
+## @return Complete AU file payload as Bytes.
 func auEncode16(buf: AudioBuffer) -> Bytes {
     n = buf.frames * buf.channels
     dataBytes = n * 2
@@ -135,6 +169,10 @@ func auEncode16(buf: AudioBuffer) -> Bytes {
     return out
 }
 
+## Decode a Sun/NeXT AU 16 bit linear PCM byte buffer into an AudioBuffer.
+##
+## @param data Raw AU file bytes.
+## @return Decoded AudioBuffer.
 func auDecode(data: Bytes) -> AudioBuffer {
     if data.len() < 24 || data.slice(0, 4).toStr() != ".snd" {
         throw Error("auDecode: invalid AU magic")
@@ -155,6 +193,10 @@ func auDecode(data: Bytes) -> AudioBuffer {
 
 # ==================== Lossless Compressed .upaud (Delta + Built-in Zlib) ====================
 
+## Encode an AudioBuffer into the lossless delta plus zlib compressed .upaud format.
+##
+## @param buf Input AudioBuffer.
+## @return Compressed .upaud payload as Bytes.
 func upaudEncode(buf: AudioBuffer) -> Bytes {
     n = buf.frames * buf.channels
     raw = bytes.alloc(n * 2)
@@ -178,6 +220,10 @@ func upaudEncode(buf: AudioBuffer) -> Bytes {
     return out
 }
 
+## Decode a lossless compressed .upaud byte buffer back into an AudioBuffer.
+##
+## @param data Raw .upaud file bytes.
+## @return Decoded AudioBuffer.
 func upaudDecode(data: Bytes) -> AudioBuffer {
     if data.len() < 16 || data.slice(0, 4).toStr() != "UPAU" {
         throw Error("upaudDecode: invalid UPAU header")
@@ -199,10 +245,48 @@ func upaudDecode(data: Bytes) -> AudioBuffer {
     return AudioBuffer(frames, ch, sr, samples)
 }
 
+## Encode and write an AudioBuffer to disk as a 16 bit PCM WAV file.
+##
+## @param path Destination filesystem path.
+## @param buf AudioBuffer to save.
+## @return Number of bytes written.
 func saveWav(path: str, buf: AudioBuffer) -> int { return file.writeBytes(path, wavEncode16(buf)) }
+
+## Encode and write an AudioBuffer to disk as a 32 bit IEEE float WAV file.
+##
+## @param path Destination filesystem path.
+## @param buf AudioBuffer to save.
+## @return Number of bytes written.
 func saveWavFloat(path: str, buf: AudioBuffer) -> int { return file.writeBytes(path, wavEncodeF32(buf)) }
+
+## Read and decode a WAV file from disk into an AudioBuffer.
+##
+## @param path Source WAV file path.
+## @return Decoded AudioBuffer.
 func loadWav(path: str) -> AudioBuffer { return wavDecode(file.readBytes(path)) }
+
+## Encode and write an AudioBuffer to disk as a 16 bit PCM Sun/NeXT AU file.
+##
+## @param path Destination filesystem path.
+## @param buf AudioBuffer to save.
+## @return Number of bytes written.
 func saveAu(path: str, buf: AudioBuffer) -> int { return file.writeBytes(path, auEncode16(buf)) }
+
+## Read and decode a Sun/NeXT AU file from disk into an AudioBuffer.
+##
+## @param path Source AU file path.
+## @return Decoded AudioBuffer.
 func loadAu(path: str) -> AudioBuffer { return auDecode(file.readBytes(path)) }
+
+## Encode and write an AudioBuffer to disk in the lossless .upaud format.
+##
+## @param path Destination filesystem path.
+## @param buf AudioBuffer to save.
+## @return Number of bytes written.
 func saveUpaud(path: str, buf: AudioBuffer) -> int { return file.writeBytes(path, upaudEncode(buf)) }
+
+## Read and decode a lossless .upaud file from disk into an AudioBuffer.
+##
+## @param path Source .upaud file path.
+## @return Decoded AudioBuffer.
 func loadUpaud(path: str) -> AudioBuffer { return upaudDecode(file.readBytes(path)) }

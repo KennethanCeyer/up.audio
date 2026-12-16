@@ -1,0 +1,197 @@
+import { useEffect, useRef, useState } from 'react'
+
+func formatSec(sec) {
+    if !Number.isFinite(sec) || sec < 0 { return "0:00" }
+    const m = Math.floor(sec / 60)
+    const s = Math.floor(sec % 60)
+    return String(m) + ":" + (s < 10 ? "0" + String(s) : String(s))
+}
+
+export func WaveformAudioPlayer({ demo, activeId, onActivate }) {
+    const audioRef = useRef(null)
+    const waveRef = useRef(null)
+    const [playing, setPlaying] = useState(false)
+    const [muted, setMuted] = useState(false)
+    const [currentTime, setCurrentTime] = useState(0)
+    const [duration, setDuration] = useState(demo.durationSec || 0)
+
+    useEffect(() => {
+        if activeId && activeId !== demo.id && playing {
+            const el = audioRef.current
+            if el { el.pause() }
+            setPlaying(false)
+        }
+    }, [activeId, demo.id, playing])
+
+    useEffect(() => {
+        const el = audioRef.current
+        if !el { return }
+        const onTime = () => setCurrentTime(el.currentTime || 0)
+        const onMeta = () => {
+            if Number.isFinite(el.duration) && el.duration > 0 {
+                setDuration(el.duration)
+            }
+        }
+        const onEnd = () => {
+            setPlaying(false)
+            setCurrentTime(0)
+        }
+        const onPause = () => setPlaying(false)
+        const onPlay = () => setPlaying(true)
+        el.addEventListener("timeupdate", onTime)
+        el.addEventListener("loadedmetadata", onMeta)
+        el.addEventListener("ended", onEnd)
+        el.addEventListener("pause", onPause)
+        el.addEventListener("play", onPlay)
+        return () => {
+            el.removeEventListener("timeupdate", onTime)
+            el.removeEventListener("loadedmetadata", onMeta)
+            el.removeEventListener("ended", onEnd)
+            el.removeEventListener("pause", onPause)
+            el.removeEventListener("play", onPlay)
+        }
+    }, [])
+
+    const togglePlay = () => {
+        const el = audioRef.current
+        if !el { return }
+        if playing {
+            el.pause()
+            setPlaying(false)
+        } else {
+            if onActivate { onActivate(demo.id) }
+            const p = el.play()
+            if p && typeof p.catch === "function" {
+                p.catch(() => setPlaying(false))
+            }
+            setPlaying(true)
+        }
+    }
+
+    const toggleMute = () => {
+        const el = audioRef.current
+        if !el { return }
+        const next = !muted
+        el.muted = next
+        setMuted(next)
+    }
+
+    const seekAtClientX = (clientX) => {
+        const box = waveRef.current ? waveRef.current.getBoundingClientRect() : null
+        const el = audioRef.current
+        if !box || !el || box.width <= 0 { return }
+        const ratio = Math.max(0, Math.min(1, (clientX - box.left) / box.width))
+        const targetDur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : duration
+        const nextTime = ratio * targetDur
+        el.currentTime = nextTime
+        setCurrentTime(nextTime)
+    }
+
+    const onWaveKeyDown = (e) => {
+        const el = audioRef.current
+        if !el { return }
+        const targetDur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : duration
+        if e.key === "ArrowRight" {
+            e.preventDefault()
+            const nt = Math.min(targetDur, (el.currentTime || 0) + 0.25)
+            el.currentTime = nt
+            setCurrentTime(nt)
+        } else if e.key === "ArrowLeft" {
+            e.preventDefault()
+            const nt = Math.max(0, (el.currentTime || 0) - 0.25)
+            el.currentTime = nt
+            setCurrentTime(nt)
+        } else if e.key === " " || e.key === "Enter" {
+            e.preventDefault()
+            togglePlay()
+        }
+    }
+
+    const progress = duration > 0 ? Math.max(0, Math.min(1, currentTime / duration)) : 0
+    const peaks = demo.peaks || []
+    const barCount = peaks.length || 1
+    const viewW = 480
+    const viewH = 72
+    const barSlot = viewW / barCount
+    const barW = Math.max(2, barSlot - 1.6)
+
+    return <div className="audio-player-card" data-demo-id={demo.id}>
+        <audio ref={audioRef} src={demo.wavPath} preload="metadata" />
+        <div className="audio-player-head">
+            <div className="audio-player-titles">
+                <h3 className="audio-player-title">{demo.title}</h3>
+                <p className="audio-player-sub">{demo.subtitle}</p>
+            </div>
+            <div className="audio-player-meta">
+                <span>{String(demo.sampleRate)} Hz</span>
+                <span>{demo.channels === 2 ? "Stereo" : "Mono"}</span>
+                <span>{String(demo.sizeKb)} KB</span>
+            </div>
+        </div>
+
+        <div className="audio-player-controls">
+            <button
+                type="button"
+                className="audio-icon-btn audio-play-btn"
+                onClick={togglePlay}
+                aria-label={(playing ? "Pause " : "Play ") + demo.title}
+            >
+                <i className={playing ? "ri-pause-fill" : "ri-play-fill"} aria-hidden="true" />
+            </button>
+
+            <div
+                ref={waveRef}
+                className="audio-wave-wrap"
+                role="slider"
+                tabIndex={0}
+                aria-label={"Seek " + demo.title}
+                aria-valuemin={0}
+                aria-valuemax={Math.round(duration * 100)}
+                aria-valuenow={Math.round(currentTime * 100)}
+                onClick={(e) => seekAtClientX(e.clientX)}
+                onKeyDown={onWaveKeyDown}
+            >
+                <svg viewBox={"0 0 " + String(viewW) + " " + String(viewH)} className="audio-wave-svg" preserveAspectRatio="none" aria-hidden="true">
+                    <line x1="0" y1={String(viewH / 2)} x2={String(viewW)} y2={String(viewH / 2)} className="audio-wave-axis" />
+                    {peaks.map((pk, idx) => {
+                        const x = idx * barSlot
+                        const h = Math.max(4, pk * (viewH - 12))
+                        const y = (viewH - h) * 0.5
+                        const played = (idx + 0.5) / barCount <= progress
+                        return <rect
+                            key={idx}
+                            x={x.toFixed(1)}
+                            y={y.toFixed(1)}
+                            width={barW.toFixed(1)}
+                            height={h.toFixed(1)}
+                            rx="1"
+                            className={played ? "audio-wave-bar is-played" : "audio-wave-bar"}
+                        />
+                    })}
+                </svg>
+            </div>
+
+            <span className="audio-time-readout">
+                {formatSec(currentTime)} / {formatSec(duration)}
+            </span>
+
+            <button
+                type="button"
+                className="audio-icon-btn"
+                onClick={toggleMute}
+                aria-label={muted ? "Unmute audio" : "Mute audio"}
+            >
+                <i className={muted ? "ri-volume-mute-line" : "ri-volume-up-line"} aria-hidden="true" />
+            </button>
+
+            <a
+                href={demo.wavPath}
+                download={demo.id + ".wav"}
+                className="audio-icon-btn"
+                aria-label={"Download " + demo.id + ".wav"}
+            >
+                <i className="ri-download-2-line" aria-hidden="true" />
+            </a>
+        </div>
+    </div>
+}

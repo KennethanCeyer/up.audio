@@ -79,6 +79,14 @@ jobs:
           set -euo pipefail
           UP_BACKEND=embedded up test --coverage --min-coverage 95 --no-cache tests/
 
+      - name: Verify 100% docstring coverage and API reference sync
+        if: matrix.coverage_gate
+        working-directory: pkg
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/gen-docs.mjs --check
+
       - name: Install Zig 0.13.0 for Linux 0-byte malloc leak wrapper & Alpine musl artifact
         if: matrix.coverage_gate
         shell: bash

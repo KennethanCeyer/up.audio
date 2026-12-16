@@ -2,25 +2,50 @@
 
 import math
 
+## Ratio of a circle's circumference to its diameter (pi).
 const AUDIO_PI: float = 3.14159265358979323846
+
+## Full turn in radians (2 * pi).
 const AUDIO_TAU: float = 6.28318530717958647692
 
+## Convert a decibel value to a linear amplitude multiplier.
+##
+## @param db Level in decibels (0.0 maps to 1.0).
+## @return Linear amplitude factor.
+## @example
+## gain = dbToLinear(-6.0)
 func dbToLinear(db: float) -> float {
     return pow(10.0, db / 20.0)
 }
 
+## Convert a linear amplitude value to decibels.
+##
+## Values below 1e-12 clamp to -240.0 dB to avoid undefined logarithms.
+##
+## @param lin Linear sample or RMS amplitude.
+## @return Level in decibels.
 func linearToDb(lin: float) -> float {
     v = abs(lin)
     if v < 1e-12 { return -240.0 }
     return 20.0 * math.log10(v)
 }
 
+## Interleaved multi-channel floating-point PCM audio buffer.
+##
+## Samples are stored as 64 bit floats in interleaved frame order
+## (frame * channels + channel), typically normalized to [-1.0, 1.0].
 class AudioBuffer {
     sampleRate: int
     channels: int
     frames: int
     samples: List<float>
 
+    ## Construct an AudioBuffer from explicit dimensions and an interleaved sample list.
+    ##
+    ## @param frames Number of audio frames.
+    ## @param channels Number of channels per frame.
+    ## @param sampleRate Sampling rate in Hz.
+    ## @param samples Interleaved float samples of length frames * channels.
     func init(frames: int, channels: int, sampleRate: int, samples: List<float>) {
         this.frames = frames
         this.channels = channels
@@ -28,25 +53,49 @@ class AudioBuffer {
         this.samples = samples
     }
 
+    ## Return the total playback duration of the buffer in seconds.
+    ##
+    ## @return Duration in seconds, or 0.0 if sampleRate is non-positive.
     func duration() -> float {
         if this.sampleRate <= 0 { return 0.0 }
         return float(this.frames) / float(this.sampleRate)
     }
 
+    ## Read a single sample at the given frame and channel index.
+    ##
+    ## Out of bounds coordinates return 0.0 without throwing.
+    ##
+    ## @param frame Zero based frame index.
+    ## @param ch Zero based channel index.
+    ## @return Sample amplitude at (frame, ch), or 0.0 if out of range.
     func get(frame: int, ch: int) -> float {
         if frame < 0 || frame >= this.frames || ch < 0 || ch >= this.channels { return 0.0 }
         return this.samples[frame * this.channels + ch]
     }
 
+    ## Write a single sample at the given frame and channel index.
+    ##
+    ## Out of bounds writes are ignored safely.
+    ##
+    ## @param frame Zero based frame index.
+    ## @param ch Zero based channel index.
+    ## @param v New sample value.
+    ## @return nil
     func set(frame: int, ch: int, v: float) -> nil {
         if frame < 0 || frame >= this.frames || ch < 0 || ch >= this.channels { return }
         this.samples[frame * this.channels + ch] = v
     }
 
+    ## Return an independent deep copy of this AudioBuffer.
+    ##
+    ## @return Cloned AudioBuffer with copied sample memory.
     func clone() -> AudioBuffer {
         return AudioBuffer(this.frames, this.channels, this.sampleRate, this.samples.clone())
     }
 
+    ## Downmix all channels to a single mono channel by averaging per frame.
+    ##
+    ## @return Single channel AudioBuffer with the same frame count and sample rate.
     func toMono() -> AudioBuffer {
         if this.channels == 1 { return this.clone() }
         out = listFill(this.frames, 0.0)
@@ -60,6 +109,10 @@ class AudioBuffer {
         return AudioBuffer(this.frames, 1, this.sampleRate, out)
     }
 
+    ## Convert the buffer to stereo using constant power panning.
+    ##
+    ## @param pan Stereo position clamped to [-1.0, 1.0] where -1.0 is left and 1.0 is right.
+    ## @return Stereo AudioBuffer with equal power left and right gains.
     func toStereo(pan: float) -> AudioBuffer {
         # Equal-power stereo panning: pan in [-1.0 (left), +1.0 (right)]
         p = clamp(pan, -1.0, 1.0)
@@ -76,6 +129,11 @@ class AudioBuffer {
         return AudioBuffer(this.frames, 2, this.sampleRate, out)
     }
 
+    ## Extract a contiguous range of frames [startFrame, endFrame).
+    ##
+    ## @param startFrame Inclusive start frame index, clamped to [0, frames].
+    ## @param endFrame Exclusive end frame index, clamped to [startFrame, frames].
+    ## @return New AudioBuffer containing the sliced frame range.
     func slice(startFrame: int, endFrame: int) -> AudioBuffer {
         s = clamp(startFrame, 0, this.frames)
         e = clamp(endFrame, s, this.frames)
@@ -87,6 +145,12 @@ class AudioBuffer {
         return AudioBuffer(nf, this.channels, this.sampleRate, out)
     }
 
+    ## Concatenate another AudioBuffer directly after this buffer.
+    ##
+    ## Throws an Error if channel counts or sample rates do not match.
+    ##
+    ## @param other Buffer to append.
+    ## @return Combined AudioBuffer with length frames + other.frames.
     func concat(other: AudioBuffer) -> AudioBuffer {
         if this.channels != other.channels || this.sampleRate != other.sampleRate {
             throw Error("AudioBuffer.concat requires matching channels and sampleRate")
@@ -100,6 +164,14 @@ class AudioBuffer {
         return AudioBuffer(nf, this.channels, this.sampleRate, out)
     }
 
+    ## Mix another AudioBuffer into this buffer at a frame offset with a linear gain.
+    ##
+    ## Automatically expands output length and channel count to fit both inputs.
+    ##
+    ## @param other Source buffer to overlay.
+    ## @param offsetFrames Frame offset where other begins.
+    ## @param gain Linear gain multiplier applied to other.
+    ## @return New mixed AudioBuffer.
     func mixAt(other: AudioBuffer, offsetFrames: int, gain: float) -> AudioBuffer {
         ch = max(this.channels, other.channels)
         endF = max(this.frames, offsetFrames + other.frames)
@@ -123,12 +195,19 @@ class AudioBuffer {
         return AudioBuffer(endF, ch, this.sampleRate, out)
     }
 
+    ## Scale every sample in the buffer by a constant linear gain factor.
+    ##
+    ## @param gain Linear amplitude multiplier.
+    ## @return Scaled AudioBuffer.
     func applyGain(gain: float) -> AudioBuffer {
         out = listFill(len(this.samples), 0.0)
         for i in range(len(this.samples)) { out[i] = this.samples[i] * gain }
         return AudioBuffer(this.frames, this.channels, this.sampleRate, out)
     }
 
+    ## Compute the maximum absolute sample amplitude across all channels.
+    ##
+    ## @return Peak linear amplitude in [0.0, +inf).
     func peak() -> float {
         mx = 0.0
         for i in range(len(this.samples)) {
@@ -138,6 +217,9 @@ class AudioBuffer {
         return mx
     }
 
+    ## Compute the root mean square (RMS) amplitude across all samples.
+    ##
+    ## @return Linear RMS amplitude, or 0.0 for an empty buffer.
     func rms() -> float {
         n = len(this.samples)
         if n == 0 { return 0.0 }
@@ -149,16 +231,27 @@ class AudioBuffer {
         return sqrt(acc / float(n))
     }
 
+    ## Compute the root mean square (RMS) loudness in decibels.
+    ##
+    ## @return RMS level in dBFS.
     func rmsDb() -> float {
         return linearToDb(this.rms())
     }
 
+    ## Peak normalize the buffer so its highest sample equals targetPeak.
+    ##
+    ## @param targetPeak Desired peak linear amplitude (for example 0.95).
+    ## @return Normalized AudioBuffer, or a clone if the buffer is silent.
     func normalize(targetPeak: float) -> AudioBuffer {
         pk = this.peak()
         if pk < 1e-12 { return this.clone() }
         return this.applyGain(targetPeak / pk)
     }
 
+    ## Apply a linear fade in ramp over the leading duration in seconds.
+    ##
+    ## @param seconds Fade duration in seconds.
+    ## @return New AudioBuffer with the fade in applied.
     func fadeIn(seconds: float) -> AudioBuffer {
         out = this.clone()
         nf = int(round(seconds * float(this.sampleRate)))
@@ -173,6 +266,10 @@ class AudioBuffer {
         return out
     }
 
+    ## Apply a linear fade out ramp over the trailing duration in seconds.
+    ##
+    ## @param seconds Fade duration in seconds.
+    ## @return New AudioBuffer with the fade out applied.
     func fadeOut(seconds: float) -> AudioBuffer {
         out = this.clone()
         nf = int(round(seconds * float(this.sampleRate)))
@@ -189,6 +286,10 @@ class AudioBuffer {
         return out
     }
 
+    ## Resample the buffer to a new sample rate using linear interpolation.
+    ##
+    ## @param targetSr Target sampling rate in Hz.
+    ## @return Resampled AudioBuffer at targetSr.
     func resampleLinear(targetSr: int) -> AudioBuffer {
         if targetSr == this.sampleRate || this.frames <= 1 { return this.clone() }
         newFrames = int(round(float(this.frames) * float(targetSr) / float(this.sampleRate)))
@@ -209,6 +310,10 @@ class AudioBuffer {
         return AudioBuffer(newFrames, this.channels, targetSr, out)
     }
 
+    ## Remove leading and trailing frames whose amplitude stays below threshDb.
+    ##
+    ## @param threshDb Silence threshold in dBFS (for example -50.0).
+    ## @return Trimmed AudioBuffer, or an empty buffer if all frames are silent.
     func trimSilence(threshDb: float) -> AudioBuffer {
         th = dbToLinear(threshDb)
         first = 0
@@ -234,10 +339,23 @@ class AudioBuffer {
     }
 }
 
+## Allocate a silent zero filled AudioBuffer with the given geometry.
+##
+## @param frames Number of frames to allocate.
+## @param channels Number of interleaved channels.
+## @param sampleRate Sampling rate in Hz.
+## @return Zero initialized AudioBuffer.
+## @example
+## buf = audioNew(44100, 2, 44100)
 func audioNew(frames: int, channels: int, sampleRate: int) -> AudioBuffer {
     return AudioBuffer(frames, channels, sampleRate, listFill(frames * channels, 0.0))
 }
 
+## Create a mono AudioBuffer by cloning a list of floating point samples.
+##
+## @param samples Mono sample list.
+## @param sampleRate Sampling rate in Hz.
+## @return Single channel AudioBuffer.
 func audioFromMono(samples: List<float>, sampleRate: int) -> AudioBuffer {
     return AudioBuffer(len(samples), 1, sampleRate, samples.clone())
 }

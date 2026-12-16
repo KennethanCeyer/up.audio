@@ -1,0 +1,122 @@
+import { useMemo, useState } from 'react'
+import { CodeBlock, SegmentedControl, Tabs } from 'wrapup'
+import { BenchmarkChart } from '../components/BenchmarkChart.upx'
+import { BENCHMARK_DATA } from '../data/benchmarks.upx'
+
+const CATEGORY_TABS = [
+    { id: "all", label: "All (11)" },
+    { id: "filters", label: "Filters" },
+    { id: "spectral", label: "Spectral" },
+    { id: "synthesis", label: "Synthesis" },
+    { id: "fx", label: "Studio FX" },
+    { id: "codecs", label: "Codecs" },
+]
+
+const CHART_MODES = [
+    { value: "speedup", label: "Speedup vs Python" },
+    { value: "compare", label: "up -O3 vs C -O3" },
+]
+
+export func BenchmarksPage() {
+    const [category, setCategory] = useState("all")
+    const [chartMode, setChartMode] = useState("speedup")
+
+    const filtered = useMemo(() => {
+        if category === "all" { return BENCHMARK_DATA.benchmarks }
+        return BENCHMARK_DATA.benchmarks.filter((b) => b.category === category)
+    }, [category])
+
+    const env = BENCHMARK_DATA.environment
+
+    return <div className="audio-page">
+        <div className="audio-container">
+            <header className="audio-page-header">
+                <div className="audio-kicker">Reproducible Measurements</div>
+                <h1 className="audio-page-title">Benchmarks</h1>
+                <p className="audio-page-lead">
+                    Measured native performance of up.audio compiled with up build -O3 against equivalent C99 (-O3) and pure Python 3.12 stdlib implementations on the same machine.
+                </p>
+            </header>
+
+            <section className="bench-env-grid" aria-label="Benchmark environment">
+                <div className="bench-env-item">
+                    <span className="bench-env-k">CPU</span>
+                    <span className="bench-env-v">{env.cpu} ({String(env.cores)} vCPU)</span>
+                </div>
+                <div className="bench-env-item">
+                    <span className="bench-env-k">OS</span>
+                    <span className="bench-env-v">{env.os}</span>
+                </div>
+                <div className="bench-env-item">
+                    <span className="bench-env-k">up Toolchain</span>
+                    <span className="bench-env-v">{env.upVersion}</span>
+                </div>
+                <div className="bench-env-item">
+                    <span className="bench-env-k">Baselines</span>
+                    <span className="bench-env-v">{env.cCompiler}, {env.pythonVersion}</span>
+                </div>
+            </section>
+
+            <section className="audio-studio-section">
+                <div className="bench-controls-row">
+                    <Tabs
+                        tabs={CATEGORY_TABS}
+                        activeId={category}
+                        onChange={setCategory}
+                    />
+                    <SegmentedControl
+                        options={CHART_MODES}
+                        value={chartMode}
+                        onChange={setChartMode}
+                        ariaLabel="Chart metric view"
+                    />
+                </div>
+
+                <div className="bench-chart-card">
+                    <BenchmarkChart items={filtered} mode={chartMode} />
+                </div>
+            </section>
+
+            <section className="audio-studio-section">
+                <h2 className="audio-section-title">Exact Measured Table</h2>
+                <p className="audio-section-sub">
+                    All timings include warmup runs prior to measured iterations. Captured on {BENCHMARK_DATA.generatedAt} (up.audio peak RSS: {String(env.upRssMb)} MB).
+                </p>
+                <div className="bench-table-scroll">
+                    <table className="bench-table">
+                        <thead>
+                            <tr>
+                                <th>Benchmark</th>
+                                <th>Workload</th>
+                                <th className="num">up -O3</th>
+                                <th className="num">C -O3</th>
+                                <th className="num">Python 3.12</th>
+                                <th className="num">vs Python</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {filtered.map((b) => (
+                                <tr key={b.id}>
+                                    <td className="bench-td-name">{b.label}</td>
+                                    <td className="bench-td-work">{b.workload}</td>
+                                    <td className="num"><strong>{String(b.up[b.primaryMetric])}</strong> {b.unit}</td>
+                                    <td className="num">{String(b.c[b.primaryMetric])} {b.unit}</td>
+                                    <td className="num">{String(b.python[b.primaryMetric])} {b.unit}</td>
+                                    <td className="num"><strong>{String(b.speedupVsPython)}x</strong></td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section className="audio-studio-section">
+                <h2 className="audio-section-title">Reproduce Locally</h2>
+                <p className="audio-section-sub">
+                    Run the benchmark runner script from the repository root to recompile all targets and regenerate benchmarks/results.json.
+                </p>
+                <CodeBlock code="node benchmarks/run_benchmarks.mjs" lang="bash" title="Run Benchmarks" />
+            </section>
+        </div>
+    </div>
+}

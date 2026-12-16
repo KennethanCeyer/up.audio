@@ -1,0 +1,358 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { CodeBlock, SegmentedControl, StepSlider } from 'wrapup'
+import { AUDIO_DEMOS } from '../data/demos.upx'
+
+const FILTER_TYPES = [
+    { value: "lowpass", label: "Lowpass" },
+    { value: "highpass", label: "Highpass" },
+    { value: "bandpass", label: "Bandpass" },
+    { value: "notch", label: "Notch" },
+    { value: "peaking", label: "Peaking" },
+]
+
+const CUTOFF_STEPS = [
+    { id: "250", label: "250 Hz" },
+    { id: "500", label: "500 Hz" },
+    { id: "1000", label: "1.0 kHz" },
+    { id: "1800", label: "1.8 kHz" },
+    { id: "3200", label: "3.2 kHz" },
+    { id: "6000", label: "6.0 kHz" },
+    { id: "10000", label: "10 kHz" },
+]
+
+const Q_STEPS = [
+    { id: "0.5", label: "0.50" },
+    { id: "0.707", label: "0.71" },
+    { id: "1.4", label: "1.40" },
+    { id: "2.5", label: "2.50" },
+    { id: "4.5", label: "4.50" },
+    { id: "8.0", label: "8.00" },
+]
+
+func computeBiquadCoeffs(type, cutoffHz, q, sr) {
+    const w0 = 2.0 * Math.PI * cutoffHz / sr
+    const cw = Math.cos(w0)
+    const alpha = Math.sin(w0) / (2.0 * Math.max(0.05, q))
+    let b0 = 1.0
+    let b1 = 0.0
+    let b2 = 0.0
+    let a0 = 1.0 + alpha
+    let a1 = -2.0 * cw
+    let a2 = 1.0 - alpha
+
+    if type === "lowpass" {
+        b0 = 0.5 * (1.0 - cw)
+        b1 = 1.0 - cw
+        b2 = 0.5 * (1.0 - cw)
+    } else if type === "highpass" {
+        b0 = 0.5 * (1.0 + cw)
+        b1 = -(1.0 + cw)
+        b2 = 0.5 * (1.0 + cw)
+    } else if type === "bandpass" {
+        b0 = alpha
+        b1 = 0.0
+        b2 = -alpha
+    } else if type === "notch" {
+        b0 = 1.0
+        b1 = -2.0 * cw
+        b2 = 1.0
+    } else if type === "peaking" {
+        const gainDb = 6.0
+        const a = Math.pow(10.0, gainDb / 40.0)
+        b0 = 1.0 + alpha * a
+        b1 = -2.0 * cw
+        b2 = 1.0 - alpha * a
+        a0 = 1.0 + alpha / a
+        a1 = -2.0 * cw
+        a2 = 1.0 - alpha / a
+    }
+
+    return {
+        b0: b0 / a0,
+        b1: b1 / a0,
+        b2: b2 / a0,
+        a1: a1 / a0,
+        a2: a2 / a0,
+    }
+}
+
+func evalMagnitudeDb(c, freqHz, sr) {
+    const w = 2.0 * Math.PI * freqHz / sr
+    const cos1 = Math.cos(w)
+    const sin1 = Math.sin(w)
+    const cos2 = Math.cos(2.0 * w)
+    const sin2 = Math.sin(2.0 * w)
+
+    const numRe = c.b0 + c.b1 * cos1 + c.b2 * cos2
+    const numIm = -(c.b1 * sin1 + c.b2 * sin2)
+    const denRe = 1.0 + c.a1 * cos1 + c.a2 * cos2
+    const denIm = -(c.a1 * sin1 + c.a2 * sin2)
+
+    const numMag2 = numRe * numRe + numIm * numIm
+    const denMag2 = Math.max(1e-18, denRe * denRe + denIm * denIm)
+    const mag = Math.sqrt(numMag2 / denMag2)
+    const db = 20.0 * Math.log10(Math.max(1e-5, mag))
+    return Math.max(-36.0, Math.min(18.0, db))
+}
+
+export func BiquadExplorer() {
+    const [filterType, setFilterType] = useState("lowpass")
+    const [cutoffId, setCutoffId] = useState("1800")
+    const [qId, setQId] = useState("0.707")
+    const [trackId, setTrackId] = useState("moog_synth")
+    const [playing, setPlaying] = useState(false)
+
+    const audioRef = useRef(null)
+    const ctxRef = useRef(null)
+    const nodeRef = useRef(null)
+    const sourceRef = useRef(null)
+
+    const cutoffHz = Number(cutoffId)
+    const qVal = Number(qId)
+    const sr = 44100
+
+    const selectedDemo = useMemo(() => {
+        for i in range(len(AUDIO_DEMOS)) {
+            if AUDIO_DEMOS[i].id === trackId { return AUDIO_DEMOS[i] }
+        }
+        return AUDIO_DEMOS[0]
+    }, [trackId])
+
+    const trackOptions = useMemo(() => AUDIO_DEMOS.map((d) => ({
+        value: d.id,
+        label: d.id === "fm_chords" ? "FM Chords" : (d.id === "karplus_arp" ? "Karplus Arp" : "Moog Lead")
+    })), [])
+
+    const ensureAudioGraph = () => {
+        if typeof window === "undefined" { return }
+        const el = audioRef.current
+        if !el { return }
+        if !ctxRef.current {
+            const Ctx = window.AudioContext || window.webkitAudioContext
+            if !Ctx { return }
+            const ctx = new Ctx()
+            const src = ctx.createMediaElementSource(el)
+            const bq = ctx.createBiquadFilter()
+            bq.type = filterType
+            bq.frequency.value = cutoffHz
+            bq.Q.value = qVal
+            bq.gain.value = filterType === "peaking" ? 6.0 : 0.0
+            src.connect(bq)
+            bq.connect(ctx.destination)
+            ctxRef.current = ctx
+            sourceRef.current = src
+            nodeRef.current = bq
+        }
+    }
+
+    useEffect(() => {
+        const bq = nodeRef.current
+        const ctx = ctxRef.current
+        if !bq || !ctx { return }
+        bq.type = filterType
+        bq.frequency.setTargetAtTime(cutoffHz, ctx.currentTime, 0.015)
+        bq.Q.setTargetAtTime(qVal, ctx.currentTime, 0.015)
+        bq.gain.setTargetAtTime(filterType === "peaking" ? 6.0 : 0.0, ctx.currentTime, 0.015)
+    }, [filterType, cutoffHz, qVal])
+
+    useEffect(() => {
+        const el = audioRef.current
+        if !el { return }
+        el.pause()
+        el.currentTime = 0
+        setPlaying(false)
+    }, [trackId])
+
+    useEffect(() => {
+        return () => {
+            if ctxRef.current && typeof ctxRef.current.close === "function" {
+                ctxRef.current.close().catch(() => {})
+            }
+        }
+    }, [])
+
+    const toggleLivePlay = () => {
+        const el = audioRef.current
+        if !el { return }
+        if playing {
+            el.pause()
+            setPlaying(false)
+            return
+        }
+        ensureAudioGraph()
+        if ctxRef.current && ctxRef.current.state === "suspended" {
+            ctxRef.current.resume().catch(() => {})
+        }
+        const p = el.play()
+        if p && typeof p.catch === "function" {
+            p.catch(() => setPlaying(false))
+        }
+        setPlaying(true)
+    }
+
+    const plotData = useMemo(() => {
+        const coeffs = computeBiquadCoeffs(filterType, cutoffHz, qVal, sr)
+        const w = 640
+        const h = 220
+        const padL = 48
+        const padR = 20
+        const padT = 18
+        const padB = 34
+        const plotW = w - padL - padR
+        const plotH = h - padT - padB
+
+        const fMin = 20.0
+        const fMax = 20000.0
+        const logMin = Math.log10(fMin)
+        const logMax = Math.log10(fMax)
+
+        const freqToX = (hz) => padL + ((Math.log10(hz) - logMin) / (logMax - logMin)) * plotW
+        const dbToY = (db) => padT + ((18.0 - db) / 54.0) * plotH
+
+        const pts = []
+        const steps = 120
+        for i in range(steps + 1) {
+            const frac = i / steps
+            const hz = Math.pow(10.0, logMin + frac * (logMax - logMin))
+            const db = evalMagnitudeDb(coeffs, hz, sr)
+            pts.push(freqToX(hz).toFixed(1) + "," + dbToY(db).toFixed(1))
+        }
+
+        const cutoffX = freqToX(cutoffHz)
+        const cutoffDb = evalMagnitudeDb(coeffs, cutoffHz, sr)
+        const cutoffY = dbToY(cutoffDb)
+        const zeroY = dbToY(0.0)
+
+        return {
+            w,
+            h,
+            padL,
+            padR,
+            padT,
+            padB,
+            plotW,
+            plotH,
+            polyline: pts.join(" "),
+            cutoffX,
+            cutoffY,
+            cutoffDb,
+            zeroY,
+            freqTicks: [
+                { hz: 50, label: "50" },
+                { hz: 200, label: "200" },
+                { hz: 1000, label: "1k" },
+                { hz: 4000, label: "4k" },
+                { hz: 16000, label: "16k" },
+            ].map((t) => ({ ...t, x: freqToX(t.hz) })),
+            dbTicks: [12, 0, -12, -24, -36].map((db) => ({ db, y: dbToY(db) })),
+        }
+    }, [filterType, cutoffHz, qVal])
+
+    const upCode = useMemo(() => {
+        const fnMap = {
+            lowpass: "biquadLowpass(" + String(cutoffHz) + ".0, " + String(qVal) + ", 44100)",
+            highpass: "biquadHighpass(" + String(cutoffHz) + ".0, " + String(qVal) + ", 44100)",
+            bandpass: "biquadBandpass(" + String(cutoffHz) + ".0, " + String(qVal) + ", 44100)",
+            notch: "biquadNotch(" + String(cutoffHz) + ".0, " + String(qVal) + ", 44100)",
+            peaking: "biquadPeaking(" + String(cutoffHz) + ".0, " + String(qVal) + ", 6.0, 44100)",
+        }
+        return "import mod\n\nfunc main() {\n    src = loadWav(\"" + selectedDemo.id + ".wav\")\n    flt = " + fnMap[filterType] + "\n    out = flt.process(src)\n    _ = saveWav(\"filtered.wav\", out)\n}"
+    }, [filterType, cutoffHz, qVal, selectedDemo.id])
+
+    return <div className="biquad-studio">
+        <audio ref={audioRef} src={selectedDemo.wavPath} loop={true} preload="metadata" onPause={() => setPlaying(false)} onPlay={() => setPlaying(true)} />
+
+        <div className="biquad-toolbar">
+            <SegmentedControl
+                options={FILTER_TYPES}
+                value={filterType}
+                onChange={setFilterType}
+                ariaLabel="Biquad filter topology"
+            />
+            <div className="biquad-live-bar">
+                <SegmentedControl
+                    options={trackOptions}
+                    value={trackId}
+                    onChange={setTrackId}
+                    ariaLabel="Source audio track"
+                />
+                <button
+                    type="button"
+                    className="audio-primary-btn"
+                    onClick={toggleLivePlay}
+                >
+                    <i className={playing ? "ri-pause-fill" : "ri-play-fill"} aria-hidden="true" />
+                    <span>{playing ? "Pause Live Filter" : "Hear Live Filter"}</span>
+                </button>
+            </div>
+        </div>
+
+        <div className="biquad-sliders">
+            <StepSlider
+                options={CUTOFF_STEPS}
+                value={cutoffId}
+                onChange={setCutoffId}
+                label="Cutoff Frequency"
+                ariaLabel="Cutoff frequency in Hz"
+            />
+            <StepSlider
+                options={Q_STEPS}
+                value={qId}
+                onChange={setQId}
+                label="Resonance (Q)"
+                ariaLabel="Filter quality factor Q"
+            />
+        </div>
+
+        <div className="biquad-chart-panel">
+            <div className="biquad-metrics-row">
+                <span>Topology: <strong>{filterType}</strong></span>
+                <span>Cutoff: <strong>{String(cutoffHz)} Hz</strong></span>
+                <span>Q: <strong>{String(qVal)}</strong></span>
+                <span>Gain at fc: <strong>{plotData.cutoffDb.toFixed(1)} dB</strong></span>
+            </div>
+
+            <svg viewBox={"0 0 " + String(plotData.w) + " " + String(plotData.h)} className="biquad-svg" role="img" aria-label="Biquad frequency response curve">
+                {plotData.dbTicks.map((t) => (
+                    <g key={t.db}>
+                        <line
+                            x1={String(plotData.padL)}
+                            y1={t.y.toFixed(1)}
+                            x2={String(plotData.w - plotData.padR)}
+                            y2={t.y.toFixed(1)}
+                            className={t.db === 0 ? "biquad-grid-zero" : "biquad-grid-line"}
+                        />
+                        <text x={String(plotData.padL - 8)} y={(t.y + 4).toFixed(1)} textAnchor="end" className="biquad-axis-label">
+                            {String(t.db)} dB
+                        </text>
+                    </g>
+                ))}
+                {plotData.freqTicks.map((t) => (
+                    <g key={t.hz}>
+                        <line
+                            x1={t.x.toFixed(1)}
+                            y1={String(plotData.padT)}
+                            x2={t.x.toFixed(1)}
+                            y2={String(plotData.h - plotData.padB)}
+                            className="biquad-grid-line"
+                        />
+                        <text x={t.x.toFixed(1)} y={String(plotData.h - 10)} textAnchor="middle" className="biquad-axis-label">
+                            {t.label}
+                        </text>
+                    </g>
+                ))}
+                <line
+                    x1={plotData.cutoffX.toFixed(1)}
+                    y1={String(plotData.padT)}
+                    x2={plotData.cutoffX.toFixed(1)}
+                    y2={String(plotData.h - plotData.padB)}
+                    className="biquad-cutoff-guide"
+                />
+                <polyline points={plotData.polyline} fill="none" className="biquad-curve" />
+                <circle cx={plotData.cutoffX.toFixed(1)} cy={plotData.cutoffY.toFixed(1)} r="4" className="biquad-cutoff-dot" />
+            </svg>
+        </div>
+
+        <CodeBlock code={upCode} lang="up" title="Matching up.audio Recipe" />
+    </div>
+}

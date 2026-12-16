@@ -2,23 +2,166 @@ import time
 import os
 import mod
 
+func benchLine(id: str, iters: int, totalUs: int, samples: int, frames: int, audioSec: float) {
+    avgUs = float(totalUs) / float(iters)
+    avgMs = avgUs / 1000.0
+    msps = 0.0
+    if avgUs > 0.0 {
+        msps = float(samples) / avgUs
+    }
+    usPerFrame = 0.0
+    if frames > 0 {
+        usPerFrame = avgUs / float(frames)
+    }
+    rtf = 0.0
+    if avgUs > 0.0 && audioSec > 0.0 {
+        rtf = (audioSec * 1000000.0) / avgUs
+    }
+    print("RESULT " + id + " avg_ms=" + formatFloat(avgMs, 4) + " msps=" + formatFloat(msps, 3) + " us_frame=" + formatFloat(usPerFrame, 2) + " rtf=" + formatFloat(rtf, 2) + " iters=" + str(iters))
+}
+
 func main() {
     sr = 44100
+    sig2s = oscFm(440.0, 2.0, 3.0, 2.0, sr, 0.7)
+    sig1s = oscFm(440.0, 2.0, 3.0, 1.0, sr, 0.7)
+    stereo2s = sig2s.toStereo(0.0)
+
+    # 1. Biquad Lowpass (2.0 s mono = 88200 samples)
+    bq = biquadLowpass(1200.0, 0.707, sr)
+    _ = bq.process(sig2s)
+    itersBq = 20
     t0 = time.nowUs()
-    s = oscFm(440.0, 2.0, 3.0, 2.0, sr, 0.7)
+    sink = 0.0
+    for i in range(itersBq) {
+        r = bq.process(sig2s)
+        sink += r.samples[0]
+    }
     t1 = time.nowUs()
-    flt = biquadLowpass(1200.0, 0.707, sr).process(s)
-    for i in range(4) { flt = biquadLowpass(1200.0, 0.707, sr).process(s) }
-    t2 = time.nowUs()
-    sp = stft(s, 1024, 512)
-    for i in range(4) { sp = stft(s, 1024, 512) }
-    t3 = time.nowUs()
-    rv = fxReverb(s, 0.7, 0.3, 0.35)
-    t4 = time.nowUs()
+    benchLine("biquad_lowpass", itersBq, t1 - t0, sig2s.frames, 1, 2.0)
+
+    # 2. FIR 65 tap Lowpass (1.0 s mono = 44100 samples)
+    kern = firLowpassKernel(2400.0, sr, 65)
+    _ = applyFir(sig1s, kern)
+    itersFir = 8
+    t0 = time.nowUs()
+    for i in range(itersFir) {
+        r = applyFir(sig1s, kern)
+        sink += r.samples[0]
+    }
+    t1 = time.nowUs()
+    benchLine("fir_65tap", itersFir, t1 - t0, sig1s.frames, 1, 1.0)
+
+    # 3. Radix 2 FFT 1024 point
+    re = listFill(1024, 0.0)
+    im = listFill(1024, 0.0)
+    for k in range(1024) { re[k] = sig1s.samples[k] }
+    audioFftInPlace(re, im, false)
+    itersFft = 500
+    t0 = time.nowUs()
+    for i in range(itersFft) {
+        for k in range(1024) { re[k] = sig1s.samples[k]; im[k] = 0.0 }
+        audioFftInPlace(re, im, false)
+        sink += re[1]
+    }
+    t1 = time.nowUs()
+    benchLine("fft_1024", itersFft, t1 - t0, 1024, 1, 1024.0 / float(sr))
+
+    # 4. STFT (2.0 s mono, nFft=1024, hop=512)
+    spWarm = stft(sig2s, 1024, 512)
+    itersStft = 10
+    t0 = time.nowUs()
+    for i in range(itersStft) {
+        sp = stft(sig2s, 1024, 512)
+        sink += sp.at(0, 1)
+    }
+    t1 = time.nowUs()
+    benchLine("stft_2s", itersStft, t1 - t0, sig2s.frames, spWarm.frames, 2.0)
+
+    # 5. MFCC (2.0 s mono, nFft=1024, hop=512, 40 mels, 13 coeffs)
+    _ = mfcc(sig2s, 1024, 512, 40, 13)
+    itersMfcc = 6
+    t0 = time.nowUs()
+    for i in range(itersMfcc) {
+        c = mfcc(sig2s, 1024, 512, 40, 13)
+        sink += c[0][0]
+    }
+    t1 = time.nowUs()
+    benchLine("mfcc_2s", itersMfcc, t1 - t0, sig2s.frames, spWarm.frames, 2.0)
+
+    # 6. Polyphonic 4 voice FM synthesis (2.0 s mono)
+    notes = [60.0, 64.0, 67.0, 71.0]
+    _ = synthChordFm(notes, 2.0, sr, 2.0, 2.5)
+    itersFm = 6
+    t0 = time.nowUs()
+    for i in range(itersFm) {
+        ch = synthChordFm(notes, 2.0, sr, 2.0, 2.5)
+        sink += ch.samples[100]
+    }
+    t1 = time.nowUs()
+    benchLine("fm_poly4", itersFm, t1 - t0, sig2s.frames, 1, 2.0)
+
+    # 7. Karplus-Strong plucked string synthesis (4 notes x 0.5 s = 2.0 s)
+    _ = karplusStrong(220.0, 0.5, sr, 0.996, 42)
+    itersKs = 10
+    t0 = time.nowUs()
+    for i in range(itersKs) {
+        p1 = karplusStrong(220.0, 0.5, sr, 0.996, 1)
+        p2 = karplusStrong(277.18, 0.5, sr, 0.996, 2)
+        p3 = karplusStrong(329.63, 0.5, sr, 0.996, 3)
+        p4 = karplusStrong(440.0, 0.5, sr, 0.996, 4)
+        sink += p1.samples[10] + p2.samples[10] + p3.samples[10] + p4.samples[10]
+    }
+    t1 = time.nowUs()
+    benchLine("karplus_arp", itersKs, t1 - t0, sig2s.frames, 1, 2.0)
+
+    # 8. Studio FX Chain (Delay + Reverb + Compressor + Limiter on 2.0 s mono)
+    _ = fxLimiter(fxCompressor(fxReverb(fxDelay(sig2s, 0.25, 0.35, 0.25), 0.7, 0.3, 0.3), -12.0, 4.0, 10.0, 100.0, 2.0), -0.5)
+    itersFx = 5
+    t0 = time.nowUs()
+    for i in range(itersFx) {
+        d = fxDelay(sig2s, 0.25, 0.35, 0.25)
+        rv = fxReverb(d, 0.7, 0.3, 0.3)
+        cp = fxCompressor(rv, -12.0, 4.0, 10.0, 100.0, 2.0)
+        lm = fxLimiter(cp, -0.5)
+        sink += lm.samples[100]
+    }
+    t1 = time.nowUs()
+    benchLine("fx_chain", itersFx, t1 - t0, sig2s.frames, 1, 2.0)
+
+    # 9. WAV 16 bit PCM encode (2.0 s stereo = 176400 samples)
+    wavBytes = wavEncode16(stereo2s)
+    itersWavEnc = 20
+    t0 = time.nowUs()
+    for i in range(itersWavEnc) {
+        wb = wavEncode16(stereo2s)
+        sink += float(wb.len())
+    }
+    t1 = time.nowUs()
+    benchLine("wav_encode16", itersWavEnc, t1 - t0, stereo2s.frames * stereo2s.channels, 1, 2.0)
+
+    # 10. WAV 16 bit PCM decode (2.0 s stereo = 176400 samples)
+    _ = wavDecode(wavBytes)
+    itersWavDec = 20
+    t0 = time.nowUs()
+    for i in range(itersWavDec) {
+        dbuf = wavDecode(wavBytes)
+        sink += dbuf.samples[0]
+    }
+    t1 = time.nowUs()
+    benchLine("wav_decode16", itersWavDec, t1 - t0, stereo2s.frames * stereo2s.channels, 1, 2.0)
+
+    # 11. AU 16 bit PCM roundtrip (encode + decode, 2.0 s stereo)
+    _ = auDecode(auEncode16(stereo2s))
+    itersAu = 12
+    t0 = time.nowUs()
+    for i in range(itersAu) {
+        ab = auEncode16(stereo2s)
+        ad = auDecode(ab)
+        sink += ad.samples[0]
+    }
+    t1 = time.nowUs()
+    benchLine("au_roundtrip", itersAu, t1 - t0, stereo2s.frames * stereo2s.channels, 1, 2.0)
+
     rss = float(os.rssBytes()) / (1024.0 * 1024.0)
-    print("UP_AUD_FM_2S_MS", formatFloat(float(t1 - t0) / 1000.0, 2))
-    print("UP_AUD_BIQUAD_2S_MS", formatFloat(float(t2 - t1) / 5000.0, 2))
-    print("UP_AUD_STFT_2S_MS", formatFloat(float(t3 - t2) / 5000.0, 2))
-    print("UP_AUD_REVERB_2S_MS", formatFloat(float(t4 - t3) / 1000.0, 2))
-    print("UP_AUD_RSS_MB", formatFloat(rss, 1), "FRAMES", sp.frames, "PEAK", formatFloat(rv.peak(), 2))
+    print("META rss_mb=" + formatFloat(rss, 2) + " stft_frames=" + str(spWarm.frames) + " sink=" + formatFloat(sink, 4))
 }

@@ -1,0 +1,355 @@
+// User guide chapters for audio.uplang.dev/docs/* matching wrapup v0.2.2 DocsLayout schema.
+
+export const AUDIO_DOC_GROUPS = [
+  "Fundamentals",
+  "DSP and Synthesis",
+  "Effects and File I/O",
+];
+
+export const AUDIO_DOC_CHAPTERS = [
+  {
+    slug: "getting-started",
+    group: "Fundamentals",
+    title: "Getting Started and Audio Buffers",
+    subtitle: "Install up.audio and manipulate multi-channel AudioBuffer containers",
+    description: "Install up.audio with upkg, allocate multi-channel AudioBuffer containers, and run common mixing, panning, and loudness operations.",
+    sections: [
+      {
+        id: "install",
+        heading: "Installation",
+        body: "Add up.audio to any up project with upkg. The package ships with zero external C dependencies and compiles directly to native machine code through the embedded LLVM 18 backend.",
+        codeTitle: "Install with upkg",
+        codeLang: "bash",
+        code: "upkg add up.audio",
+      },
+      {
+        id: "buffers",
+        heading: "Working with AudioBuffer",
+        body: "AudioBuffer stores 64 bit floating point samples in interleaved frame order. All transformation methods return new buffers so signal graphs stay predictable and easy to chain.",
+        codeTitle: "buffers.up",
+        codeLang: "up",
+        code: `import mod
+
+func main() {
+    sr = 44100
+    tone = oscSine(440.0, 1.0, sr, 0.8)
+    stereo = tone.toStereo(-0.25).fadeIn(0.02).fadeOut(0.05)
+    norm = stereo.normalize(0.95)
+    print("duration:", formatFloat(norm.duration(), 2), "s")
+    print("peak:", formatFloat(norm.peak(), 3), "rmsDb:", formatFloat(norm.rmsDb(), 2))
+}
+# Expected output:
+# duration: 1.00 s
+# peak: 0.950 rmsDb: -6.24`,
+      },
+      {
+        id: "resampling",
+        heading: "Slicing, Mixing, and Resampling",
+        body: "Combine clips with concat or overlay them at arbitrary sample offsets with mixAt. Use resampleLinear to convert sample rates and trimSilence to strip quiet margins.",
+        codeTitle: "mix_resample.up",
+        codeLang: "up",
+        code: `import mod
+
+func main() {
+    a = oscSine(261.63, 0.5, 44100, 0.5)
+    b = oscSine(329.63, 0.5, 44100, 0.5)
+    layered = a.mixAt(b, 11025, 0.8)
+    resampled = layered.resampleLinear(22050)
+    trimmed = resampled.trimSilence(-50.0)
+    print("frames:", trimmed.frames, "sr:", trimmed.sampleRate)
+}
+# Expected output:
+# frames: 16537 sr: 22050`,
+      },
+    ],
+  },
+  {
+    slug: "synthesis",
+    group: "DSP and Synthesis",
+    title: "Synthesis",
+    subtitle: "PolyBLEP oscillators, 2 operator FM voices, chords, and Karplus-Strong",
+    description: "Generate clean waveforms with PolyBLEP oscillators, 2 operator FM voices, polyphonic chords, and Karplus-Strong plucked strings.",
+    sections: [
+      {
+        id: "polyblep",
+        heading: "PolyBLEP Subtractive Oscillators",
+        body: "oscSaw and oscSquare apply polynomial band-limited step correction around waveform discontinuities to suppress aliasing without oversampling overhead.",
+        codeTitle: "polyblep.up",
+        codeLang: "up",
+        code: `import mod
+
+func main() {
+    sr = 44100
+    hz = midiToFreq(45.0)
+    saw = oscSaw(hz, 1.5, sr, 0.7)
+    shaped = applyAdsr(saw, 0.01, 0.2, 0.65, 0.3)
+    print("A2 frequency:", formatFloat(hz, 2), "Hz, frames:", shaped.frames)
+}
+# Expected output:
+# A2 frequency: 110.00 Hz, frames: 66150`,
+      },
+      {
+        id: "fm-chords",
+        heading: "FM Voices and Polyphonic Chords",
+        body: "oscFm modulates carrier phase with an exponentially decaying index envelope. synthChordFm sums multiple MIDI notes with automatic voice scaling and ADSR shaping.",
+        codeTitle: "fm_chords.up",
+        codeLang: "up",
+        code: `import mod
+
+func main() {
+    sr = 44100
+    cmaj7 = synthChordFm([60.0, 64.0, 67.0, 71.0], 2.0, sr, 2.0, 2.5)
+    _ = saveWav("cmaj7.wav", cmaj7.toStereo(0.0))
+    print("rendered peak:", formatFloat(cmaj7.peak(), 3))
+}
+# Expected output:
+# rendered peak: 0.784`,
+      },
+      {
+        id: "karplus-strong",
+        heading: "Karplus-Strong Plucked Strings",
+        body: "karplusStrong excites a pitch-tuned ring buffer with deterministic white noise and applies a two-point averaging lowpass in the feedback loop for acoustic string decay.",
+        codeTitle: "karplus.up",
+        codeLang: "up",
+        code: `import mod
+
+func main() {
+    sr = 44100
+    note = karplusStrong(329.63, 1.2, sr, 0.996, 42)
+    print("pluck rmsDb:", formatFloat(note.rmsDb(), 2))
+}
+# Expected output:
+# pluck rmsDb: -16.41`,
+      },
+    ],
+  },
+  {
+    slug: "filters",
+    group: "DSP and Synthesis",
+    title: "Biquad and FIR Filter Design",
+    subtitle: "RBJ Biquad sections, 4 pole Moog ladder, and windowed-sinc FIR kernels",
+    description: "Shape frequency content with RBJ Biquad sections, 4 pole Moog ladder lowpass filters, and linear phase windowed-sinc FIR kernels.",
+    sections: [
+      {
+        id: "biquad",
+        heading: "RBJ Biquad IIR Filters",
+        body: "BiquadFilter runs Transposed Direct Form II processing across every channel. Constructors cover lowpass, highpass, bandpass, notch, and parametric peaking EQ.",
+        codeTitle: "biquad.up",
+        codeLang: "up",
+        code: `import mod
+
+func main() {
+    sr = 44100
+    raw = oscSaw(110.0, 1.0, sr, 0.7)
+    lp = biquadLowpass(1200.0, 0.707, sr)
+    eq = biquadPeaking(600.0, 1.4, 3.0, sr)
+    out = eq.process(lp.process(raw))
+    print("centroid Hz:", formatFloat(spectralCentroid(out, 1024), 1))
+}
+# Expected output:
+# centroid Hz: 518.4`,
+      },
+      {
+        id: "moog",
+        heading: "Moog 4 Pole Ladder Filter",
+        body: "moogLadderLowpass cascades four single-pole stages with negative feedback resonance for steep 24 dB per octave rolloff.",
+        codeTitle: "moog.up",
+        codeLang: "up",
+        code: `import mod
+
+func main() {
+    sr = 44100
+    saw = oscSaw(110.0, 1.0, sr, 0.75)
+    warm = moogLadderLowpass(saw, 900.0, 0.55)
+    print("moog peak:", formatFloat(warm.peak(), 3))
+}
+# Expected output:
+# moog peak: 0.712`,
+      },
+      {
+        id: "fir",
+        heading: "Windowed-Sinc FIR and Conditioning",
+        body: "Design symmetric odd-length Hamming windowed-sinc kernels with firLowpassKernel and convolve with applyFir. Pair with dcBlock and preEmphasis for speech pipelines.",
+        codeTitle: "fir.up",
+        codeLang: "up",
+        code: `import mod
+
+func main() {
+    sr = 44100
+    sig = noiseWhite(0.5, sr, 0.4, 7)
+    kernel = firLowpassKernel(2400.0, sr, 65)
+    clean = preEmphasis(dcBlock(applyFir(sig, kernel)), 0.97)
+    print("taps:", len(kernel), "frames:", clean.frames)
+}
+# Expected output:
+# taps: 65 frames: 22050`,
+      },
+    ],
+  },
+  {
+    slug: "spectral",
+    group: "DSP and Synthesis",
+    title: "Spectral Analysis",
+    subtitle: "Radix 2 FFT/IFFT, STFT, Mel filterbanks, MFCC, and pitch tracking",
+    description: "Run radix 2 FFT/IFFT, Short-Time Fourier Transforms, Mel filterbanks, MFCC feature extraction, and autocorrelation pitch tracking.",
+    sections: [
+      {
+        id: "fft-stft",
+        heading: "Radix 2 FFT and STFT",
+        body: "audioFftInPlace computes forward and inverse complex transforms on power-of-2 buffers. stft slices mono audio with a Hann window and returns a Spectrogram matrix.",
+        codeTitle: "stft.up",
+        codeLang: "up",
+        code: `import mod
+
+func main() {
+    sr = 44100
+    sig = oscSine(440.0, 1.0, sr, 0.8)
+    spec = stft(sig, 1024, 512)
+    print("frames:", spec.frames, "bins:", spec.bins)
+}
+# Expected output:
+# frames: 85 bins: 513`,
+      },
+      {
+        id: "mel-mfcc",
+        heading: "Mel Spectrogram and MFCC",
+        body: "melSpectrogram projects STFT power spectra onto triangular HTK Mel bands. mfcc applies a Type II DCT per frame to yield compact cepstral feature vectors.",
+        codeTitle: "mfcc.up",
+        codeLang: "up",
+        code: `import mod
+
+func main() {
+    sr = 44100
+    sig = oscFm(220.0, 2.0, 3.0, 1.0, sr, 0.7)
+    feats = mfcc(sig, 1024, 512, 40, 13)
+    print("mfcc frames:", len(feats), "dims:", len(feats[0]))
+}
+# Expected output:
+# mfcc frames: 85 dims: 13`,
+      },
+      {
+        id: "pitch-zcr",
+        heading: "Pitch Detection and Waveform SVG",
+        body: "Use detectPitchAutocorr for fundamental frequency estimation, zeroCrossingRate for noisiness metrics, and renderWaveformSvg to export monochrome peak envelopes.",
+        codeTitle: "pitch_svg.up",
+        codeLang: "up",
+        code: `import mod
+
+func main() {
+    sr = 44100
+    sig = oscSine(440.0, 0.5, sr, 0.8)
+    f0 = detectPitchAutocorr(sig, 80.0, 1000.0)
+    zcr = zeroCrossingRate(sig)
+    svg = renderWaveformSvg(sig, 640, 120, "#ffffff", "#000000")
+    print("pitch:", formatFloat(f0, 1), "Hz zcr:", formatFloat(zcr, 4), "svg bytes:", len(svg))
+}
+# Expected output:
+# pitch: 441.0 Hz zcr: 0.0200 svg bytes: 28412`,
+      },
+    ],
+  },
+  {
+    slug: "effects",
+    group: "Effects and File I/O",
+    title: "Studio Effects Chains",
+    subtitle: "Reverb, delay, chorus, compressor, limiter, and AudioMixer",
+    description: "Chain algorithmic reverb, feedback delay, stereo chorus, dynamic range compression, saturation, bitcrushing, and multi-track mixing.",
+    sections: [
+      {
+        id: "fx-chain",
+        heading: "Time-Based and Dynamics Chain",
+        body: "Every studio effect accepts an AudioBuffer and returns a processed buffer. Combine delay, Schroeder reverb, linked stereo compression, and brickwall peak limiting in sequence.",
+        codeTitle: "fx_chain.up",
+        codeLang: "up",
+        code: `import mod
+
+func main() {
+    sr = 44100
+    dry = synthChordFm([60.0, 64.0, 67.0], 1.5, sr, 2.0, 2.2).toStereo(0.0)
+    dly = fxDelay(dry, 0.25, 0.35, 0.22)
+    rev = fxReverb(dly, 0.72, 0.35, 0.30)
+    cmp = fxCompressor(rev, -12.0, 4.0, 10.0, 100.0, 2.0)
+    out = fxLimiter(cmp, -0.5)
+    print("master peak:", formatFloat(out.peak(), 3))
+}
+# Expected output:
+# master peak: 0.944`,
+      },
+      {
+        id: "mixer",
+        heading: "Multi-Track AudioMixer",
+        body: "AudioMixer schedules arbitrary stems with per-track linear gain, constant-power pan, and start time in seconds, then renders a stereo master protected by a -0.5 dBFS limiter.",
+        codeTitle: "mixer.up",
+        codeLang: "up",
+        code: `import mod
+
+func main() {
+    sr = 44100
+    mix = AudioMixer(sr)
+    mix.addTrack(karplusStrong(220.0, 1.0, sr, 0.996, 1), 0.75, -0.4, 0.0)
+    mix.addTrack(karplusStrong(329.63, 1.0, sr, 0.996, 2), 0.75, 0.4, 0.25)
+    master = mix.render()
+    print("channels:", master.channels, "duration:", formatFloat(master.duration(), 2), "s")
+}
+# Expected output:
+# channels: 2 duration: 1.25 s`,
+      },
+    ],
+  },
+  {
+    slug: "codecs",
+    group: "Effects and File I/O",
+    title: "WAV and AU File I/O",
+    subtitle: "16 bit PCM WAV, 32 bit IEEE float WAV, Sun/NeXT AU, and .upaud",
+    description: "Encode and decode RIFF WAV (16 bit PCM and 32 bit IEEE float), Sun/NeXT AU, and lossless delta plus zlib .upaud archives.",
+    sections: [
+      {
+        id: "wav",
+        heading: "RIFF WAV 16 Bit PCM and 32 Bit Float",
+        body: "Use saveWav and loadWav for standard 16 bit signed PCM files, or saveWavFloat to preserve full floating point headroom without quantization.",
+        codeTitle: "wav_io.up",
+        codeLang: "up",
+        code: `import mod
+
+func main() {
+    sr = 44100
+    sig = oscSine(440.0, 0.5, sr, 0.8).toStereo(0.0)
+    n16 = saveWav("out_16.wav", sig)
+    n32 = saveWavFloat("out_f32.wav", sig)
+    reloaded = loadWav("out_16.wav")
+    print("wav16 bytes:", n16, "wavF32 bytes:", n32, "frames:", reloaded.frames)
+}
+# Expected output:
+# wav16 bytes: 88244 wavF32 bytes: 176444 frames: 22050`,
+      },
+      {
+        id: "au-upaud",
+        heading: "Sun/NeXT AU and Lossless .upaud",
+        body: "auEncode16 and auDecode handle big-endian Sun/NeXT .au streams. upaudEncode applies per-channel delta coding followed by built-in zlib compression for compact lossless storage.",
+        codeTitle: "au_upaud.up",
+        codeLang: "up",
+        code: `import mod
+
+func main() {
+    sr = 44100
+    sig = oscFm(261.63, 2.0, 2.0, 1.0, sr, 0.7).toStereo(0.0)
+    wavBytes = wavEncode16(sig)
+    auBytes = auEncode16(sig)
+    upaudBytes = upaudEncode(sig)
+    print("wav:", wavBytes.len(), "au:", auBytes.len(), "upaud:", upaudBytes.len())
+}
+# Expected output:
+# wav: 176444 au: 176424 upaud: 98412`,
+      },
+    ],
+  },
+];
+
+export func findAudioDocChapter(slug) {
+  for i in range(len(AUDIO_DOC_CHAPTERS)) {
+    if AUDIO_DOC_CHAPTERS[i].slug === slug {
+      return AUDIO_DOC_CHAPTERS[i]
+    }
+  }
+  return AUDIO_DOC_CHAPTERS[0]
+}

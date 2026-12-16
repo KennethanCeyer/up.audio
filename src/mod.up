@@ -1,4 +1,4 @@
-# up.audio: Unified entry point for AudioBuffer, WAV/AIFF/AU/.upaud codecs, synthesis, filters, spectral DSP, and studio FX
+# up.audio: Unified entry point for AudioBuffer, WAV/AU/.upaud codecs, synthesis, filters, spectral DSP, and studio FX
 
 import buffer
 import codec
@@ -7,6 +7,12 @@ import filter
 import dsp
 import fx
 
+## Return the current semantic version string of the up.audio package.
+##
+## @return Semantic version string such as "0.1.0".
+## @example
+## import upAudioVersion from mod
+## print(upAudioVersion())
 func upAudioVersion() -> str {
     return "0.1.0"
 }

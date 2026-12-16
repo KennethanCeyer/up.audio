@@ -1,0 +1,64 @@
+import { useState } from 'react'
+import { CodeBlock, Tabs } from 'wrapup'
+import { WaveformAudioPlayer } from '../components/WaveformAudioPlayer.upx'
+import { BiquadExplorer } from '../components/BiquadExplorer.upx'
+import { AUDIO_DEMOS } from '../data/demos.upx'
+
+export func PlaygroundPage() {
+    const [activeDemoId, setActiveDemoId] = useState(null)
+    const [recipeId, setRecipeId] = useState("fm_chords")
+
+    const activeRecipe = AUDIO_DEMOS.find((d) => d.id === recipeId) || AUDIO_DEMOS[0]
+
+    return <div className="audio-page">
+        <div className="audio-container">
+            <header className="audio-page-header">
+                <div className="audio-kicker">Interactive Studio</div>
+                <h1 className="audio-page-title">Audio Synth and DSP Studio</h1>
+                <p className="audio-page-lead">
+                    Audition real WAV tracks synthesized by up.audio, scrub interactive waveforms, and sweep a live Web Audio Biquad filter while inspecting its frequency response curve.
+                </p>
+            </header>
+
+            <section className="audio-studio-section">
+                <h2 className="audio-section-title">Live Biquad Filter Explorer</h2>
+                <p className="audio-section-sub">
+                    Select a filter topology, source track, cutoff frequency, and Q factor. Click Hear Live Filter to route the synthesized WAV through a real Web Audio BiquadFilterNode.
+                </p>
+                <BiquadExplorer />
+            </section>
+
+            <section className="audio-studio-section">
+                <h2 className="audio-section-title">Synthesized WAV Tracks</h2>
+                <p className="audio-section-sub">
+                    All tracks are rendered offline by up.audio to 16 bit PCM WAV with zero post-processing outside the package.
+                </p>
+                <div className="audio-demo-stack">
+                    {AUDIO_DEMOS.map((demo) => (
+                        <WaveformAudioPlayer
+                            key={demo.id}
+                            demo={demo}
+                            activeId={activeDemoId}
+                            onActivate={setActiveDemoId}
+                        />
+                    ))}
+                </div>
+            </section>
+
+            <section className="audio-studio-section">
+                <h2 className="audio-section-title">Synthesis Recipes</h2>
+                <p className="audio-section-sub">
+                    Select any track to inspect and copy the exact up.audio program used to synthesize it.
+                </p>
+                <div className="audio-showcase-box">
+                    <Tabs
+                        tabs={AUDIO_DEMOS.map((d) => ({ id: d.id, label: d.title }))}
+                        activeId={recipeId}
+                        onChange={setRecipeId}
+                    />
+                    <CodeBlock code={activeRecipe.recipe} lang="up" title={activeRecipe.id + ".up"} />
+                </div>
+            </section>
+        </div>
+    </div>
+}

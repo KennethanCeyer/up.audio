@@ -1,8 +1,12 @@
-# up.audio: RBJ Biquad IIR filters, Moog 4-pole ladder filter, windowed-sinc FIR filters, DC blocker, and pre-emphasis
+# up.audio: RBJ Biquad IIR filters, Moog 4 pole ladder filter, windowed-sinc FIR filters, DC blocker, and pre-emphasis
 
 import math
 import AudioBuffer, AUDIO_PI, AUDIO_TAU, dbToLinear from buffer
 
+## Transposed Direct Form II second order IIR (Biquad) audio filter.
+##
+## Coefficients are normalized by a0 upon construction so process() executes
+## five multiplications and four additions per sample with minimal numerical drift.
 class BiquadFilter {
     b0: float
     b1: float
@@ -10,6 +14,14 @@ class BiquadFilter {
     a1: float
     a2: float
 
+    ## Construct a BiquadFilter from raw transfer function coefficients.
+    ##
+    ## @param b0 Feedforward coefficient 0.
+    ## @param b1 Feedforward coefficient 1.
+    ## @param b2 Feedforward coefficient 2.
+    ## @param a0 Feedback normalization denominator (must be non-zero).
+    ## @param a1 Feedback coefficient 1.
+    ## @param a2 Feedback coefficient 2.
     func init(b0: float, b1: float, b2: float, a0: float, a1: float, a2: float) {
         inv = 1.0 / a0
         this.b0 = b0 * inv
@@ -19,6 +31,13 @@ class BiquadFilter {
         this.a2 = a2 * inv
     }
 
+    ## Filter every channel of an AudioBuffer independently using this biquad section.
+    ##
+    ## @param buf Input AudioBuffer.
+    ## @return Newly allocated filtered AudioBuffer.
+    ## @example
+    ## lp = biquadLowpass(1200.0, 0.707, 44100)
+    ## filtered = lp.process(buf)
     func process(buf: AudioBuffer) -> AudioBuffer {
         out = buf.clone()
         for c in range(buf.channels) {
@@ -37,6 +56,12 @@ class BiquadFilter {
     }
 }
 
+## Design an RBJ second order lowpass biquad filter.
+##
+## @param cutoffHz Cutoff frequency in Hz.
+## @param q Quality factor controlling resonance (0.707 for maximally flat Butterworth).
+## @param sr Sampling rate in Hz.
+## @return Configured BiquadFilter instance.
 func biquadLowpass(cutoffHz: float, q: float, sr: int) -> BiquadFilter {
     w0 = AUDIO_TAU * cutoffHz / float(sr)
     cw = math.cos(w0)
@@ -44,6 +69,12 @@ func biquadLowpass(cutoffHz: float, q: float, sr: int) -> BiquadFilter {
     return BiquadFilter(0.5 * (1.0 - cw), 1.0 - cw, 0.5 * (1.0 - cw), 1.0 + alpha, -2.0 * cw, 1.0 - alpha)
 }
 
+## Design an RBJ second order highpass biquad filter.
+##
+## @param cutoffHz Cutoff frequency in Hz.
+## @param q Quality factor controlling resonance.
+## @param sr Sampling rate in Hz.
+## @return Configured BiquadFilter instance.
 func biquadHighpass(cutoffHz: float, q: float, sr: int) -> BiquadFilter {
     w0 = AUDIO_TAU * cutoffHz / float(sr)
     cw = math.cos(w0)
@@ -51,6 +82,12 @@ func biquadHighpass(cutoffHz: float, q: float, sr: int) -> BiquadFilter {
     return BiquadFilter(0.5 * (1.0 + cw), -(1.0 + cw), 0.5 * (1.0 + cw), 1.0 + alpha, -2.0 * cw, 1.0 - alpha)
 }
 
+## Design an RBJ constant skirt gain bandpass biquad filter.
+##
+## @param centerHz Center frequency in Hz.
+## @param q Quality factor controlling passband narrowness.
+## @param sr Sampling rate in Hz.
+## @return Configured BiquadFilter instance.
 func biquadBandpass(centerHz: float, q: float, sr: int) -> BiquadFilter {
     w0 = AUDIO_TAU * centerHz / float(sr)
     cw = math.cos(w0)
@@ -58,6 +95,12 @@ func biquadBandpass(centerHz: float, q: float, sr: int) -> BiquadFilter {
     return BiquadFilter(alpha, 0.0, -alpha, 1.0 + alpha, -2.0 * cw, 1.0 - alpha)
 }
 
+## Design an RBJ band reject (notch) biquad filter.
+##
+## @param centerHz Center rejection frequency in Hz.
+## @param q Quality factor controlling notch width.
+## @param sr Sampling rate in Hz.
+## @return Configured BiquadFilter instance.
 func biquadNotch(centerHz: float, q: float, sr: int) -> BiquadFilter {
     w0 = AUDIO_TAU * centerHz / float(sr)
     cw = math.cos(w0)
@@ -65,6 +108,13 @@ func biquadNotch(centerHz: float, q: float, sr: int) -> BiquadFilter {
     return BiquadFilter(1.0, -2.0 * cw, 1.0, 1.0 + alpha, -2.0 * cw, 1.0 - alpha)
 }
 
+## Design an RBJ parametric peaking equalizer biquad filter.
+##
+## @param centerHz Center frequency in Hz.
+## @param q Quality factor controlling bandwidth.
+## @param gainDb Boost or cut in decibels.
+## @param sr Sampling rate in Hz.
+## @return Configured BiquadFilter instance.
 func biquadPeaking(centerHz: float, q: float, gainDb: float, sr: int) -> BiquadFilter {
     a = pow(10.0, gainDb / 40.0)
     w0 = AUDIO_TAU * centerHz / float(sr)
@@ -73,6 +123,12 @@ func biquadPeaking(centerHz: float, q: float, gainDb: float, sr: int) -> BiquadF
     return BiquadFilter(1.0 + alpha * a, -2.0 * cw, 1.0 - alpha * a, 1.0 + alpha / a, -2.0 * cw, 1.0 - alpha / a)
 }
 
+## Apply a resonant 4 pole Moog style ladder lowpass filter to an AudioBuffer.
+##
+## @param buf Input AudioBuffer.
+## @param cutoffHz Filter cutoff frequency in Hz.
+## @param resonance Feedback resonance amount clamped to [0.0, 0.95].
+## @return Filtered AudioBuffer clamped to [-1.0, 1.0].
 func moogLadderLowpass(buf: AudioBuffer, cutoffHz: float, resonance: float) -> AudioBuffer {
     out = buf.clone()
     fc = clamp(cutoffHz / float(buf.sampleRate), 0.001, 0.45)
@@ -94,6 +150,14 @@ func moogLadderLowpass(buf: AudioBuffer, cutoffHz: float, resonance: float) -> A
     return out
 }
 
+## Design a linear phase Hamming windowed sinc lowpass FIR filter kernel.
+##
+## Even tap counts are rounded up by 1 so the impulse response stays symmetric.
+##
+## @param cutoffHz Cutoff frequency in Hz.
+## @param sr Sampling rate in Hz.
+## @param taps Desired number of filter taps (odd length enforced).
+## @return Normalized FIR impulse response kernel summing to 1.0.
 func firLowpassKernel(cutoffHz: float, sr: int, taps: int) -> List<float> {
     m = taps
     if m % 2 == 0 { m += 1 }
@@ -115,6 +179,11 @@ func firLowpassKernel(cutoffHz: float, sr: int, taps: int) -> List<float> {
     return k
 }
 
+## Convolve each channel of an AudioBuffer with a zero centered FIR kernel.
+##
+## @param buf Input AudioBuffer.
+## @param kernel FIR tap coefficients (for example from firLowpassKernel).
+## @return Filtered AudioBuffer of identical length and channel count.
 func applyFir(buf: AudioBuffer, kernel: List<float>) -> AudioBuffer {
     out = buf.clone()
     m = len(kernel)
@@ -134,6 +203,10 @@ func applyFir(buf: AudioBuffer, kernel: List<float>) -> AudioBuffer {
     return out
 }
 
+## Remove constant DC offset using a first order highpass blocking filter (r = 0.995).
+##
+## @param buf Input AudioBuffer.
+## @return DC blocked AudioBuffer.
 func dcBlock(buf: AudioBuffer) -> AudioBuffer {
     out = buf.clone()
     r = 0.995
@@ -152,6 +225,13 @@ func dcBlock(buf: AudioBuffer) -> AudioBuffer {
     return out
 }
 
+## Apply a first order high frequency pre-emphasis filter y[n] = x[n] - coeff * x[n - 1].
+##
+## Commonly used with coeff around 0.97 before speech MFCC extraction.
+##
+## @param buf Input AudioBuffer.
+## @param coeff Pre-emphasis coefficient (typically 0.95 to 0.97).
+## @return Pre-emphasized AudioBuffer.
 func preEmphasis(buf: AudioBuffer, coeff: float) -> AudioBuffer {
     out = buf.clone()
     for c in range(buf.channels) {

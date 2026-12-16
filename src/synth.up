@@ -3,14 +3,27 @@
 import math
 import AudioBuffer, audioFromMono, AUDIO_TAU from buffer
 
+## Convert a MIDI note number to frequency in Hz using A4 = 440 Hz equal temperament.
+##
+## @param note MIDI note number (69.0 corresponds to A4 at 440.0 Hz).
+## @return Frequency in Hz.
 func midiToFreq(note: float) -> float {
     return 440.0 * pow(2.0, (note - 69.0) / 12.0)
 }
 
+## Convert a frequency in Hz to a continuous MIDI note number.
+##
+## @param hz Frequency in Hz (must be positive).
+## @return MIDI note number (440.0 Hz maps to 69.0).
 func freqToMidi(hz: float) -> float {
     return 69.0 + 12.0 * math.log2(hz / 440.0)
 }
 
+## Compute the polynomial band-limited step (PolyBLEP) residual for discontinuity antialiasing.
+##
+## @param t Normalized oscillator phase in [0.0, 1.0).
+## @param dt Phase increment per sample (frequency / sampleRate).
+## @return Correction term to subtract from or add to naive waveform transitions.
 func polyBlep(t: float, dt: float) -> float {
     if t < dt {
         u = t / dt
@@ -23,6 +36,13 @@ func polyBlep(t: float, dt: float) -> float {
     return 0.0
 }
 
+## Synthesize a pure mono sine wave oscillator buffer.
+##
+## @param freq Fundamental frequency in Hz.
+## @param duration Length in seconds.
+## @param sr Sampling rate in Hz.
+## @param amp Peak amplitude.
+## @return Mono AudioBuffer containing the sine wave.
 func oscSine(freq: float, duration: float, sr: int, amp: float) -> AudioBuffer {
     n = int(round(duration * float(sr)))
     out = listFill(n, 0.0)
@@ -33,6 +53,13 @@ func oscSine(freq: float, duration: float, sr: int, amp: float) -> AudioBuffer {
     return audioFromMono(out, sr)
 }
 
+## Synthesize a PolyBLEP antialiased sawtooth wave oscillator buffer.
+##
+## @param freq Fundamental frequency in Hz.
+## @param duration Length in seconds.
+## @param sr Sampling rate in Hz.
+## @param amp Peak amplitude.
+## @return Mono AudioBuffer containing the sawtooth wave.
 func oscSaw(freq: float, duration: float, sr: int, amp: float) -> AudioBuffer {
     n = int(round(duration * float(sr)))
     out = listFill(n, 0.0)
@@ -47,6 +74,13 @@ func oscSaw(freq: float, duration: float, sr: int, amp: float) -> AudioBuffer {
     return audioFromMono(out, sr)
 }
 
+## Synthesize a PolyBLEP antialiased square wave oscillator buffer.
+##
+## @param freq Fundamental frequency in Hz.
+## @param duration Length in seconds.
+## @param sr Sampling rate in Hz.
+## @param amp Peak amplitude.
+## @return Mono AudioBuffer containing the square wave.
 func oscSquare(freq: float, duration: float, sr: int, amp: float) -> AudioBuffer {
     n = int(round(duration * float(sr)))
     out = listFill(n, 0.0)
@@ -66,6 +100,13 @@ func oscSquare(freq: float, duration: float, sr: int, amp: float) -> AudioBuffer
     return audioFromMono(out, sr)
 }
 
+## Synthesize a mono triangle wave oscillator buffer.
+##
+## @param freq Fundamental frequency in Hz.
+## @param duration Length in seconds.
+## @param sr Sampling rate in Hz.
+## @param amp Peak amplitude.
+## @return Mono AudioBuffer containing the triangle wave.
 func oscTriangle(freq: float, duration: float, sr: int, amp: float) -> AudioBuffer {
     n = int(round(duration * float(sr)))
     out = listFill(n, 0.0)
@@ -80,6 +121,17 @@ func oscTriangle(freq: float, duration: float, sr: int, amp: float) -> AudioBuff
     return audioFromMono(out, sr)
 }
 
+## Synthesize a 2 operator phase modulated (FM) voice with exponential index decay.
+##
+## @param carrierHz Carrier frequency in Hz.
+## @param modRatio Modulator to carrier frequency ratio.
+## @param modIndex Initial modulation index controlling harmonic brightness.
+## @param duration Length in seconds.
+## @param sr Sampling rate in Hz.
+## @param amp Peak amplitude.
+## @return Mono AudioBuffer containing the FM voice.
+## @example
+## ep = oscFm(261.63, 2.0, 3.5, 1.5, 44100, 0.7)
 func oscFm(carrierHz: float, modRatio: float, modIndex: float, duration: float, sr: int, amp: float) -> AudioBuffer {
     n = int(round(duration * float(sr)))
     out = listFill(n, 0.0)
@@ -93,6 +145,13 @@ func oscFm(carrierHz: float, modRatio: float, modIndex: float, duration: float, 
     return audioFromMono(out, sr)
 }
 
+## Generate deterministic uniform white noise using a linear congruential generator.
+##
+## @param duration Length in seconds.
+## @param sr Sampling rate in Hz.
+## @param amp Peak amplitude.
+## @param seed Non-zero integer seed for reproducible output.
+## @return Mono AudioBuffer containing white noise.
 func noiseWhite(duration: float, sr: int, amp: float, seed: int) -> AudioBuffer {
     n = int(round(duration * float(sr)))
     out = listFill(n, 0.0)
@@ -106,6 +165,14 @@ func noiseWhite(duration: float, sr: int, amp: float, seed: int) -> AudioBuffer 
     return audioFromMono(out, sr)
 }
 
+## Synthesize a plucked string note via the Karplus-Strong waveguide algorithm.
+##
+## @param freq Pitch frequency in Hz (clamped above 20.0 Hz).
+## @param duration Length in seconds.
+## @param sr Sampling rate in Hz.
+## @param decay Loop damping factor near 1.0 (for example 0.996).
+## @param seed Deterministic excitation noise seed.
+## @return Mono AudioBuffer containing the plucked string tone.
 func karplusStrong(freq: float, duration: float, sr: int, decay: float, seed: int) -> AudioBuffer {
     n = int(round(duration * float(sr)))
     delayLen = max(2, int(round(float(sr) / max(20.0, freq))))
@@ -127,6 +194,14 @@ func karplusStrong(freq: float, duration: float, sr: int, decay: float, seed: in
     return audioFromMono(out, sr)
 }
 
+## Shape an AudioBuffer with a linear Attack, Decay, Sustain, Release (ADSR) amplitude envelope.
+##
+## @param buf Input AudioBuffer.
+## @param attack Attack time in seconds.
+## @param decay Decay time in seconds.
+## @param sustain Sustain level in [0.0, 1.0].
+## @param release Release time in seconds at the end of the buffer.
+## @return Enveloped AudioBuffer.
 func applyAdsr(buf: AudioBuffer, attack: float, decay: float, sustain: float, release: float) -> AudioBuffer {
     out = buf.clone()
     sr = float(buf.sampleRate)
@@ -152,6 +227,18 @@ func applyAdsr(buf: AudioBuffer, attack: float, decay: float, sustain: float, re
     return out
 }
 
+## Synthesize a polyphonic FM chord from a list of MIDI note numbers.
+##
+## Each voice is scaled evenly and shaped with a default ADSR envelope to prevent clipping.
+##
+## @param midiNotes List of MIDI note numbers to sound simultaneously.
+## @param duration Chord length in seconds.
+## @param sr Sampling rate in Hz.
+## @param modRatio FM modulator to carrier ratio.
+## @param modIndex Initial FM modulation index.
+## @return Mono AudioBuffer containing the summed polyphonic chord.
+## @example
+## chord = synthChordFm([60.0, 64.0, 67.0, 71.0], 2.0, 44100, 2.0, 2.5)
 func synthChordFm(midiNotes: List<float>, duration: float, sr: int, modRatio: float, modIndex: float) -> AudioBuffer {
     n = int(round(duration * float(sr)))
     acc = listFill(n, 0.0)

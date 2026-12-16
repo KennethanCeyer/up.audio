@@ -3,6 +3,15 @@
 import math
 import AudioBuffer, audioNew, AUDIO_TAU, dbToLinear, linearToDb from buffer
 
+## Apply a feedback echo delay line independently to every channel.
+##
+## @param buf Input AudioBuffer.
+## @param delaySec Delay time in seconds.
+## @param feedback Feedback amount clamped to [0.0, 0.92].
+## @param mix Dry/wet blend clamped to [0.0, 1.0].
+## @return Processed AudioBuffer.
+## @example
+## echoed = fxDelay(buf, 0.25, 0.4, 0.3)
 func fxDelay(buf: AudioBuffer, delaySec: float, feedback: float, mix: float) -> AudioBuffer {
     dFrames = max(1, int(round(delaySec * float(buf.sampleRate))))
     fb = clamp(feedback, 0.0, 0.92)
@@ -24,6 +33,15 @@ func fxDelay(buf: AudioBuffer, delaySec: float, feedback: float, mix: float) -> 
     return out
 }
 
+## Apply a Schroeder algorithmic reverb using 4 parallel damped comb filters and 2 series all-pass diffusers.
+##
+## Delay lengths scale automatically with the buffer sample rate and include stereo decorrelation offsets.
+##
+## @param buf Input AudioBuffer.
+## @param roomSize Room decay scaling clamped to [0.0, 1.0].
+## @param damping High frequency damping clamped to [0.0, 0.9].
+## @param wetMix Wet signal blend clamped to [0.0, 1.0].
+## @return Reverberated AudioBuffer clamped to [-1.0, 1.0].
 func fxReverb(buf: AudioBuffer, roomSize: float, damping: float, wetMix: float) -> AudioBuffer {
     # Schroeder parallel comb + series all-pass algorithmic reverb
     srScale = float(buf.sampleRate) / 44100.0
@@ -72,6 +90,13 @@ func fxReverb(buf: AudioBuffer, roomSize: float, damping: float, wetMix: float) 
     return out
 }
 
+## Apply an LFO modulated stereo chorus effect with linear fractional delay interpolation.
+##
+## @param buf Input AudioBuffer.
+## @param rateHz LFO modulation frequency in Hz.
+## @param depthMs Peak modulation depth in milliseconds.
+## @param mix Dry/wet blend clamped to [0.0, 1.0].
+## @return Chorused AudioBuffer.
 func fxChorus(buf: AudioBuffer, rateHz: float, depthMs: float, mix: float) -> AudioBuffer {
     baseDelay = 0.015 * float(buf.sampleRate)
     depthSamples = (depthMs * 0.001) * float(buf.sampleRate)
@@ -101,6 +126,15 @@ func fxChorus(buf: AudioBuffer, rateHz: float, depthMs: float, mix: float) -> Au
     return out
 }
 
+## Apply a linked stereo dynamic range compressor with peak envelope detection.
+##
+## @param buf Input AudioBuffer.
+## @param threshDb Compression threshold in dBFS.
+## @param ratio Compression ratio (values >= 1.0, for example 4.0 for 4:1).
+## @param attackMs Envelope attack time in milliseconds.
+## @param releaseMs Envelope release time in milliseconds.
+## @param makeupDb Output makeup gain in decibels.
+## @return Compressed AudioBuffer clamped to [-1.0, 1.0].
 func fxCompressor(buf: AudioBuffer, threshDb: float, ratio: float, attackMs: float, releaseMs: float, makeupDb: float) -> AudioBuffer {
     out = buf.clone()
     attCoeff = math.exp(-1.0 / max(1.0, attackMs * 0.001 * float(buf.sampleRate)))
@@ -129,6 +163,11 @@ func fxCompressor(buf: AudioBuffer, threshDb: float, ratio: float, attackMs: flo
     return out
 }
 
+## Hard limit every sample in the buffer to a decibel ceiling.
+##
+## @param buf Input AudioBuffer.
+## @param ceilingDb Maximum permitted amplitude in dBFS (for example -0.5).
+## @return Peak limited AudioBuffer.
 func fxLimiter(buf: AudioBuffer, ceilingDb: float) -> AudioBuffer {
     ceilLin = dbToLinear(ceilingDb)
     out = buf.clone()
@@ -140,6 +179,12 @@ func fxLimiter(buf: AudioBuffer, ceilingDb: float) -> AudioBuffer {
     return out
 }
 
+## Apply hyperbolic tangent soft clipping saturation with a dry/wet blend.
+##
+## @param buf Input AudioBuffer.
+## @param drive Pre-saturation input gain multiplier.
+## @param mix Dry/wet blend clamped to [0.0, 1.0].
+## @return Saturated AudioBuffer.
 func fxDistortion(buf: AudioBuffer, drive: float, mix: float) -> AudioBuffer {
     wet = clamp(mix, 0.0, 1.0)
     dry = 1.0 - wet
@@ -153,6 +198,12 @@ func fxDistortion(buf: AudioBuffer, drive: float, mix: float) -> AudioBuffer {
     return out
 }
 
+## Reduce effective bit depth and sample rate via sample and hold quantization.
+##
+## @param buf Input AudioBuffer.
+## @param bitDepth Target quantization resolution clamped to [2, 16].
+## @param holdFrames Number of frames to hold each quantized sample (minimum 1).
+## @return Bitcrushed AudioBuffer.
 func fxBitcrush(buf: AudioBuffer, bitDepth: int, holdFrames: int) -> AudioBuffer {
     levels = pow(2.0, float(clamp(bitDepth, 2, 16) - 1))
     hold = max(1, holdFrames)
@@ -170,6 +221,7 @@ func fxBitcrush(buf: AudioBuffer, bitDepth: int, holdFrames: int) -> AudioBuffer
     return out
 }
 
+## Multi-track stereo mixer with per-track gain, equal power panning, time offsets, and master limiting.
 class AudioMixer {
     sampleRate: int
     tracks: List<AudioBuffer>
@@ -177,6 +229,9 @@ class AudioMixer {
     pans: List<float>
     offsets: List<int>
 
+    ## Initialize an empty AudioMixer at the given output sample rate.
+    ##
+    ## @param sr Master output sampling rate in Hz.
     func init(sr: int) {
         this.sampleRate = sr
         this.tracks = List<AudioBuffer>()
@@ -185,6 +240,13 @@ class AudioMixer {
         this.offsets = List<int>()
     }
 
+    ## Schedule an AudioBuffer track on the mixer timeline.
+    ##
+    ## @param buf Track AudioBuffer.
+    ## @param gain Linear track gain multiplier.
+    ## @param pan Stereo pan position in [-1.0, 1.0].
+    ## @param offsetSec Start time offset in seconds from timeline zero.
+    ## @return nil
     func addTrack(buf: AudioBuffer, gain: float, pan: float, offsetSec: float) -> nil {
         this.tracks.push(buf)
         this.gains.push(gain)
@@ -192,6 +254,13 @@ class AudioMixer {
         this.offsets.push(int(round(offsetSec * float(this.sampleRate))))
     }
 
+    ## Mix all scheduled tracks into a stereo master bus and apply a -0.5 dBFS limiter.
+    ##
+    ## @return Rendered stereo AudioBuffer.
+    ## @example
+    ## mix = AudioMixer(44100)
+    ## mix.addTrack(lead, 0.8, -0.3, 0.0)
+    ## master = mix.render()
     func render() -> AudioBuffer {
         maxFrames = 1
         for i in range(len(this.tracks)) {

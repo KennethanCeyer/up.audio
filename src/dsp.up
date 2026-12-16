@@ -4,6 +4,10 @@ import math
 import file
 import AudioBuffer, AUDIO_PI, AUDIO_TAU, linearToDb from buffer
 
+## Generate a symmetric Hann analysis window of length n.
+##
+## @param n Window length in samples.
+## @return List of n Hann window weights in [0.0, 1.0].
 func windowHann(n: int) -> List<float> {
     out = listFill(n, 0.0)
     if n <= 1 { return [1.0] }
@@ -13,6 +17,10 @@ func windowHann(n: int) -> List<float> {
     return out
 }
 
+## Generate a symmetric Hamming analysis window of length n.
+##
+## @param n Window length in samples.
+## @return List of n Hamming window weights.
 func windowHamming(n: int) -> List<float> {
     out = listFill(n, 0.0)
     if n <= 1 { return [1.0] }
@@ -22,6 +30,16 @@ func windowHamming(n: int) -> List<float> {
     return out
 }
 
+## Compute an in place radix 2 Cooley-Tukey FFT or inverse FFT.
+##
+## The lengths of re and im must be identical powers of 2.
+##
+## @param re Real component array, mutated in place.
+## @param im Imaginary component array, mutated in place.
+## @param inverse Set true for inverse FFT (scaled by 1 / n), false for forward FFT.
+## @return nil
+## @example
+## audioFftInPlace(re, im, false)
 func audioFftInPlace(re: List<float>, im: List<float>, inverse: bool) -> nil {
     n = len(re)
     if n <= 1 { return }
@@ -67,6 +85,7 @@ func audioFftInPlace(re: List<float>, im: List<float>, inverse: bool) -> nil {
     }
 }
 
+## Time frequency magnitude matrix returned by STFT and Mel spectrogram routines.
 class Spectrogram {
     frames: int
     bins: int
@@ -75,6 +94,14 @@ class Spectrogram {
     hopSize: int
     mag: List<float>
 
+    ## Construct a Spectrogram from dimensions and row major magnitude data.
+    ##
+    ## @param frames Number of time frames.
+    ## @param bins Number of frequency or Mel bins per frame.
+    ## @param sr Original audio sample rate in Hz.
+    ## @param nFft FFT window size in samples.
+    ## @param hop Hop stride between consecutive frames in samples.
+    ## @param mag Flattened magnitude buffer of length frames * bins.
     func init(frames: int, bins: int, sr: int, nFft: int, hop: int, mag: List<float>) {
         this.frames = frames
         this.bins = bins
@@ -84,11 +111,26 @@ class Spectrogram {
         this.mag = mag
     }
 
+    ## Return the magnitude value at a specific time frame and frequency bin.
+    ##
+    ## @param frame Zero based time frame index.
+    ## @param bin Zero based frequency bin index.
+    ## @return Magnitude value at (frame, bin).
     func at(frame: int, bin: int) -> float {
         return this.mag[frame * this.bins + bin]
     }
 }
 
+## Compute the Short-Time Fourier Transform (STFT) magnitude spectrogram of an AudioBuffer.
+##
+## Uses a Hann window and computes nFft / 2 + 1 non-negative frequency bins per frame.
+##
+## @param buf Input AudioBuffer (downmixed to mono automatically).
+## @param nFft Power of 2 FFT window length in samples.
+## @param hopSize Hop advance between frames in samples.
+## @return Spectrogram containing linear FFT magnitudes.
+## @example
+## spec = stft(buf, 1024, 256)
 func stft(buf: AudioBuffer, nFft: int, hopSize: int) -> Spectrogram {
     mono = buf.toMono()
     win = windowHann(nFft)
@@ -115,14 +157,29 @@ func stft(buf: AudioBuffer, nFft: int, hopSize: int) -> Spectrogram {
     return Spectrogram(nFrames, bins, buf.sampleRate, nFft, hopSize, mag)
 }
 
+## Convert a frequency in Hertz to the HTK Mel scale.
+##
+## @param hz Frequency in Hz.
+## @return Corresponding Mel scale value.
 func hzToMel(hz: float) -> float {
     return 2595.0 * math.log10(1.0 + hz / 700.0)
 }
 
+## Convert a value on the HTK Mel scale back to Hertz.
+##
+## @param mel Frequency in Mels.
+## @return Corresponding frequency in Hz.
 func melToHz(mel: float) -> float {
     return 700.0 * (pow(10.0, mel / 2595.0) - 1.0)
 }
 
+## Compute a log power Mel filterbank spectrogram from an AudioBuffer.
+##
+## @param buf Input AudioBuffer.
+## @param nFft Power of 2 FFT window length in samples.
+## @param hopSize Frame hop stride in samples.
+## @param nMels Number of triangular Mel filterbank bands.
+## @return Spectrogram whose bins hold log Mel energies per frame.
 func melSpectrogram(buf: AudioBuffer, nFft: int, hopSize: int, nMels: int) -> Spectrogram {
     sp = stft(buf, nFft, hopSize)
     melMin = hzToMel(0.0)
@@ -155,6 +212,18 @@ func melSpectrogram(buf: AudioBuffer, nFft: int, hopSize: int, nMels: int) -> Sp
     return Spectrogram(sp.frames, nMels, buf.sampleRate, nFft, hopSize, out)
 }
 
+## Extract Mel-Frequency Cepstral Coefficients (MFCC) per analysis frame.
+##
+## Applies a Type II Discrete Cosine Transform across the log Mel spectrogram bands.
+##
+## @param buf Input AudioBuffer.
+## @param nFft Power of 2 FFT window length in samples.
+## @param hopSize Frame hop stride in samples.
+## @param nMels Number of Mel filterbank channels.
+## @param nMfcc Number of cepstral coefficients to return per frame.
+## @return List of frames, each containing nMfcc float coefficients.
+## @example
+## coeffs = mfcc(buf, 1024, 512, 40, 13)
 func mfcc(buf: AudioBuffer, nFft: int, hopSize: int, nMels: int, nMfcc: int) -> List<List<float>> {
     mel = melSpectrogram(buf, nFft, hopSize, nMels)
     res = List<List<float>>()
@@ -172,6 +241,10 @@ func mfcc(buf: AudioBuffer, nFft: int, hopSize: int, nMels: int, nMfcc: int) -> 
     return res
 }
 
+## Compute the normalized zero crossing rate across the buffer.
+##
+## @param buf Input AudioBuffer.
+## @return Fraction of adjacent mono sample pairs that cross zero, in [0.0, 1.0].
 func zeroCrossingRate(buf: AudioBuffer) -> float {
     mono = buf.toMono()
     if mono.frames < 2 { return 0.0 }
@@ -184,6 +257,11 @@ func zeroCrossingRate(buf: AudioBuffer) -> float {
     return float(crossings) / float(mono.frames - 1)
 }
 
+## Estimate the spectral centroid (center of mass of the magnitude spectrum) in Hz.
+##
+## @param buf Input AudioBuffer.
+## @param nFft Power of 2 FFT window length used for the spectrum.
+## @return Weighted mean frequency in Hz, or 0.0 for silent input.
 func spectralCentroid(buf: AudioBuffer, nFft: int) -> float {
     sp = stft(buf, nFft, nFft)
     num = 0.0
@@ -198,6 +276,12 @@ func spectralCentroid(buf: AudioBuffer, nFft: int) -> float {
     return num / den
 }
 
+## Estimate the fundamental pitch in Hz using time domain autocorrelation.
+##
+## @param buf Input AudioBuffer.
+## @param minHz Lower bound of the search range in Hz.
+## @param maxHz Upper bound of the search range in Hz.
+## @return Estimated fundamental frequency in Hz.
 func detectPitchAutocorr(buf: AudioBuffer, minHz: float, maxHz: float) -> float {
     mono = buf.toMono()
     minLag = max(2, int(floor(float(buf.sampleRate) / maxHz)))
@@ -216,6 +300,14 @@ func detectPitchAutocorr(buf: AudioBuffer, minHz: float, maxHz: float) -> float 
     return float(buf.sampleRate) / float(bestLag)
 }
 
+## Render a mono peak envelope waveform of an AudioBuffer as a standalone SVG string.
+##
+## @param buf Input AudioBuffer.
+## @param width Output SVG width in pixels.
+## @param height Output SVG height in pixels.
+## @param strokeHex CSS hex color for the waveform bars.
+## @param bgHex CSS hex color for the background rectangle.
+## @return Complete SVG markup string.
 func renderWaveformSvg(buf: AudioBuffer, width: int, height: int, strokeHex: str, bgHex: str) -> str {
     mono = buf.toMono()
     sb = StrBuf()
