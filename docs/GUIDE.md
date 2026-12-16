@@ -1,6 +1,6 @@
 # up.audio User Guide
 
-This guide walks through installation, buffer operations, synthesis, filtering, spectral MIR analysis, studio effects, and codec I/O in `up.audio`. For exact function signatures and parameters, see [docs/REFERENCE.md](./REFERENCE.md) or browse [audio.uplang.dev/reference](https://audio.uplang.dev/reference).
+This guide explains the signal-processing architecture, interleaved float64 PCM model, synthesis algorithms, filter stability, spectral MIR extraction, studio effects, and binary audio codecs in `up.audio`. For exact signatures, see [docs/REFERENCE.md](./REFERENCE.md) or [audio.uplang.dev/reference](https://audio.uplang.dev/reference).
 
 ## Installation
 
@@ -21,7 +21,7 @@ version = "0.1.0"
 "up.audio" = "0.1.0"
 ```
 
-Requires `up` 0.2.0 or newer (see [uplang.dev](https://uplang.dev)). Import the unified entry point `mod` in any `.up` file:
+Requires `up` 0.2.0 or newer (see [uplang.dev](https://uplang.dev)). Compile DSP chains with `-O3` (`up run -O3` / `up build -O3`).
 
 ```up
 import up.audio
@@ -31,9 +31,26 @@ func main() {
 }
 ```
 
+## DSP Signal Architecture
+
+![up.audio DSP signal flow](./assets/dsp_pipeline_dark.svg#gh-dark-mode-only)
+![up.audio DSP signal flow](./assets/dsp_pipeline_light.svg#gh-light-mode-only)
+
+| Module | Core APIs | Responsibility |
+| --- | --- | --- |
+| `buffer.up` | `AudioBuffer`, `pan`, `fadeIn`/`Out`, `normalizeLufs`, `resampleSinc` | Interleaved IEEE 754 `float64` multi-channel PCM buffers, loudness metering, windowed-sinc resampling |
+| `synth.up` | `oscSine`, `oscSaw`, `oscSquare`, `oscFm`, `karplusStrong`, `AdsrEnvelope` | Band-limited PolyBLEP oscillators, 2-operator FM, physical plucked strings, envelopes, LFOs |
+| `filter.up` | `biquadLowpass`..`HighShelf`, `eqThreeBand`, `moogLadderLowpass`, `firLowpassKernel` | RBJ Direct Form II Transposed IIR biquads, 4-pole nonlinear Moog ladder, linear-phase windowed-sinc FIR |
+| `dsp.up` | `stft`, `melSpectrogram`, `mfcc`, `spectralCentroid`, `pitchEstimateYin`, `detectOnsets` | Time-frequency analysis, music information retrieval, and monochrome SVG spectrogram/waveform export |
+| `fx.up` | `fxDelay`, `fxReverb`, `fxChorus`, `fxCompressor`, `fxSoftLimiter`, `AudioMixer` | Time-based effects, dynamics processing, mastering limiters, and multi-track stem mixing |
+| `codec.up` | `saveWav`/`loadWav`, `saveWavFloat`, `saveAu`/`loadAu`, `saveUpaud`/`loadUpaud` | Pure-`up` RIFF WAV (PCM16 & Float32), Sun/NeXT AU, and lossless delta+zlib `.upaud` |
+
 ## AudioBuffer and Resampling
 
-`AudioBuffer` stores interleaved 64 bit floating point samples in `[-1.0, 1.0]`. All transformation methods return new buffers.
+`AudioBuffer` stores interleaved 64-bit floating-point samples in `[-1.0, 1.0]` (`frame * channels + ch`), preventing quantization noise and intermediate clipping across long filter/FX chains. All transforms return new buffers so signal graphs stay deterministic and side-effect-free.
+
+- **Loudness normalization**: `normalizeLufs(targetLufs)` measures integrated loudness and applies uniform gain without altering dynamic contrast (use `-14.0` LUFS for streaming targets, followed by `fxSoftLimiter` to catch inter-sample peaks).
+- **Resampling**: `resampleSinc(targetRate, taps)` applies a Kaiser/Hann-windowed sinc anti-aliasing filter before rate conversion to prevent fold-back aliasing when downsampling.
 
 ```up
 import up.audio
@@ -50,7 +67,9 @@ func main() {
 
 ## Synthesis and Modulation
 
-Combine PolyBLEP oscillators (`oscSaw`, `oscSquare`), wavetable oscillators (`oscWavetable`), pink noise (`noisePink`), 2 operator FM (`oscFm`, `synthChordFm`), Karplus-Strong plucked strings (`karplusStrong`), `AdsrEnvelope`, and LFO tremolo/vibrato (`applyLfoTremolo`, `applyLfoVibrato`).
+- **Band-limited oscillators**: `oscSaw` and `oscSquare` use Polynomial Band-Limited Step (PolyBLEP) residual correction around phase discontinuities to suppress harsh high-frequency aliasing.
+- **Physical modeling & FM**: `karplusStrong` excites a delay line with burst noise and damps reflections with a one-pole lowpass loop filter; `oscFm` / `synthChordFm` perform phase modulation with configurable modulator ratio and index.
+- **Envelopes & LFOs**: Shape note dynamics with `AdsrEnvelope` and add expressive pitch/amplitude motion with `applyLfoVibrato` and `applyLfoTremolo`.
 
 ```up
 import up.audio
@@ -63,9 +82,9 @@ func main() {
 }
 ```
 
-## Filters and 3 Band Parametric EQ
+## Filters and 3-Band Parametric EQ
 
-Use `biquadLowpass`, `biquadHighpass`, `biquadBandpass`, `biquadNotch`, `biquadPeaking`, `biquadLowShelf`, `biquadHighShelf`, `eqThreeBand`, `moogLadderLowpass`, and linear phase `firLowpassKernel` + `applyFir`.
+`up.audio` implements Robert Bristow-Johnson (RBJ) Audio EQ Cookbook biquads using Direct Form II Transposed (`y[n] = b0*x[n] + z1`), which preserves numerical precision in 64-bit float even at low cutoff frequencies (`< 80 Hz`). For analog character, `moogLadderLowpass` cascades four `tanh`-saturated one-pole stages with resonance feedback. When phase linearity matters (mastering crossovers, measurement), compute a symmetric windowed-sinc kernel via `firLowpassKernel` and convolve with `applyFir`.
 
 ```up
 import up.audio
@@ -81,7 +100,9 @@ func main() {
 
 ## Spectral Analysis and MIR
 
-Extract time-frequency features and pitch/onset metadata with `stft`, `melSpectrogram`, `mfcc`, `spectralCentroid`, `spectralRolloff`, `spectralFlux`, `onsetStrength`, `detectOnsets`, and `pitchEstimateYin`. Render standalone monochrome SVGs with `renderWaveformSvg` and `renderSpectrogramSvg`.
+- **STFT & Mel/MFCC**: `stft(buf, fftSize, hop)` applies Hann windowing and radix-2 FFT per frame; `melSpectrogram` projects power bins onto perceptually spaced Mel triangular filterbanks, and `mfcc` computes the discrete cosine transform for speech/audio classification features.
+- **Pitch & Onsets**: `pitchEstimateYin` evaluates the Cumulative Mean Normalized Difference (CMND) function with parabolic interpolation for sub-sample fundamental frequency accuracy; `detectOnsets` tracks positive spectral flux peaks.
+- **Visualization**: `renderWaveformSvg` and `renderSpectrogramSvg` export publication-ready monochrome SVGs directly from `AudioBuffer` or Mel matrices.
 
 ```up
 import up.audio
@@ -99,7 +120,7 @@ func main() {
 
 ## Studio Effects and Multi-Track Mixing
 
-Chain `fxDelay`, `fxReverb`, `fxChorus`, `fxFlanger`, `fxCompressor`, `fxDistortion`, `fxBitcrush`, `fxLimiter`, and `fxSoftLimiter`, or schedule tracks in `AudioMixer`.
+Chain `fxDelay`, `fxReverb` (Schroeder comb + allpass network), `fxChorus`, `fxFlanger`, `fxCompressor`, `fxDistortion`, `fxBitcrush`, `fxLimiter`, and `fxSoftLimiter`. Schedule multiple stems at independent sample offsets, gains, and stereo pan positions using `AudioMixer`:
 
 ```up
 import up.audio
@@ -114,6 +135,13 @@ func main() {
 }
 ```
 
-## WAV, AU, and Lossless .upaud Codecs
+## Codecs: WAV, AU, and Lossless `.upaud`
 
-Save and load 16 bit PCM WAV (`saveWav`, `loadWav`), 32 bit IEEE float WAV (`saveWavFloat`), Sun/NeXT AU (`saveAu`, `loadAu`), and delta plus zlib `.upaud` (`saveUpaud`, `loadUpaud`).
+| Format | Functions | Storage | Best Used For |
+| --- | --- | --- | --- |
+| **WAV PCM16** | `saveWav` / `loadWav` | 16-bit signed integer RIFF | Universal playback, DAWs, browsers |
+| **WAV Float32** | `saveWavFloat` | 32-bit IEEE float RIFF | Mastering stems with > 0 dBFS headroom |
+| **Sun/NeXT AU** | `saveAu` / `loadAu` | Big-endian 16-bit PCM | Minimal Unix audio tooling & archival pipelines |
+| **`.upaud`** | `saveUpaud` / `loadUpaud` | Delta-encoded + zlib lossless | Compact lossless storage (~19% smaller than PCM16 WAV) |
+
+Always apply `fxSoftLimiter` or `normalizeLufs` before writing 16-bit integer WAV/AU files to prevent hard digital clipping above `+/- 1.0`.
