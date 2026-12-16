@@ -29,6 +29,14 @@ const Q_STEPS = [
     { id: "8.0", label: "8.00" },
 ]
 
+const MIX_STEPS = [
+    { id: "0", label: "Dry" },
+    { id: "0.25", label: "25%" },
+    { id: "0.5", label: "50%" },
+    { id: "0.75", label: "75%" },
+    { id: "1", label: "Wet" },
+]
+
 func computeBiquadCoeffs(type, cutoffHz, q, sr) {
     const w0 = 2.0 * Math.PI * cutoffHz / sr
     const cw = Math.cos(w0)
@@ -95,20 +103,33 @@ func evalMagnitudeDb(c, freqHz, sr) {
     return Math.max(-36.0, Math.min(18.0, db))
 }
 
+func shortTrackLabel(id) {
+    if id === "fm_chords" { return "FM Chords" }
+    if id === "karplus_arp" { return "Karplus Arp" }
+    if id === "moog_synth" { return "Moog Synth" }
+    return "FX Showcase"
+}
+
 export func BiquadExplorer() {
     const [filterType, setFilterType] = useState("lowpass")
     const [cutoffId, setCutoffId] = useState("1800")
     const [qId, setQId] = useState("0.707")
+    const [mixId, setMixId] = useState("1")
     const [trackId, setTrackId] = useState("moog_synth")
     const [playing, setPlaying] = useState(false)
 
     const audioRef = useRef(null)
+    const canvasRef = useRef(null)
     const ctxRef = useRef(null)
     const nodeRef = useRef(null)
-    const sourceRef = useRef(null)
+    const dryGainRef = useRef(null)
+    const wetGainRef = useRef(null)
+    const analyserRef = useRef(null)
+    const rafRef = useRef(0)
 
     const cutoffHz = Number(cutoffId)
     const qVal = Number(qId)
+    const wetMix = Number(mixId)
     const sr = 44100
 
     const selectedDemo = useMemo(() => {
@@ -120,7 +141,7 @@ export func BiquadExplorer() {
 
     const trackOptions = useMemo(() => AUDIO_DEMOS.map((d) => ({
         value: d.id,
-        label: d.id === "fm_chords" ? "FM Chords" : (d.id === "karplus_arp" ? "Karplus Arp" : "Moog Lead")
+        label: shortTrackLabel(d.id)
     })), [])
 
     const ensureAudioGraph = () => {
@@ -133,27 +154,93 @@ export func BiquadExplorer() {
             const ctx = new Ctx()
             const src = ctx.createMediaElementSource(el)
             const bq = ctx.createBiquadFilter()
+            const dryGain = ctx.createGain()
+            const wetGain = ctx.createGain()
+            const analyser = ctx.createAnalyser()
+
             bq.type = filterType
             bq.frequency.value = cutoffHz
             bq.Q.value = qVal
             bq.gain.value = filterType === "peaking" ? 6.0 : 0.0
+            dryGain.gain.value = 1.0 - wetMix
+            wetGain.gain.value = wetMix
+            analyser.fftSize = 128
+            analyser.smoothingTimeConstant = 0.78
+
+            src.connect(dryGain)
             src.connect(bq)
-            bq.connect(ctx.destination)
+            bq.connect(wetGain)
+            dryGain.connect(analyser)
+            wetGain.connect(analyser)
+            analyser.connect(ctx.destination)
+
             ctxRef.current = ctx
-            sourceRef.current = src
             nodeRef.current = bq
+            dryGainRef.current = dryGain
+            wetGainRef.current = wetGain
+            analyserRef.current = analyser
         }
     }
 
     useEffect(() => {
         const bq = nodeRef.current
         const ctx = ctxRef.current
+        const dryGain = dryGainRef.current
+        const wetGain = wetGainRef.current
         if !bq || !ctx { return }
         bq.type = filterType
         bq.frequency.setTargetAtTime(cutoffHz, ctx.currentTime, 0.015)
         bq.Q.setTargetAtTime(qVal, ctx.currentTime, 0.015)
         bq.gain.setTargetAtTime(filterType === "peaking" ? 6.0 : 0.0, ctx.currentTime, 0.015)
-    }, [filterType, cutoffHz, qVal])
+        if dryGain { dryGain.gain.setTargetAtTime(1.0 - wetMix, ctx.currentTime, 0.015) }
+        if wetGain { wetGain.gain.setTargetAtTime(wetMix, ctx.currentTime, 0.015) }
+    }, [filterType, cutoffHz, qVal, wetMix])
+
+    useEffect(() => {
+        const canvas = canvasRef.current
+        if !canvas { return }
+        const drawIdle = () => {
+            const g = canvas.getContext("2d")
+            if !g { return }
+            g.clearRect(0, 0, canvas.width, canvas.height)
+            const cs = getComputedStyle(document.documentElement)
+            g.fillStyle = (cs.getPropertyValue("--border-subtle") || "").trim() || "currentColor"
+            const bars = 48
+            const slot = canvas.width / bars
+            for i in range(bars) {
+                g.fillRect(i * slot, canvas.height - 3, Math.max(2, slot - 2), 3)
+            }
+        }
+        if !playing {
+            if rafRef.current { cancelAnimationFrame(rafRef.current) }
+            drawIdle()
+            return
+        }
+        const bins = new Uint8Array(64)
+        const tick = () => {
+            const g = canvas.getContext("2d")
+            const analyser = analyserRef.current
+            if g && analyser {
+                analyser.getByteFrequencyData(bins)
+                g.clearRect(0, 0, canvas.width, canvas.height)
+                const cs = getComputedStyle(document.documentElement)
+                g.fillStyle = (cs.getPropertyValue("--text-primary") || "").trim() || "currentColor"
+                const bars = 48
+                const slot = canvas.width / bars
+                const bw = Math.max(2, slot - 2)
+                for i in range(bars) {
+                    const v = bins[i] / 255.0
+                    const bh = Math.max(3, v * (canvas.height - 2))
+                    g.fillRect(i * slot, canvas.height - bh, bw, bh)
+                }
+            }
+            rafRef.current = requestAnimationFrame(tick)
+        }
+        rafRef.current = requestAnimationFrame(tick)
+        return () => {
+            if rafRef.current { cancelAnimationFrame(rafRef.current) }
+        }
+    }, [playing])
 
     useEffect(() => {
         const el = audioRef.current
@@ -256,8 +343,8 @@ export func BiquadExplorer() {
             notch: "biquadNotch(" + String(cutoffHz) + ".0, " + String(qVal) + ", 44100)",
             peaking: "biquadPeaking(" + String(cutoffHz) + ".0, " + String(qVal) + ", 6.0, 44100)",
         }
-        return "import mod\n\nfunc main() {\n    src = loadWav(\"" + selectedDemo.id + ".wav\")\n    flt = " + fnMap[filterType] + "\n    out = flt.process(src)\n    _ = saveWav(\"filtered.wav\", out)\n}"
-    }, [filterType, cutoffHz, qVal, selectedDemo.id])
+        return "import mod\n\nfunc main() {\n    src = loadWav(\"" + selectedDemo.id + ".wav\")\n    flt = " + fnMap[filterType] + "\n    wet = flt.process(src)\n    out = src.applyGain(" + (1.0 - wetMix).toFixed(2) + ").mixAt(wet, 0, " + wetMix.toFixed(2) + ")\n    _ = saveWav(\"filtered.wav\", out)\n}"
+    }, [filterType, cutoffHz, qVal, wetMix, selectedDemo.id])
 
     return <div className="biquad-studio">
         <audio ref={audioRef} src={selectedDemo.wavPath} loop={true} preload="metadata" onPause={() => setPlaying(false)} onPlay={() => setPlaying(true)} />
@@ -287,7 +374,7 @@ export func BiquadExplorer() {
             </div>
         </div>
 
-        <div className="biquad-sliders">
+        <div className="biquad-sliders biquad-sliders-3">
             <StepSlider
                 options={CUTOFF_STEPS}
                 value={cutoffId}
@@ -302,6 +389,13 @@ export func BiquadExplorer() {
                 label="Resonance (Q)"
                 ariaLabel="Filter quality factor Q"
             />
+            <StepSlider
+                options={MIX_STEPS}
+                value={mixId}
+                onChange={setMixId}
+                label="Dry / Wet Mix"
+                ariaLabel="Filter dry wet mix"
+            />
         </div>
 
         <div className="biquad-chart-panel">
@@ -309,6 +403,7 @@ export func BiquadExplorer() {
                 <span>Topology: <strong>{filterType}</strong></span>
                 <span>Cutoff: <strong>{String(cutoffHz)} Hz</strong></span>
                 <span>Q: <strong>{String(qVal)}</strong></span>
+                <span>Mix: <strong>{String(Math.round(wetMix * 100))}%</strong></span>
                 <span>Gain at fc: <strong>{plotData.cutoffDb.toFixed(1)} dB</strong></span>
             </div>
 
@@ -351,6 +446,11 @@ export func BiquadExplorer() {
                 <polyline points={plotData.polyline} fill="none" className="biquad-curve" />
                 <circle cx={plotData.cutoffX.toFixed(1)} cy={plotData.cutoffY.toFixed(1)} r="4" className="biquad-cutoff-dot" />
             </svg>
+
+            <div className="audio-fft-strip">
+                <span className="audio-fft-label">{playing ? "POST-FILTER LIVE FFT" : "POST-FILTER FFT ANALYZER"}</span>
+                <canvas ref={canvasRef} width={480} height={36} className="audio-fft-canvas" aria-hidden="true" />
+            </div>
         </div>
 
         <CodeBlock code={upCode} lang="up" title="Matching up.audio Recipe" />

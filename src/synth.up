@@ -250,3 +250,189 @@ func synthChordFm(midiNotes: List<float>, duration: float, sr: int, modRatio: fl
     }
     return audioFromMono(acc, sr)
 }
+
+## Generate deterministic pink (1/f) noise using Paul Kellet's 7 stage IIR filter.
+##
+## @param duration Length in seconds.
+## @param sr Sampling rate in Hz.
+## @param amp Approximate peak output amplitude.
+## @param seed Non-zero integer seed for reproducible output.
+## @return Mono AudioBuffer containing pink noise.
+func noisePink(duration: float, sr: int, amp: float, seed: int) -> AudioBuffer {
+    n = int(round(duration * float(sr)))
+    out = listFill(n, 0.0)
+    st = seed
+    if st == 0 { st = 2468135 }
+    b0 = 0.0; b1 = 0.0; b2 = 0.0; b3 = 0.0; b4 = 0.0; b5 = 0.0; b6 = 0.0
+    for i in range(n) {
+        st = (st * 1103515245 + 12345) & 2147483647
+        white = float(st) / 1073741824.0 - 1.0
+        b0 = 0.99886 * b0 + white * 0.0555179
+        b1 = 0.99332 * b1 + white * 0.0750759
+        b2 = 0.96900 * b2 + white * 0.1538520
+        b3 = 0.86650 * b3 + white * 0.3104856
+        b4 = 0.55000 * b4 + white * 0.5329522
+        b5 = -0.7616 * b5 - white * 0.0168980
+        pink = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11
+        b6 = white * 0.115926
+        out[i] = clamp(pink * amp, -1.0, 1.0)
+    }
+    return audioFromMono(out, sr)
+}
+
+## Reusable Attack, Decay, Sustain, Release (ADSR) amplitude envelope generator.
+class AdsrEnvelope {
+    attack: float
+    decay: float
+    sustain: float
+    release: float
+
+    ## Construct an AdsrEnvelope with timing in seconds and sustain level in [0.0, 1.0].
+    ##
+    ## @param attack Attack duration in seconds.
+    ## @param decay Decay duration in seconds.
+    ## @param sustain Sustain amplitude level in [0.0, 1.0].
+    ## @param release Release duration in seconds.
+    func init(attack: float, decay: float, sustain: float, release: float) {
+        this.attack = max(0.0001, attack)
+        this.decay = max(0.0001, decay)
+        this.sustain = clamp(sustain, 0.0, 1.0)
+        this.release = max(0.0001, release)
+    }
+
+    ## Evaluate the envelope amplitude at time t within a note of length noteDur.
+    ##
+    ## @param t Elapsed time in seconds.
+    ## @param noteDur Total note duration in seconds.
+    ## @return Envelope multiplier in [0.0, 1.0].
+    func sampleAt(t: float, noteDur: float) -> float {
+        if t < 0.0 || t >= noteDur { return 0.0 }
+        relStart = max(this.attack + this.decay, noteDur - this.release)
+        if t < this.attack {
+            return t / this.attack
+        }
+        if t < this.attack + this.decay {
+            u = (t - this.attack) / this.decay
+            return 1.0 - (1.0 - this.sustain) * u
+        }
+        if t >= relStart {
+            u = (t - relStart) / max(0.0001, noteDur - relStart)
+            return this.sustain * (1.0 - u)
+        }
+        return this.sustain
+    }
+
+    ## Apply this ADSR envelope to every channel of an AudioBuffer.
+    ##
+    ## @param buf Input AudioBuffer.
+    ## @return Enveloped AudioBuffer.
+    func apply(buf: AudioBuffer) -> AudioBuffer {
+        return applyAdsr(buf, this.attack, this.decay, this.sustain, this.release)
+    }
+}
+
+## Apply sinusoidal LFO amplitude modulation (tremolo) to an AudioBuffer.
+##
+## @param buf Input AudioBuffer.
+## @param rateHz LFO modulation frequency in Hz.
+## @param depth Modulation depth clamped to [0.0, 1.0].
+## @return Amplitude modulated AudioBuffer.
+func applyLfoTremolo(buf: AudioBuffer, rateHz: float, depth: float) -> AudioBuffer {
+    d = clamp(depth, 0.0, 1.0)
+    out = buf.clone()
+    for f in range(buf.frames) {
+        lfo = 0.5 * (math.sin(AUDIO_TAU * rateHz * float(f) / float(buf.sampleRate)) + 1.0)
+        g = 1.0 - d + d * lfo
+        for c in range(buf.channels) {
+            out.samples[f * buf.channels + c] *= g
+        }
+    }
+    return out
+}
+
+## Apply sinusoidal LFO pitch modulation (vibrato) using a fractional delay line.
+##
+## @param buf Input AudioBuffer.
+## @param rateHz Vibrato modulation rate in Hz (typically 4.0 to 7.0).
+## @param depthMs Peak delay sweep depth in milliseconds (typically 1.0 to 4.0).
+## @return Pitch modulated AudioBuffer.
+func applyLfoVibrato(buf: AudioBuffer, rateHz: float, depthMs: float) -> AudioBuffer {
+    depthSamples = max(0.1, depthMs * 0.001 * float(buf.sampleRate))
+    maxBuf = int(ceil(depthSamples * 2.0)) + 4
+    out = buf.clone()
+    for c in range(buf.channels) {
+        ring = listFill(maxBuf, 0.0)
+        wPos = 0
+        for f in range(buf.frames) {
+            idx = f * buf.channels + c
+            ring[wPos] = buf.samples[idx]
+            lfo = 0.5 * (math.sin(AUDIO_TAU * rateHz * float(f) / float(buf.sampleRate)) + 1.0)
+            d = 1.0 + depthSamples * lfo
+            rPos = float(wPos) - d
+            while rPos < 0.0 { rPos += float(maxBuf) }
+            i0 = int(floor(rPos)) % maxBuf
+            i1 = (i0 + 1) % maxBuf
+            frac = rPos - floor(rPos)
+            out.samples[idx] = ring[i0] * (1.0 - frac) + ring[i1] * frac
+            wPos = (wPos + 1) % maxBuf
+        }
+    }
+    return out
+}
+
+## Synthesize a single cycle wavetable oscillator using linear phase interpolation.
+##
+## @param table Single cycle waveform samples (must be non-empty).
+## @param freq Fundamental frequency in Hz.
+## @param duration Length in seconds.
+## @param sr Sampling rate in Hz.
+## @param amp Peak amplitude multiplier.
+## @return Mono AudioBuffer synthesized from table.
+func oscWavetable(table: List<float>, freq: float, duration: float, sr: int, amp: float) -> AudioBuffer {
+    tLen = len(table)
+    n = int(round(duration * float(sr)))
+    out = listFill(n, 0.0)
+    if tLen == 0 { return audioFromMono(out, sr) }
+    dt = freq / float(sr)
+    phase = 0.0
+    for i in range(n) {
+        pos = phase * float(tLen)
+        i0 = int(floor(pos)) % tLen
+        i1 = (i0 + 1) % tLen
+        frac = pos - floor(pos)
+        out[i] = amp * (table[i0] * (1.0 - frac) + table[i1] * frac)
+        phase += dt
+        while phase >= 1.0 { phase -= 1.0 }
+    }
+    return audioFromMono(out, sr)
+}
+
+## Synthesize a polyphonic chord using any standard oscillator waveform and ADSR envelope.
+##
+## Supported waveforms: "sine", "saw", "square", and "triangle".
+##
+## @param midiNotes List of MIDI note numbers to mix simultaneously.
+## @param wave Waveform selector string ("sine", "saw", "square", or "triangle").
+## @param duration Chord duration in seconds.
+## @param sr Sampling rate in Hz.
+## @param attack Attack time in seconds.
+## @param decay Decay time in seconds.
+## @param sustain Sustain level in [0.0, 1.0].
+## @param release Release time in seconds.
+## @return Mono AudioBuffer containing the summed polyphonic chord.
+func synthChordPoly(midiNotes: List<float>, wave: str, duration: float, sr: int, attack: float, decay: float, sustain: float, release: float) -> AudioBuffer {
+    n = int(round(duration * float(sr)))
+    acc = listFill(n, 0.0)
+    scale = 0.8 / float(max(1, len(midiNotes)))
+    env = AdsrEnvelope(attack, decay, sustain, release)
+    for k in range(len(midiNotes)) {
+        hz = midiToFreq(midiNotes[k])
+        voice = oscSine(hz, duration, sr, scale)
+        if wave == "saw" { voice = oscSaw(hz, duration, sr, scale) }
+        else if wave == "square" { voice = oscSquare(hz, duration, sr, scale) }
+        else if wave == "triangle" { voice = oscTriangle(hz, duration, sr, scale) }
+        shaped = env.apply(voice)
+        for i in range(n) { acc[i] += shaped.samples[i] }
+    }
+    return audioFromMono(acc, sr)
+}

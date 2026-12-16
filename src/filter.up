@@ -123,6 +123,69 @@ func biquadPeaking(centerHz: float, q: float, gainDb: float, sr: int) -> BiquadF
     return BiquadFilter(1.0 + alpha * a, -2.0 * cw, 1.0 - alpha * a, 1.0 + alpha / a, -2.0 * cw, 1.0 - alpha / a)
 }
 
+## Design an RBJ low shelf biquad equalizer filter.
+##
+## @param cutoffHz Shelf transition frequency in Hz.
+## @param gainDb Boost or cut in decibels.
+## @param sr Sampling rate in Hz.
+## @return Configured BiquadFilter instance.
+func biquadLowShelf(cutoffHz: float, gainDb: float, sr: int) -> BiquadFilter {
+    a = pow(10.0, gainDb / 40.0)
+    w0 = AUDIO_TAU * cutoffHz / float(sr)
+    cw = math.cos(w0)
+    sw = math.sin(w0)
+    alpha = sw / 2.0 * sqrt(2.0)
+    sa = 2.0 * sqrt(a) * alpha
+    b0 = a * ((a + 1.0) - (a - 1.0) * cw + sa)
+    b1 = 2.0 * a * ((a - 1.0) - (a + 1.0) * cw)
+    b2 = a * ((a + 1.0) - (a - 1.0) * cw - sa)
+    a0 = (a + 1.0) + (a - 1.0) * cw + sa
+    a1 = -2.0 * ((a - 1.0) + (a + 1.0) * cw)
+    a2 = (a + 1.0) + (a - 1.0) * cw - sa
+    return BiquadFilter(b0, b1, b2, a0, a1, a2)
+}
+
+## Design an RBJ high shelf biquad equalizer filter.
+##
+## @param cutoffHz Shelf transition frequency in Hz.
+## @param gainDb Boost or cut in decibels.
+## @param sr Sampling rate in Hz.
+## @return Configured BiquadFilter instance.
+func biquadHighShelf(cutoffHz: float, gainDb: float, sr: int) -> BiquadFilter {
+    a = pow(10.0, gainDb / 40.0)
+    w0 = AUDIO_TAU * cutoffHz / float(sr)
+    cw = math.cos(w0)
+    sw = math.sin(w0)
+    alpha = sw / 2.0 * sqrt(2.0)
+    sa = 2.0 * sqrt(a) * alpha
+    b0 = a * ((a + 1.0) + (a - 1.0) * cw + sa)
+    b1 = -2.0 * a * ((a - 1.0) + (a + 1.0) * cw)
+    b2 = a * ((a + 1.0) + (a - 1.0) * cw - sa)
+    a0 = (a + 1.0) - (a - 1.0) * cw + sa
+    a1 = 2.0 * ((a - 1.0) - (a + 1.0) * cw)
+    a2 = (a + 1.0) - (a - 1.0) * cw - sa
+    return BiquadFilter(b0, b1, b2, a0, a1, a2)
+}
+
+## Apply a 3 band parametric equalizer chaining low shelf, mid peaking, and high shelf sections.
+##
+## @param buf Input AudioBuffer.
+## @param lowGainDb Low shelf gain in dB.
+## @param midGainDb Mid band peaking gain in dB.
+## @param highGainDb High shelf gain in dB.
+## @param lowFreq Low shelf crossover frequency in Hz (for example 200.0).
+## @param highFreq High shelf crossover frequency in Hz (for example 4000.0).
+## @return Equalized AudioBuffer.
+## @example
+## eqed = eqThreeBand(buf, 2.5, -1.5, 3.0, 200.0, 4000.0)
+func eqThreeBand(buf: AudioBuffer, lowGainDb: float, midGainDb: float, highGainDb: float, lowFreq: float, highFreq: float) -> AudioBuffer {
+    midFreq = sqrt(max(20.0, lowFreq) * max(lowFreq + 1.0, highFreq))
+    low = biquadLowShelf(lowFreq, lowGainDb, buf.sampleRate)
+    mid = biquadPeaking(midFreq, 1.0, midGainDb, buf.sampleRate)
+    high = biquadHighShelf(highFreq, highGainDb, buf.sampleRate)
+    return high.process(mid.process(low.process(buf)))
+}
+
 ## Apply a resonant 4 pole Moog style ladder lowpass filter to an AudioBuffer.
 ##
 ## @param buf Input AudioBuffer.

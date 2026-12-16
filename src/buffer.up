@@ -337,6 +337,115 @@ class AudioBuffer {
         if first >= this.frames { return audioNew(0, this.channels, this.sampleRate) }
         return this.slice(first, last + 1)
     }
+
+    ## Resample the buffer using a Hann windowed sinc interpolation kernel.
+    ##
+    ## Provides lower aliasing than linear interpolation when downsampling or upsampling.
+    ##
+    ## @param targetSr Target sampling rate in Hz.
+    ## @param halfWidth Number of zero crossings on each side of the sinc kernel (for example 8).
+    ## @return Resampled AudioBuffer at targetSr.
+    func resampleSinc(targetSr: int, halfWidth: int) -> AudioBuffer {
+        if targetSr == this.sampleRate || this.frames <= 1 { return this.clone() }
+        hw = max(2, halfWidth)
+        newFrames = int(round(float(this.frames) * float(targetSr) / float(this.sampleRate)))
+        if newFrames < 1 { newFrames = 1 }
+        out = listFill(newFrames * this.channels, 0.0)
+        ratio = float(this.sampleRate) / float(targetSr)
+        cutoff = 1.0
+        if ratio > 1.0 { cutoff = 1.0 / ratio }
+        for i in range(newFrames) {
+            srcPos = float(i) * ratio
+            center = int(floor(srcPos))
+            jStart = center - hw + 1
+            jEnd = center + hw
+            for c in range(this.channels) {
+                acc = 0.0
+                wSum = 0.0
+                for j in range(jStart, jEnd + 1) {
+                    if j < 0 || j >= this.frames { continue }
+                    d = srcPos - float(j)
+                    x = d * cutoff
+                    sinc = 1.0
+                    if abs(x) > 1e-9 {
+                        sinc = math.sin(AUDIO_PI * x) / (AUDIO_PI * x)
+                    }
+                    winArg = (d + float(hw)) / float(2 * hw)
+                    if winArg < 0.0 || winArg > 1.0 { continue }
+                    win = 0.5 * (1.0 - math.cos(AUDIO_TAU * winArg))
+                    w = sinc * win * cutoff
+                    acc += this.samples[j * this.channels + c] * w
+                    wSum += w
+                }
+                if abs(wSum) > 1e-9 {
+                    out[i * this.channels + c] = acc / wSum
+                }
+            }
+        }
+        return AudioBuffer(newFrames, this.channels, targetSr, out)
+    }
+
+    ## Normalize the buffer so its RMS loudness matches targetDb in dBFS.
+    ##
+    ## @param targetDb Target RMS loudness in dBFS (for example -16.0).
+    ## @return Gain adjusted AudioBuffer, or a clone if the buffer is silent.
+    func normalizeRms(targetDb: float) -> AudioBuffer {
+        cur = this.rms()
+        if cur < 1e-12 { return this.clone() }
+        targetLin = dbToLinear(targetDb)
+        return this.applyGain(targetLin / cur)
+    }
+
+    ## Normalize the buffer to an integrated K weighted loudness target in LUFS.
+    ##
+    ## Applies a first order highpass pre-weighting at 60 Hz to approximate ITU-R BS.1770
+    ## perceptual loudness before scaling the original signal cleanly.
+    ##
+    ## @param targetLufs Target integrated loudness in LUFS (for example -14.0).
+    ## @return Loudness normalized AudioBuffer, or a clone if silent.
+    func normalizeLufs(targetLufs: float) -> AudioBuffer {
+        if this.frames == 0 { return this.clone() }
+        alpha = float(this.sampleRate) / (float(this.sampleRate) + AUDIO_TAU * 60.0)
+        sqSum = 0.0
+        for c in range(this.channels) {
+            prevX = 0.0
+            prevY = 0.0
+            for f in range(this.frames) {
+                x = this.samples[f * this.channels + c]
+                y = alpha * (prevY + x - prevX)
+                prevX = x
+                prevY = y
+                sqSum += y * y
+            }
+        }
+        meanSq = sqSum / float(max(1, this.frames))
+        if meanSq < 1e-12 { return this.clone() }
+        curLufs = -0.691 + 10.0 * math.log10(meanSq)
+        gainDb = targetLufs - curLufs
+        return this.applyGain(dbToLinear(gainDb))
+    }
+
+    ## Reverse the temporal order of all audio frames while preserving channel layout.
+    ##
+    ## @return Time reversed AudioBuffer.
+    func reverse() -> AudioBuffer {
+        out = listFill(len(this.samples), 0.0)
+        for f in range(this.frames) {
+            srcF = this.frames - 1 - f
+            for c in range(this.channels) {
+                out[f * this.channels + c] = this.samples[srcF * this.channels + c]
+            }
+        }
+        return AudioBuffer(this.frames, this.channels, this.sampleRate, out)
+    }
+
+    ## Apply constant power stereo panning to a mono or stereo AudioBuffer.
+    ##
+    ## @param position Pan position in [-1.0, 1.0] where -1.0 is hard left and 1.0 is hard right.
+    ## @return Stereo AudioBuffer with constant power pan applied.
+    func pan(position: float) -> AudioBuffer {
+        return this.toStereo(position)
+    }
 }
 
 ## Allocate a silent zero filled AudioBuffer with the given geometry.
@@ -358,4 +467,39 @@ func audioNew(frames: int, channels: int, sampleRate: int) -> AudioBuffer {
 ## @return Single channel AudioBuffer.
 func audioFromMono(samples: List<float>, sampleRate: int) -> AudioBuffer {
     return AudioBuffer(len(samples), 1, sampleRate, samples.clone())
+}
+
+## Convert an AudioBuffer to stereo using constant power panning.
+##
+## @param buf Input AudioBuffer.
+## @param panPos Pan position in [-1.0, 1.0].
+## @return Stereo AudioBuffer.
+func monoToStereo(buf: AudioBuffer, panPos: float) -> AudioBuffer {
+    return buf.toStereo(panPos)
+}
+
+## Downmix a multi-channel AudioBuffer to mono by averaging channels.
+##
+## @param buf Input AudioBuffer.
+## @return Single channel AudioBuffer.
+func stereoToMono(buf: AudioBuffer) -> AudioBuffer {
+    return buf.toMono()
+}
+
+## Peak normalize an AudioBuffer to a target linear amplitude.
+##
+## @param buf Input AudioBuffer.
+## @param targetPeak Target peak amplitude in (0.0, 1.0].
+## @return Peak normalized AudioBuffer.
+func normalizePeak(buf: AudioBuffer, targetPeak: float) -> AudioBuffer {
+    return buf.normalize(targetPeak)
+}
+
+## Resample an AudioBuffer to a target sample rate using windowed sinc interpolation.
+##
+## @param buf Input AudioBuffer.
+## @param targetSr Target sampling rate in Hz.
+## @return Resampled AudioBuffer at targetSr.
+func resample(buf: AudioBuffer, targetSr: int) -> AudioBuffer {
+    return buf.resampleSinc(targetSr, 8)
 }

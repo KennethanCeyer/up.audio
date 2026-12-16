@@ -1,10 +1,25 @@
-# DSP and Synthesis Guide
+# up.audio User Guide
 
-This guide walks through the core modules in `up.audio` for developers building audio synthesis, filtering, spectral analysis, effects chains, and file I/O pipelines in `up`. Every example compiles directly with `up build -O3`.
+This guide walks through installation, buffer operations, synthesis, filtering, spectral MIR analysis, studio effects, and codec I/O in `up.audio`. For exact function signatures and parameters, see [docs/REFERENCE.md](./REFERENCE.md) or browse [audio.uplang.dev/reference](https://audio.uplang.dev/reference).
 
-## Audio Buffers
+## Installation
 
-`AudioBuffer` holds interleaved 64 bit floating point samples with explicit frame count, channel count, and sample rate. Operations return new buffers rather than mutating inputs in place.
+Install `up` 0.2.0+ and add `up.audio` with `upkg`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh | sh
+upkg add up.audio
+```
+
+Import the unified entry point `mod` in any `.up` file:
+
+```up
+import mod
+```
+
+## AudioBuffer and Resampling
+
+`AudioBuffer` stores interleaved 64 bit floating point samples in `[-1.0, 1.0]`. All transformation methods return new buffers.
 
 ```up
 import mod
@@ -12,69 +27,65 @@ import mod
 func main() {
     sr = 44100
     tone = oscSine(440.0, 1.0, sr, 0.8)
-    stereo = tone.toStereo(-0.2).fadeIn(0.02).fadeOut(0.05).normalize(0.95)
-    print("duration:", formatFloat(stereo.duration(), 2), "rmsDb:", formatFloat(stereo.rmsDb(), 2))
+    stereo = tone.pan(-0.25).fadeIn(0.02).fadeOut(0.05)
+    loud = stereo.normalizeLufs(-14.0)
+    down = loud.resampleSinc(22050, 8)
+    print("frames:", down.frames, "sr:", down.sampleRate, "rmsDb:", formatFloat(down.rmsDb(), 2))
 }
 ```
 
-Use `slice`, `concat`, `mixAt`, `resampleLinear`, and `trimSilence` for editing and sample rate conversion.
+## Synthesis and Modulation
 
-## Synthesis and Envelopes
-
-`src/synth.up` provides band-limited PolyBLEP oscillators (`oscSaw`, `oscSquare`), pure waveforms (`oscSine`, `oscTriangle`), 2 operator FM synthesis (`oscFm`, `synthChordFm`), Karplus-Strong plucked strings (`karplusStrong`), deterministic white noise (`noiseWhite`), and linear ADSR envelopes (`applyAdsr`).
+Combine PolyBLEP oscillators (`oscSaw`, `oscSquare`), wavetable oscillators (`oscWavetable`), pink noise (`noisePink`), 2 operator FM (`oscFm`, `synthChordFm`), Karplus-Strong plucked strings (`karplusStrong`), `AdsrEnvelope`, and LFO tremolo/vibrato (`applyLfoTremolo`, `applyLfoVibrato`).
 
 ```up
 import mod
 
 func main() {
     sr = 44100
-    chord = synthChordFm([60.0, 64.0, 67.0, 71.0], 1.5, sr, 2.0, 2.4)
-    pluck = karplusStrong(midiToFreq(64.0), 1.2, sr, 0.996, 42)
-    out = chord.mixAt(pluck, 0, 0.6)
-    _ = saveWav("synth.wav", out.toStereo(0.0))
+    chord = synthChordPoly([60.0, 64.0, 67.0, 71.0], "saw", 1.5, sr, 0.02, 0.15, 0.65, 0.25)
+    vib = applyLfoVibrato(chord, 5.0, 1.8)
+    _ = saveWav("poly_pad.wav", vib.toStereo(0.0))
 }
 ```
 
-## Filters
+## Filters and 3 Band Parametric EQ
 
-`src/filter.up` implements three filter families alongside conditioning utilities:
-
-- RBJ Biquad IIR sections: `biquadLowpass`, `biquadHighpass`, `biquadBandpass`, `biquadNotch`, and `biquadPeaking`
-- Resonant 4 pole ladder filter: `moogLadderLowpass`
-- Linear phase FIR filtering: `firLowpassKernel` paired with `applyFir`
-- Conditioning helpers: `dcBlock` and `preEmphasis`
+Use `biquadLowpass`, `biquadHighpass`, `biquadBandpass`, `biquadNotch`, `biquadPeaking`, `biquadLowShelf`, `biquadHighShelf`, `eqThreeBand`, `moogLadderLowpass`, and linear phase `firLowpassKernel` + `applyFir`.
 
 ```up
 import mod
 
 func main() {
     sr = 44100
-    saw = oscSaw(110.0, 1.0, sr, 0.75)
-    lp = biquadLowpass(1400.0, 0.707, sr).process(saw)
-    warm = moogLadderLowpass(lp, 900.0, 0.55)
-    _ = saveWav("filtered.wav", warm)
+    raw = oscSaw(110.0, 1.0, sr, 0.7)
+    warm = moogLadderLowpass(raw, 950.0, 0.45)
+    eqed = eqThreeBand(warm, 2.5, -1.5, 3.0, 200.0, 3800.0)
+    print("centroid:", formatFloat(spectralCentroid(eqed, 1024), 1), "Hz")
 }
 ```
 
-## Spectral Analysis
+## Spectral Analysis and MIR
 
-`src/dsp.up` contains Hann and Hamming windows, in-place radix 2 FFT/IFFT (`audioFftInPlace`), Short-Time Fourier Transform (`stft`), HTK Mel filterbanks (`melSpectrogram`), Mel-Frequency Cepstral Coefficients (`mfcc`), zero crossing rate (`zeroCrossingRate`), spectral centroid (`spectralCentroid`), autocorrelation pitch tracking (`detectPitchAutocorr`), and SVG waveform export (`renderWaveformSvg`).
+Extract time-frequency features and pitch/onset metadata with `stft`, `melSpectrogram`, `mfcc`, `spectralCentroid`, `spectralRolloff`, `spectralFlux`, `onsetStrength`, `detectOnsets`, and `pitchEstimateYin`. Render standalone monochrome SVGs with `renderWaveformSvg` and `renderSpectrogramSvg`.
 
 ```up
 import mod
 
 func main() {
     sr = 44100
-    sig = oscFm(220.0, 2.0, 3.0, 1.0, sr, 0.7)
-    spec = stft(sig, 1024, 512)
-    coeffs = mfcc(sig, 1024, 512, 40, 13)
-    print("frames:", spec.frames, "mfcc dims:", len(coeffs[0]))
+    sig = oscSine(440.0, 0.5, sr, 0.8)
+    f0 = pitchEstimateYin(sig, 80.0, 1000.0, 0.15)
+    roll = spectralRolloff(sig, 1024, 0.85)
+    spec = melSpectrogram(sig, 1024, 512, 40)
+    svg = renderSpectrogramSvg(spec, 640, 180, true)
+    print("pitch:", formatFloat(f0, 2), "Hz rolloff:", formatFloat(roll, 1), "Hz svg:", len(svg))
 }
 ```
 
 ## Studio Effects and Multi-Track Mixing
 
-Chain `fxDelay`, `fxReverb`, `fxChorus`, `fxCompressor`, `fxLimiter`, `fxDistortion`, and `fxBitcrush`, or arrange stems on a stereo timeline with `AudioMixer`.
+Chain `fxDelay`, `fxReverb`, `fxChorus`, `fxFlanger`, `fxCompressor`, `fxDistortion`, `fxBitcrush`, `fxLimiter`, and `fxSoftLimiter`, or schedule tracks in `AudioMixer`.
 
 ```up
 import mod
@@ -84,18 +95,11 @@ func main() {
     mix = AudioMixer(sr)
     mix.addTrack(karplusStrong(220.0, 1.0, sr, 0.996, 1), 0.75, -0.4, 0.0)
     mix.addTrack(karplusStrong(329.63, 1.0, sr, 0.996, 2), 0.75, 0.4, 0.25)
-    master = fxReverb(mix.render(), 0.7, 0.35, 0.28)
-    _ = saveWav("mix.wav", master)
+    master = fxSoftLimiter(fxReverb(mix.render(), 0.65, 0.35, 0.3), -0.5, 3.0)
+    _ = saveWav("mix_master.wav", master)
 }
 ```
 
-## Audio Codecs
+## WAV, AU, and Lossless .upaud Codecs
 
-`src/codec.up` reads and writes standard PCM containers with zero external codec libraries:
-
-- 16 bit PCM WAV: `wavEncode16`, `wavDecode`, `saveWav`, `loadWav`
-- 32 bit IEEE float WAV: `wavEncodeF32`, `wavDecode`, `saveWavFloat`
-- Sun/NeXT 16 bit PCM AU: `auEncode16`, `auDecode`, `saveAu`, `loadAu`
-- Lossless delta plus zlib `.upaud`: `upaudEncode`, `upaudDecode`, `saveUpaud`, `loadUpaud`
-
-See [docs/REFERENCE.md](./REFERENCE.md) for the complete generated signature and parameter reference for all 95 exported symbols.
+Save and load 16 bit PCM WAV (`saveWav`, `loadWav`), 32 bit IEEE float WAV (`saveWavFloat`), Sun/NeXT AU (`saveAu`, `loadAu`), and delta plus zlib `.upaud` (`saveUpaud`, `loadUpaud`).

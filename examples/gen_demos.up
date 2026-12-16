@@ -1,0 +1,92 @@
+# Synthesize studio WAV demos and render monochrome waveform and spectrogram SVGs using up.audio
+
+import bytes
+import file
+import mod
+
+func writeSvg(path: str, svg: str) -> nil {
+    _ = file.writeBytes(path, bytes.fromStr(svg))
+}
+
+func main() -> nil {
+    sr = 44100
+
+    # 1. FM Electric Piano Chords (Cmaj7 -> Am7 -> Fmaj7 -> G7)
+    c1 = synthChordFm([60.0, 64.0, 67.0, 71.0], 0.85, sr, 2.0, 2.8)
+    c2 = synthChordFm([57.0, 60.0, 64.0, 67.0], 0.85, sr, 2.0, 2.4)
+    c3 = synthChordFm([53.0, 57.0, 60.0, 64.0], 0.85, sr, 2.0, 2.2)
+    c4 = synthChordFm([55.0, 59.0, 62.0, 65.0], 0.95, sr, 2.0, 2.6)
+    fmSeq = c1.concat(c2).concat(c3).concat(c4)
+    fmStereo = fmSeq.toStereo(0.0)
+    fmFx = fxSoftLimiter(fxReverb(fxChorus(fmStereo, 1.2, 3.2, 0.35), 0.65, 0.35, 0.32), -0.5, 3.0)
+    fmOut = fmFx.fadeIn(0.02).fadeOut(0.25)
+
+    # 2. Karplus-Strong Plucked Arpeggio
+    notes = [52.0, 59.0, 64.0, 67.0, 71.0, 67.0, 64.0, 59.0, 55.0, 62.0, 67.0, 71.0]
+    kpMix = AudioMixer(sr)
+    for i in range(len(notes)) {
+        hz = midiToFreq(notes[i])
+        pluck = karplusStrong(hz, 0.75, sr, 0.996, 100 + i * 17)
+        panPos = -0.5 + float(i % 4) * 0.33
+        kpMix.addTrack(pluck, 0.72, panPos, float(i) * 0.22)
+    }
+    kpRaw = kpMix.render()
+    kpOut = fxSoftLimiter(fxReverb(fxDelay(kpRaw, 0.22, 0.35, 0.28), 0.55, 0.4, 0.25), -0.5, 3.0).fadeOut(0.3)
+
+    # 3. Moog Ladder Subtractive Synth
+    bassNotes = [40.0, 40.0, 43.0, 45.0, 40.0, 47.0, 45.0, 43.0]
+    mSeq = audioNew(0, 1, sr)
+    env = AdsrEnvelope(0.012, 0.09, 0.65, 0.08)
+    for i in range(len(bassNotes)) {
+        hz = midiToFreq(bassNotes[i])
+        saw1 = oscSaw(hz, 0.38, sr, 0.55)
+        saw2 = oscSaw(hz * 1.005, 0.38, sr, 0.45)
+        voice = env.apply(saw1.mixAt(saw2, 0, 1.0))
+        cutoff = 450.0 + float(i % 4) * 320.0
+        filt = moogLadderLowpass(voice, cutoff, 0.45)
+        mSeq = mSeq.concat(filt)
+    }
+    mVib = applyLfoVibrato(mSeq.toStereo(0.0), 4.5, 1.4)
+    mOut = fxSoftLimiter(eqThreeBand(fxReverb(mVib, 0.45, 0.35, 0.22), 2.5, -1.0, 2.0, 180.0, 3500.0), -0.5, 3.0).fadeOut(0.2)
+
+    # 4. Dry vs Wet Studio FX Chain Showcase
+    dryChord = synthChordPoly([57.0, 60.0, 64.0, 69.0], "saw", 1.5, sr, 0.03, 0.18, 0.65, 0.25)
+    dryFilt = biquadLowpass(1800.0, 0.85, sr).process(dryChord).toStereo(0.0)
+    wetStep = eqThreeBand(dryFilt, 3.0, -1.5, 3.5, 200.0, 3800.0)
+    wetStep = fxFlanger(wetStep, 0.6, 2.8, 0.45, 0.48)
+    wetStep = fxReverb(wetStep, 0.72, 0.3, 0.42)
+    gap = audioNew(int(round(0.18 * float(sr))), 2, sr)
+    fxOut = fxSoftLimiter(dryFilt.concat(gap).concat(wetStep), -0.5, 3.0).fadeOut(0.25)
+
+    # Save WAV files to docs/assets and website/public/demos
+    _ = saveWav("docs/assets/fm_chords.wav", fmOut)
+    _ = saveWav("docs/assets/karplus_arp.wav", kpOut)
+    _ = saveWav("docs/assets/moog_synth.wav", mOut)
+    _ = saveWav("docs/assets/fx_showcase.wav", fxOut)
+
+    _ = saveWav("website/public/demos/fm_chords.wav", fmOut)
+    _ = saveWav("website/public/demos/karplus_arp.wav", kpOut)
+    _ = saveWav("website/public/demos/moog_synth.wav", mOut)
+    _ = saveWav("website/public/demos/fx_showcase.wav", fxOut)
+
+    # Render monochrome Light and Dark waveform SVGs directly via up.audio
+    writeSvg("docs/assets/fm_chords_wave.svg", renderWaveformSvg(fmOut, 640, 120, "#ffffff", "#0a0a0a"))
+    writeSvg("docs/assets/fm_chords_wave_light.svg", renderWaveformSvg(fmOut, 640, 120, "#101216", "#fafafa"))
+    writeSvg("docs/assets/karplus_arp_wave.svg", renderWaveformSvg(kpOut, 640, 120, "#ffffff", "#0a0a0a"))
+    writeSvg("docs/assets/karplus_arp_wave_light.svg", renderWaveformSvg(kpOut, 640, 120, "#101216", "#fafafa"))
+    writeSvg("docs/assets/moog_synth_wave.svg", renderWaveformSvg(mOut, 640, 120, "#ffffff", "#0a0a0a"))
+    writeSvg("docs/assets/moog_synth_wave_light.svg", renderWaveformSvg(mOut, 640, 120, "#101216", "#fafafa"))
+    writeSvg("docs/assets/fx_showcase_wave.svg", renderWaveformSvg(fxOut, 640, 120, "#ffffff", "#0a0a0a"))
+    writeSvg("docs/assets/fx_showcase_wave_light.svg", renderWaveformSvg(fxOut, 640, 120, "#101216", "#fafafa"))
+
+    # Render real up.audio STFT spectrogram SVGs (Light and Dark)
+    sp = melSpectrogram(fmOut, 1024, 512, 40)
+    specDark = renderSpectrogramSvg(sp, 640, 180, true)
+    specLight = renderSpectrogramSvg(sp, 640, 180, false)
+    writeSvg("docs/assets/spectrogram_dark.svg", specDark)
+    writeSvg("docs/assets/spectrogram_light.svg", specLight)
+    writeSvg("website/public/demos/spectrogram_dark.svg", specDark)
+    writeSvg("website/public/demos/spectrogram_light.svg", specLight)
+
+    print("Synthesized 4 WAV demos, 8 waveform SVGs, and 2 Mel spectrogram SVGs.")
+}

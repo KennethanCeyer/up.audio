@@ -1,14 +1,75 @@
-import { DocsLayout } from 'wrapup'
+import { useState } from 'react'
+import { CodeBlock, DocsLayout, SegmentedControl } from 'wrapup'
+import { TermrecCastPlayer } from '../components/TermrecCastPlayer.upx'
 import { AUDIO_DOC_CHAPTERS, AUDIO_DOC_GROUPS } from '../data/docs.upx'
 
+const OS_INSTALL_SNIPPETS = {
+    linux: `# Install standalone up 0.2.0+ (embedded LLVM 18 backend)
+curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh | sh
+export PATH="$HOME/.local/bin:$PATH"
+
+# Verify compiler and add up.audio
+up version --verbose
+upkg add up.audio`,
+    macos: `# Install up 0.2.0+ on macOS (Apple Silicon / Intel)
+curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh | sh
+export PATH="$HOME/.local/bin:$PATH"
+
+# Verify compiler and add up.audio
+up version --verbose
+upkg add up.audio`,
+    windows: `# Install standalone up 0.2.0+ in PowerShell
+irm https://raw.githubusercontent.com/KennethanCeyer/up/main/install.ps1 | iex
+
+# Verify compiler and add up.audio
+up version --verbose
+upkg add up.audio`,
+}
+
+func OsInstallWidget() {
+    const [osTab, setOsTab] = useState("linux")
+    return <div className="audio-os-install-widget">
+        <SegmentedControl
+            options={[
+                { value: "linux", label: "Linux" },
+                { value: "macos", label: "macOS" },
+                { value: "windows", label: "Windows" },
+            ]}
+            value={osTab}
+            onChange={setOsTab}
+            ariaLabel="Operating system install instructions"
+        />
+        <CodeBlock
+            code={OS_INSTALL_SNIPPETS[osTab]}
+            lang={osTab === "windows" ? "powershell" : "bash"}
+            title={osTab === "windows" ? "PowerShell" : "Terminal"}
+        />
+    </div>
+}
+
 export func DocsPage({ slug, navigate, theme }) {
+    const renderWidget = (widgetName) => {
+        if widgetName === "os-install" {
+            return <OsInstallWidget />
+        }
+        if widgetName === "termrec-quickstart" {
+            return <TermrecCastPlayer
+                src="/demos/audio_cli.cast"
+                theme={theme}
+                title="up.audio CLI Quick Start"
+            />
+        }
+        return null
+    }
+
     return <DocsLayout
         chapters={AUDIO_DOC_CHAPTERS}
         groups={AUDIO_DOC_GROUPS}
-        activeSlug={slug || "getting-started"}
+        activeSlug={slug || "install"}
         docsBasePath="/docs"
         navigate={navigate}
         theme={theme}
+        renderWidget={renderWidget}
         editUrl="https://github.com/KennethanCeyer/up.audio/edit/main/website/src/data/docs.upx"
         issueUrl="https://github.com/KennethanCeyer/up.audio/issues/new"
         sidebarFooter={<div className="audio-docs-footer-links">

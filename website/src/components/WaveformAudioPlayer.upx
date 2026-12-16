@@ -10,10 +10,36 @@ func formatSec(sec) {
 export func WaveformAudioPlayer({ demo, activeId, onActivate }) {
     const audioRef = useRef(null)
     const waveRef = useRef(null)
+    const canvasRef = useRef(null)
+    const ctxRef = useRef(null)
+    const analyserRef = useRef(null)
+    const rafRef = useRef(0)
+
     const [playing, setPlaying] = useState(false)
     const [muted, setMuted] = useState(false)
     const [currentTime, setCurrentTime] = useState(0)
     const [duration, setDuration] = useState(demo.durationSec || 0)
+
+    const ensureAnalyser = () => {
+        if typeof window === "undefined" { return }
+        const el = audioRef.current
+        if !el || ctxRef.current { return }
+        const Ctx = window.AudioContext || window.webkitAudioContext
+        if !Ctx { return }
+        try {
+            const ctx = new Ctx()
+            const src = ctx.createMediaElementSource(el)
+            const analyser = ctx.createAnalyser()
+            analyser.fftSize = 128
+            analyser.smoothingTimeConstant = 0.78
+            src.connect(analyser)
+            analyser.connect(ctx.destination)
+            ctxRef.current = ctx
+            analyserRef.current = analyser
+        } catch (err) {
+            // Fallback to plain HTMLAudioElement playback if AudioContext cannot bind
+        }
+    }
 
     useEffect(() => {
         if activeId && activeId !== demo.id && playing {
@@ -52,6 +78,75 @@ export func WaveformAudioPlayer({ demo, activeId, onActivate }) {
         }
     }, [])
 
+    useEffect(() => {
+        const canvas = canvasRef.current
+        if !canvas { return }
+        const drawIdle = () => {
+            const g = canvas.getContext("2d")
+            if !g { return }
+            const w = canvas.width
+            const h = canvas.height
+            g.clearRect(0, 0, w, h)
+            const cs = getComputedStyle(document.documentElement)
+            const mutedColor = (cs.getPropertyValue("--border-subtle") || "").trim() || "currentColor"
+            g.fillStyle = mutedColor
+            const bars = 40
+            const slot = w / bars
+            const bw = Math.max(2, slot - 2)
+            for i in range(bars) {
+                g.fillRect(i * slot, h - 3, bw, 3)
+            }
+        }
+
+        if !playing {
+            if rafRef.current { cancelAnimationFrame(rafRef.current) }
+            drawIdle()
+            return
+        }
+
+        const bins = new Uint8Array(64)
+        const tick = () => {
+            const el = audioRef.current
+            if el { setCurrentTime(el.currentTime || 0) }
+            const g = canvas.getContext("2d")
+            const analyser = analyserRef.current
+            if g {
+                const w = canvas.width
+                const h = canvas.height
+                g.clearRect(0, 0, w, h)
+                const cs = getComputedStyle(document.documentElement)
+                const ink = (cs.getPropertyValue("--text-primary") || "").trim() || "currentColor"
+                const bars = 40
+                const slot = w / bars
+                const bw = Math.max(2, slot - 2)
+                if analyser {
+                    analyser.getByteFrequencyData(bins)
+                    g.fillStyle = ink
+                    for i in range(bars) {
+                        const v = bins[i] / 255.0
+                        const bh = Math.max(3, v * (h - 2))
+                        g.fillRect(i * slot, h - bh, bw, bh)
+                    }
+                } else {
+                    drawIdle()
+                }
+            }
+            rafRef.current = requestAnimationFrame(tick)
+        }
+        rafRef.current = requestAnimationFrame(tick)
+        return () => {
+            if rafRef.current { cancelAnimationFrame(rafRef.current) }
+        }
+    }, [playing])
+
+    useEffect(() => {
+        return () => {
+            if ctxRef.current && typeof ctxRef.current.close === "function" {
+                ctxRef.current.close().catch(() => {})
+            }
+        }
+    }, [])
+
     const togglePlay = () => {
         const el = audioRef.current
         if !el { return }
@@ -60,6 +155,10 @@ export func WaveformAudioPlayer({ demo, activeId, onActivate }) {
             setPlaying(false)
         } else {
             if onActivate { onActivate(demo.id) }
+            ensureAnalyser()
+            if ctxRef.current && ctxRef.current.state === "suspended" {
+                ctxRef.current.resume().catch(() => {})
+            }
             const p = el.play()
             if p && typeof p.catch === "function" {
                 p.catch(() => setPlaying(false))
@@ -114,6 +213,7 @@ export func WaveformAudioPlayer({ demo, activeId, onActivate }) {
     const viewH = 72
     const barSlot = viewW / barCount
     const barW = Math.max(2, barSlot - 1.6)
+    const headX = progress * viewW
 
     return <div className="audio-player-card" data-demo-id={demo.id}>
         <audio ref={audioRef} src={demo.wavPath} preload="metadata" />
@@ -168,6 +268,13 @@ export func WaveformAudioPlayer({ demo, activeId, onActivate }) {
                             className={played ? "audio-wave-bar is-played" : "audio-wave-bar"}
                         />
                     })}
+                    <line
+                        x1={headX.toFixed(1)}
+                        y1="2"
+                        x2={headX.toFixed(1)}
+                        y2={String(viewH - 2)}
+                        className="audio-playhead-line"
+                    />
                 </svg>
             </div>
 
@@ -192,6 +299,11 @@ export func WaveformAudioPlayer({ demo, activeId, onActivate }) {
             >
                 <i className="ri-download-2-line" aria-hidden="true" />
             </a>
+        </div>
+
+        <div className="audio-fft-strip">
+            <span className="audio-fft-label">{playing ? "LIVE FFT SPECTRUM" : "FFT ANALYZER READY"}</span>
+            <canvas ref={canvasRef} width={320} height={30} className="audio-fft-canvas" aria-hidden="true" />
         </div>
     </div>
 }

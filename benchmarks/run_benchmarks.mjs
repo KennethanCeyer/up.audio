@@ -119,6 +119,24 @@ const BENCH_META = [
     unit: "MSamples/s",
     higherIsBetter: true,
   },
+  {
+    id: "eq_3band",
+    category: "filters",
+    label: "3 Band Parametric EQ",
+    workload: "Low shelf + peaking + high shelf (2.0 s mono)",
+    primaryMetric: "msps",
+    unit: "MSamples/s",
+    higherIsBetter: true,
+  },
+  {
+    id: "yin_pitch",
+    category: "spectral",
+    label: "YIN Pitch Estimator",
+    workload: "2048 sample CMND pitch search (80 to 1000 Hz)",
+    primaryMetric: "us_frame",
+    unit: "us/frame",
+    higherIsBetter: false,
+  },
 ];
 
 function parseOutput(stdout) {

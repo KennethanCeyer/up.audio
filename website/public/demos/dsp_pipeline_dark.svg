@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 260" width="920" height="260" role="img" aria-label="up.audio DSP signal flow diagram">
+  <defs>
+    <marker id="arr-dark" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#a1a1aa" />
+    </marker>
+  </defs>
+  <style>
+    .bg { fill: #000000; }
+    .box { fill: #111111; stroke: #2e2e32; stroke-width: 1.25; rx: 8; }
+    .box-hi { fill: #ffffff; stroke: #ffffff; stroke-width: 1.25; rx: 8; }
+    .title { font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif; font-size: 13px; font-weight: 700; fill: #ffffff; }
+    .title-hi { font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif; font-size: 13px; font-weight: 700; fill: #0a0a0a; }
+    .sub { font-family: 'Roboto Mono', ui-monospace, Menlo, monospace; font-size: 10.5px; fill: #a1a1aa; }
+    .sub-hi { font-family: 'Roboto Mono', ui-monospace, Menlo, monospace; font-size: 10.5px; fill: #3f3f46; }
+    .cap { font-family: 'Roboto Mono', ui-monospace, Menlo, monospace; font-size: 10px; fill: #71717a; letter-spacing: 0.06em; }
+    .wire { fill: none; stroke: #a1a1aa; stroke-width: 1.4; marker-end: url(#arr-dark); }
+  </style>
+  <rect class="bg" width="920" height="260" rx="10" />
+
+  <text x="24" y="28" class="cap">UP.AUDIO SIGNAL PIPELINE</text>
+  <text x="896" y="28" text-anchor="end" class="cap">INTERLEAVED 64 BIT FLOAT PCM</text>
+
+  <!-- Stage 1: Sources -->
+  <rect x="24" y="48" width="150" height="82" class="box" />
+  <text x="38" y="72" class="title">Synthesis</text>
+  <text x="38" y="92" class="sub">oscSaw / oscFm</text>
+  <text x="38" y="108" class="sub">karplusStrong</text>
+  <text x="38" y="122" class="sub">Adsr / LFO</text>
+
+  <rect x="24" y="148" width="150" height="82" class="box" />
+  <text x="38" y="172" class="title">Codec Decode</text>
+  <text x="38" y="192" class="sub">loadWav (16 / F32)</text>
+  <text x="38" y="208" class="sub">loadAu (BE 16)</text>
+  <text x="38" y="222" class="sub">loadUpaud (zlib)</text>
+
+  <!-- Stage 2: AudioBuffer Core -->
+  <rect x="210" y="78" width="148" height="122" class="box-hi" />
+  <text x="224" y="104" class="title-hi">AudioBuffer</text>
+  <text x="224" y="124" class="sub-hi">resampleSinc()</text>
+  <text x="224" y="140" class="sub-hi">normalizeLufs()</text>
+  <text x="224" y="156" class="sub-hi">pan() / mixAt()</text>
+  <text x="224" y="172" class="sub-hi">trimSilence()</text>
+  <text x="224" y="188" class="sub-hi">slice / concat</text>
+
+  <!-- Stage 3: Filters -->
+  <rect x="394" y="48" width="148" height="82" class="box" />
+  <text x="408" y="72" class="title">Filters and EQ</text>
+  <text x="408" y="92" class="sub">BiquadFilter</text>
+  <text x="408" y="108" class="sub">eqThreeBand</text>
+  <text x="408" y="122" class="sub">moog / applyFir</text>
+
+  <!-- Stage 4: Studio FX -->
+  <rect x="578" y="48" width="148" height="82" class="box" />
+  <text x="592" y="72" class="title">Studio FX</text>
+  <text x="592" y="92" class="sub">fxReverb / Delay</text>
+  <text x="592" y="108" class="sub">fxChorus / Flange</text>
+  <text x="592" y="122" class="sub">fxSoftLimiter</text>
+
+  <!-- Stage 3b: Spectral & MIR -->
+  <rect x="394" y="148" width="332" height="82" class="box" />
+  <text x="408" y="172" class="title">Spectral Analysis and MIR</text>
+  <text x="408" y="192" class="sub">audioFftInPlace  stft  melSpectrogram  mfcc</text>
+  <text x="408" y="208" class="sub">pitchEstimateYin  detectOnsets  spectralRolloff</text>
+  <text x="408" y="222" class="sub">renderWaveformSvg  renderSpectrogramSvg</text>
+
+  <!-- Stage 5: Output -->
+  <rect x="762" y="78" width="134" height="122" class="box" />
+  <text x="776" y="104" class="title">Output</text>
+  <text x="776" y="126" class="sub">saveWav()</text>
+  <text x="776" y="142" class="sub">saveWavFloat()</text>
+  <text x="776" y="158" class="sub">saveAu()</text>
+  <text x="776" y="174" class="sub">saveUpaud()</text>
+  <text x="776" y="190" class="sub">SVG Figures</text>
+
+  <!-- Wires -->
+  <path d="M 174 89 L 208 118" class="wire" />
+  <path d="M 174 189 L 208 160" class="wire" />
+  <path d="M 358 118 L 392 89" class="wire" />
+  <path d="M 358 160 L 392 189" class="wire" />
+  <path d="M 542 89 L 576 89" class="wire" />
+  <path d="M 726 89 L 760 118" class="wire" />
+  <path d="M 726 189 L 760 160" class="wire" />
+</svg>

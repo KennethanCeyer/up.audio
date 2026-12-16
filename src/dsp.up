@@ -30,6 +30,22 @@ func windowHamming(n: int) -> List<float> {
     return out
 }
 
+## Generate a symmetric Blackman analysis window of length n.
+##
+## Offers stronger sidelobe suppression than Hann or Hamming windows at a wider main lobe.
+##
+## @param n Window length in samples.
+## @return List of n Blackman window weights.
+func windowBlackman(n: int) -> List<float> {
+    out = listFill(n, 0.0)
+    if n <= 1 { return [1.0] }
+    for i in range(n) {
+        r = float(i) / float(n - 1)
+        out[i] = 0.42 - 0.5 * math.cos(AUDIO_TAU * r) + 0.08 * math.cos(2.0 * AUDIO_TAU * r)
+    }
+    return out
+}
+
 ## Compute an in place radix 2 Cooley-Tukey FFT or inverse FFT.
 ##
 ## The lengths of re and im must be identical powers of 2.
@@ -330,6 +346,224 @@ func renderWaveformSvg(buf: AudioBuffer, width: int, height: int, strokeHex: str
             y2 = mid - lo * (mid - 8.0)
             if abs(y2 - y1) < 1.2 { y2 = y1 + 1.2 }
             sb.append("<line x1=\"" + str(x) + "\" y1=\"" + formatFloat(y1, 1) + "\" x2=\"" + str(x) + "\" y2=\"" + formatFloat(y2, 1) + "\" stroke=\"" + strokeHex + "\" stroke-width=\"1.2\" />\n")
+        }
+    }
+    sb.append("</svg>\n")
+    return sb.str()
+}
+
+## Compute the spectral rolloff frequency below which rollPercent of spectral energy lies.
+##
+## @param buf Input AudioBuffer.
+## @param nFft Power of 2 FFT window length.
+## @param rollPercent Cumulative energy fraction in (0.0, 1.0], typically 0.85.
+## @return Rolloff frequency in Hz, or 0.0 for silent input.
+func spectralRolloff(buf: AudioBuffer, nFft: int, rollPercent: float) -> float {
+    sp = stft(buf, nFft, nFft)
+    total = 0.0
+    for b in range(sp.bins) {
+        m = sp.at(0, b)
+        total += m * m
+    }
+    if total < 1e-12 { return 0.0 }
+    target = total * clamp(rollPercent, 0.01, 1.0)
+    acc = 0.0
+    for b in range(sp.bins) {
+        m = sp.at(0, b)
+        acc += m * m
+        if acc >= target {
+            return float(b) * float(buf.sampleRate) / float(nFft)
+        }
+    }
+    return float(buf.sampleRate) * 0.5
+}
+
+## Compute frame by frame half wave rectified spectral flux from an STFT.
+##
+## Positive changes in magnitude across frequency bins highlight percussive transients and note attacks.
+##
+## @param buf Input AudioBuffer.
+## @param nFft Power of 2 FFT window length.
+## @param hopSize Frame hop stride in samples.
+## @return List of non-negative spectral flux values, one per STFT frame.
+func spectralFlux(buf: AudioBuffer, nFft: int, hopSize: int) -> List<float> {
+    sp = stft(buf, nFft, hopSize)
+    out = listFill(sp.frames, 0.0)
+    for fi in range(1, sp.frames) {
+        acc = 0.0
+        for b in range(sp.bins) {
+            diff = sp.at(fi, b) - sp.at(fi - 1, b)
+            if diff > 0.0 { acc += diff }
+        }
+        out[fi] = acc
+    }
+    return out
+}
+
+## Compute a normalized onset strength envelope in [0.0, 1.0] per STFT frame.
+##
+## @param buf Input AudioBuffer.
+## @param nFft Power of 2 FFT window length.
+## @param hopSize Frame hop stride in samples.
+## @return Normalized onset strength curve across all frames.
+func onsetStrength(buf: AudioBuffer, nFft: int, hopSize: int) -> List<float> {
+    flux = spectralFlux(buf, nFft, hopSize)
+    mx = 0.0
+    for i in range(len(flux)) {
+        if flux[i] > mx { mx = flux[i] }
+    }
+    if mx < 1e-12 { return flux }
+    out = listFill(len(flux), 0.0)
+    for i in range(len(flux)) { out[i] = flux[i] / mx }
+    return out
+}
+
+## Detect note and transient onset timestamps in seconds using peak picking on onsetStrength.
+##
+## @param buf Input AudioBuffer.
+## @param nFft Power of 2 FFT window length.
+## @param hopSize Frame hop stride in samples.
+## @param threshold Relative peak threshold in (0.0, 1.0), for example 0.35.
+## @return List of detected onset timestamps in seconds.
+## @example
+## onsets = detectOnsets(buf, 1024, 256, 0.35)
+func detectOnsets(buf: AudioBuffer, nFft: int, hopSize: int, threshold: float) -> List<float> {
+    env = onsetStrength(buf, nFft, hopSize)
+    res = List<float>()
+    n = len(env)
+    for i in range(1, n - 1) {
+        if env[i] >= threshold && env[i] >= env[i - 1] && env[i] > env[i + 1] {
+            sec = float(i * hopSize) / float(buf.sampleRate)
+            res.push(sec)
+        }
+    }
+    return res
+}
+
+## Estimate the fundamental frequency in Hz using the YIN cumulative mean normalized difference algorithm.
+##
+## Applies parabolic interpolation around the detected lag minimum for sub-sample pitch precision.
+##
+## @param buf Input AudioBuffer.
+## @param minHz Minimum searchable pitch in Hz.
+## @param maxHz Maximum searchable pitch in Hz.
+## @param threshold Aperiodicity threshold in (0.0, 1.0), typically 0.15.
+## @return Estimated fundamental frequency in Hz, or 0.0 if no periodic lag is found.
+## @example
+## hz = pitchEstimateYin(buf, 80.0, 1200.0, 0.15)
+func pitchEstimateYin(buf: AudioBuffer, minHz: float, maxHz: float, threshold: float) -> float {
+    mono = buf.toMono()
+    minLag = max(2, int(floor(float(buf.sampleRate) / maxHz)))
+    maxLag = min(mono.frames / 2 - 1, int(ceil(float(buf.sampleRate) / minHz)))
+    if maxLag <= minLag { return 0.0 }
+    winLen = min(2048, mono.frames - maxLag)
+    if winLen < 16 { return 0.0 }
+
+    diff = listFill(maxLag + 1, 0.0)
+    for tau in range(1, maxLag + 1) {
+        acc = 0.0
+        for j in range(winLen) {
+            d = mono.samples[j] - mono.samples[j + tau]
+            acc += d * d
+        }
+        diff[tau] = acc
+    }
+
+    cmnd = listFill(maxLag + 1, 1.0)
+    runSum = 0.0
+    for tau in range(1, maxLag + 1) {
+        runSum += diff[tau]
+        if runSum > 1e-12 {
+            cmnd[tau] = diff[tau] * float(tau) / runSum
+        }
+    }
+
+    bestTau = -1
+    for tau in range(minLag, maxLag) {
+        if cmnd[tau] < threshold {
+            t = tau
+            while t + 1 <= maxLag && cmnd[t + 1] < cmnd[t] {
+                t += 1
+            }
+            bestTau = t
+            break
+        }
+    }
+    if bestTau < 0 {
+        bestTau = minLag
+        bestVal = cmnd[minLag]
+        for tau in range(minLag + 1, maxLag + 1) {
+            if cmnd[tau] < bestVal {
+                bestVal = cmnd[tau]
+                bestTau = tau
+            }
+        }
+    }
+
+    refined = float(bestTau)
+    if bestTau > 1 && bestTau < maxLag {
+        s0 = cmnd[bestTau - 1]
+        s1 = cmnd[bestTau]
+        s2 = cmnd[bestTau + 1]
+        denom = 2.0 * (s0 - 2.0 * s1 + s2)
+        if abs(denom) > 1e-9 {
+            refined = float(bestTau) + (s0 - s2) / denom
+        }
+    }
+    if refined <= 0.0 { return 0.0 }
+    return float(buf.sampleRate) / refined
+}
+
+## Render a monochrome STFT or Mel Spectrogram as a standalone SVG string.
+##
+## Uses an 8 step achromatic luminance ramp matching the flat Light and Dark design tokens.
+##
+## @param spec Spectrogram produced by stft() or melSpectrogram().
+## @param width Output SVG width in pixels.
+## @param height Output SVG height in pixels.
+## @param darkTheme True for a dark canvas (#0a0a0a), false for a light canvas (#ffffff).
+## @return Complete SVG markup string.
+func renderSpectrogramSvg(spec: Spectrogram, width: int, height: int, darkTheme: bool) -> str {
+    bg = "#ffffff"
+    if darkTheme { bg = "#0a0a0a" }
+    rampLight = ["#fafafa", "#e4e4e7", "#c4c4cc", "#9f9fa9", "#71717a", "#52525b", "#27272a", "#0a0a0a"]
+    rampDark = ["#111111", "#202024", "#323238", "#52525b", "#71717a", "#a1a1aa", "#d4d4d8", "#ffffff"]
+
+    mx = 1e-9
+    mn = 1e9
+    for i in range(len(spec.mag)) {
+        v = math.log(abs(spec.mag[i]) + 1e-6)
+        if v > mx { mx = v }
+        if v < mn { mn = v }
+    }
+    span = max(1e-6, mx - mn)
+
+    cols = min(spec.frames, 64)
+    rows = min(spec.bins, 32)
+    if cols < 1 { cols = 1 }
+    if rows < 1 { rows = 1 }
+    cw = float(width) / float(cols)
+    ch = float(height) / float(rows)
+
+    sb = StrBuf()
+    sb.append("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 " + str(width) + " " + str(height) + "\" width=\"" + str(width) + "\" height=\"" + str(height) + "\">\n")
+    sb.append("<rect width=\"" + str(width) + "\" height=\"" + str(height) + "\" fill=\"" + bg + "\" rx=\"6\" />\n")
+    for c in range(cols) {
+        fi = int(floor(float(c) * float(spec.frames) / float(cols)))
+        if fi >= spec.frames { fi = spec.frames - 1 }
+        for r in range(rows) {
+            bi = int(floor(float(r) * float(spec.bins) / float(rows)))
+            if bi >= spec.bins { bi = spec.bins - 1 }
+            v = math.log(abs(spec.at(fi, bi)) + 1e-6)
+            norm = clamp((v - mn) / span, 0.0, 1.0)
+            idx = int(floor(norm * 7.99))
+            if idx < 0 { idx = 0 }
+            if idx > 7 { idx = 7 }
+            fill = rampLight[idx]
+            if darkTheme { fill = rampDark[idx] }
+            x = float(c) * cw
+            y = float(rows - 1 - r) * ch
+            sb.append("<rect x=\"" + formatFloat(x, 1) + "\" y=\"" + formatFloat(y, 1) + "\" width=\"" + formatFloat(cw + 0.6, 1) + "\" height=\"" + formatFloat(ch + 0.6, 1) + "\" fill=\"" + fill + "\" />\n")
         }
     }
     sb.append("</svg>\n")

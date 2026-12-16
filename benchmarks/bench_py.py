@@ -310,6 +310,54 @@ def main() -> None:
         sink += dec[0]
     bench_line("au_roundtrip", 2, (time.perf_counter() - t0) * 1e6, nst, 1, 2.0)
 
+    # 12. 3 Band Parametric EQ
+    t0 = time.perf_counter()
+    cur = list(sig2s)
+    for fc in (200.0, 894.4, 4000.0):
+        w0 = TAU * fc / sr
+        cw = math.cos(w0)
+        alpha = math.sin(w0) / 2.0
+        inv = 1.0 / (1.0 + alpha)
+        b0, b1, b2 = (1.0 + alpha * 1.18) * inv, (-2.0 * cw) * inv, (1.0 - alpha * 1.18) * inv
+        a1, a2 = (-2.0 * cw) * inv, (1.0 - alpha) * inv
+        z1 = z2 = 0.0
+        nxt = [0.0] * n2
+        for i, x in enumerate(cur):
+            y = b0 * x + z1
+            z1 = b1 * x - a1 * y + z2
+            z2 = b2 * x - a2 * y
+            nxt[i] = y
+        cur = nxt
+    sink += cur[0]
+    bench_line("eq_3band", 1, (time.perf_counter() - t0) * 1e6, n2, 1, 2.0)
+
+    # 13. YIN Pitch Estimation
+    min_lag = int(math.floor(sr / 1000.0))
+    max_lag = int(math.ceil(sr / 80.0))
+    t0 = time.perf_counter()
+    diff = [0.0] * (max_lag + 1)
+    for tau in range(1, max_lag + 1):
+        acc = 0.0
+        for j in range(2048):
+            d = sig1s[j] - sig1s[j + tau]
+            acc += d * d
+        diff[tau] = acc
+    cmnd = [1.0] * (max_lag + 1)
+    rsum = 0.0
+    for tau in range(1, max_lag + 1):
+        rsum += diff[tau]
+        if rsum > 1e-12:
+            cmnd[tau] = diff[tau] * tau / rsum
+    best = min_lag
+    for tau in range(min_lag, max_lag):
+        if cmnd[tau] < 0.15:
+            while tau + 1 <= max_lag and cmnd[tau + 1] < cmnd[tau]:
+                tau += 1
+            best = tau
+            break
+    sink += sr / best
+    bench_line("yin_pitch", 1, (time.perf_counter() - t0) * 1e6, 2048, 1, 2048.0 / sr)
+
     print(f"META sink={sink:.4f}")
 
 

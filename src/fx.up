@@ -179,6 +179,71 @@ func fxLimiter(buf: AudioBuffer, ceilingDb: float) -> AudioBuffer {
     return out
 }
 
+## Apply a smooth hyperbolic tangent soft clipping limiter below ceilingDb.
+##
+## Preserves transient punch while rounding peaks gradually above the knee threshold.
+##
+## @param buf Input AudioBuffer.
+## @param ceilingDb Maximum output amplitude in dBFS (for example -0.5).
+## @param kneeDb Soft saturation knee width below ceiling in dB (for example 3.0).
+## @return Soft limited AudioBuffer.
+func fxSoftLimiter(buf: AudioBuffer, ceilingDb: float, kneeDb: float) -> AudioBuffer {
+    ceilLin = max(1e-6, dbToLinear(ceilingDb))
+    kneeLin = max(1e-6, dbToLinear(ceilingDb - max(0.5, kneeDb)))
+    headroom = max(1e-6, ceilLin - kneeLin)
+    out = buf.clone()
+    for i in range(len(out.samples)) {
+        x = out.samples[i]
+        ax = abs(x)
+        if ax > kneeLin {
+            over = (ax - kneeLin) / headroom
+            e2 = math.exp(2.0 * clamp(over, 0.0, 10.0))
+            t = (e2 - 1.0) / (e2 + 1.0)
+            shaped = kneeLin + headroom * t
+            if x < 0.0 { out.samples[i] = -shaped } else { out.samples[i] = shaped }
+        }
+    }
+    return out
+}
+
+## Apply an LFO modulated stereo flanger with short comb delay and feedback.
+##
+## @param buf Input AudioBuffer.
+## @param rateHz LFO sweep rate in Hz (typically 0.2 to 2.0).
+## @param depthMs Peak delay sweep depth in milliseconds (typically 1.0 to 5.0).
+## @param feedback Comb feedback amount clamped to [-0.85, 0.85].
+## @param mix Dry/wet blend clamped to [0.0, 1.0].
+## @return Flanged AudioBuffer clamped to [-1.0, 1.0].
+func fxFlanger(buf: AudioBuffer, rateHz: float, depthMs: float, feedback: float, mix: float) -> AudioBuffer {
+    baseDelay = 0.001 * float(buf.sampleRate)
+    depthSamples = max(1.0, depthMs * 0.001 * float(buf.sampleRate))
+    maxBuf = int(ceil(baseDelay + depthSamples)) + 4
+    fb = clamp(feedback, -0.85, 0.85)
+    wet = clamp(mix, 0.0, 1.0)
+    dry = 1.0 - wet
+    out = buf.clone()
+    for c in range(buf.channels) {
+        ring = listFill(maxBuf, 0.0)
+        wPos = 0
+        for f in range(buf.frames) {
+            idx = f * buf.channels + c
+            x = buf.samples[idx]
+            lfo = 0.5 * (math.sin(AUDIO_TAU * rateHz * float(f) / float(buf.sampleRate) + float(c) * 1.57) + 1.0)
+            d = baseDelay + depthSamples * lfo
+            rPos = float(wPos) - d
+            while rPos < 0.0 { rPos += float(maxBuf) }
+            i0 = int(floor(rPos)) % maxBuf
+            i1 = (i0 + 1) % maxBuf
+            frac = rPos - floor(rPos)
+            delayed = ring[i0] * (1.0 - frac) + ring[i1] * frac
+            ring[wPos] = clamp(x + delayed * fb, -2.0, 2.0)
+            out.samples[idx] = clamp(x * dry + delayed * wet, -1.0, 1.0)
+            wPos = (wPos + 1) % maxBuf
+        }
+    }
+    return out
+}
+
 ## Apply hyperbolic tangent soft clipping saturation with a dry/wet blend.
 ##
 ## @param buf Input AudioBuffer.

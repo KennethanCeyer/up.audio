@@ -1,17 +1,17 @@
 # API Reference
 
-Generated automatically from source docstrings across 7 modules and 95 exported symbols (100% docstring coverage).
+Generated automatically from source docstrings across 7 modules and 125 exported symbols (100% docstring coverage).
 
 ## Modules
 
 | Module | Source | Symbols | Summary |
 | --- | --- | ---: | --- |
 | [Module Entry](#mod) | `src/mod.up` | 1 | Package metadata and unified re-exports for all up.audio submodules. |
-| [Audio Buffers](#buffer) | `src/buffer.up` | 26 | Interleaved multi-channel PCM container, mixing, panning, loudness, fades, and resampling. |
-| [Synthesis](#synth) | `src/synth.up` | 12 | PolyBLEP oscillators, FM synthesis, Karplus-Strong plucked strings, white noise, and ADSR envelopes. |
-| [Filters](#filter) | `src/filter.up` | 13 | RBJ Biquad IIR sections, 4 pole Moog ladder lowpass, windowed-sinc FIR kernels, DC block, and pre-emphasis. |
-| [Spectral DSP](#dsp) | `src/dsp.up` | 15 | Hann and Hamming windows, in-place radix 2 FFT/IFFT, STFT, Mel spectrograms, MFCC, pitch detection, and SVG waveforms. |
-| [Studio Effects](#fx) | `src/fx.up` | 11 | Delay, Schroeder reverb, LFO chorus, dynamic compressor, peak limiter, saturation, bitcrusher, and multi-track mixer. |
+| [Audio Buffers](#buffer) | `src/buffer.up` | 35 | Interleaved multi-channel PCM container, mixing, panning, loudness, fades, and resampling. |
+| [Synthesis](#synth) | `src/synth.up` | 21 | PolyBLEP oscillators, FM synthesis, Karplus-Strong plucked strings, white noise, and ADSR envelopes. |
+| [Filters](#filter) | `src/filter.up` | 16 | RBJ Biquad IIR sections, 4 pole Moog ladder lowpass, windowed-sinc FIR kernels, DC block, and pre-emphasis. |
+| [Spectral DSP](#dsp) | `src/dsp.up` | 22 | Hann and Hamming windows, in-place radix 2 FFT/IFFT, STFT, Mel spectrograms, MFCC, pitch detection, and SVG waveforms. |
+| [Studio Effects](#fx) | `src/fx.up` | 13 | Delay, Schroeder reverb, LFO chorus, dynamic compressor, peak limiter, saturation, bitcrusher, and multi-track mixer. |
 | [Audio Codecs](#codec) | `src/codec.up` | 17 | RIFF WAV (16 bit PCM and 32 bit IEEE float), Sun/NeXT AU, and lossless delta plus zlib .upaud codecs. |
 
 ## Module Entry
@@ -343,6 +343,73 @@ Parameters:
 
 Returns: Trimmed AudioBuffer, or an empty buffer if all frames are silent.
 
+### `AudioBuffer.resampleSinc`
+
+```up
+func AudioBuffer.resampleSinc(targetSr: int, halfWidth: int) -> AudioBuffer
+```
+
+Resample the buffer using a Hann windowed sinc interpolation kernel.
+
+Provides lower aliasing than linear interpolation when downsampling or upsampling.
+
+Parameters:
+- `targetSr`: Target sampling rate in Hz.
+- `halfWidth`: Number of zero crossings on each side of the sinc kernel (for example 8).
+
+Returns: Resampled AudioBuffer at targetSr.
+
+### `AudioBuffer.normalizeRms`
+
+```up
+func AudioBuffer.normalizeRms(targetDb: float) -> AudioBuffer
+```
+
+Normalize the buffer so its RMS loudness matches targetDb in dBFS.
+
+Parameters:
+- `targetDb`: Target RMS loudness in dBFS (for example -16.0).
+
+Returns: Gain adjusted AudioBuffer, or a clone if the buffer is silent.
+
+### `AudioBuffer.normalizeLufs`
+
+```up
+func AudioBuffer.normalizeLufs(targetLufs: float) -> AudioBuffer
+```
+
+Normalize the buffer to an integrated K weighted loudness target in LUFS.
+
+Applies a first order highpass pre-weighting at 60 Hz to approximate ITU-R BS.1770 perceptual loudness before scaling the original signal cleanly.
+
+Parameters:
+- `targetLufs`: Target integrated loudness in LUFS (for example -14.0).
+
+Returns: Loudness normalized AudioBuffer, or a clone if silent.
+
+### `AudioBuffer.reverse`
+
+```up
+func AudioBuffer.reverse() -> AudioBuffer
+```
+
+Reverse the temporal order of all audio frames while preserving channel layout.
+
+Returns: Time reversed AudioBuffer.
+
+### `AudioBuffer.pan`
+
+```up
+func AudioBuffer.pan(position: float) -> AudioBuffer
+```
+
+Apply constant power stereo panning to a mono or stereo AudioBuffer.
+
+Parameters:
+- `position`: Pan position in [-1.0, 1.0] where -1.0 is hard left and 1.0 is hard right.
+
+Returns: Stereo AudioBuffer with constant power pan applied.
+
 ### `audioNew`
 
 ```up
@@ -375,6 +442,61 @@ Parameters:
 - `sampleRate`: Sampling rate in Hz.
 
 Returns: Single channel AudioBuffer.
+
+### `monoToStereo`
+
+```up
+func monoToStereo(buf: AudioBuffer, panPos: float) -> AudioBuffer
+```
+
+Convert an AudioBuffer to stereo using constant power panning.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `panPos`: Pan position in [-1.0, 1.0].
+
+Returns: Stereo AudioBuffer.
+
+### `stereoToMono`
+
+```up
+func stereoToMono(buf: AudioBuffer) -> AudioBuffer
+```
+
+Downmix a multi-channel AudioBuffer to mono by averaging channels.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+
+Returns: Single channel AudioBuffer.
+
+### `normalizePeak`
+
+```up
+func normalizePeak(buf: AudioBuffer, targetPeak: float) -> AudioBuffer
+```
+
+Peak normalize an AudioBuffer to a target linear amplitude.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `targetPeak`: Target peak amplitude in (0.0, 1.0].
+
+Returns: Peak normalized AudioBuffer.
+
+### `resample`
+
+```up
+func resample(buf: AudioBuffer, targetSr: int) -> AudioBuffer
+```
+
+Resample an AudioBuffer to a target sample rate using windowed sinc interpolation.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `targetSr`: Target sampling rate in Hz.
+
+Returns: Resampled AudioBuffer at targetSr.
 
 ## Synthesis
 
@@ -581,6 +703,140 @@ Returns: Mono AudioBuffer containing the summed polyphonic chord.
 chord = synthChordFm([60.0, 64.0, 67.0, 71.0], 2.0, 44100, 2.0, 2.5)
 ```
 
+### `noisePink`
+
+```up
+func noisePink(duration: float, sr: int, amp: float, seed: int) -> AudioBuffer
+```
+
+Generate deterministic pink (1/f) noise using Paul Kellet's 7 stage IIR filter.
+
+Parameters:
+- `duration`: Length in seconds.
+- `sr`: Sampling rate in Hz.
+- `amp`: Approximate peak output amplitude.
+- `seed`: Non-zero integer seed for reproducible output.
+
+Returns: Mono AudioBuffer containing pink noise.
+
+### `AdsrEnvelope`
+
+```up
+class AdsrEnvelope
+```
+
+Reusable Attack, Decay, Sustain, Release (ADSR) amplitude envelope generator.
+
+### `AdsrEnvelope.init`
+
+```up
+func AdsrEnvelope.init(attack: float, decay: float, sustain: float, release: float)
+```
+
+Construct an AdsrEnvelope with timing in seconds and sustain level in [0.0, 1.0].
+
+Parameters:
+- `attack`: Attack duration in seconds.
+- `decay`: Decay duration in seconds.
+- `sustain`: Sustain amplitude level in [0.0, 1.0].
+- `release`: Release duration in seconds.
+
+### `AdsrEnvelope.sampleAt`
+
+```up
+func AdsrEnvelope.sampleAt(t: float, noteDur: float) -> float
+```
+
+Evaluate the envelope amplitude at time t within a note of length noteDur.
+
+Parameters:
+- `t`: Elapsed time in seconds.
+- `noteDur`: Total note duration in seconds.
+
+Returns: Envelope multiplier in [0.0, 1.0].
+
+### `AdsrEnvelope.apply`
+
+```up
+func AdsrEnvelope.apply(buf: AudioBuffer) -> AudioBuffer
+```
+
+Apply this ADSR envelope to every channel of an AudioBuffer.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+
+Returns: Enveloped AudioBuffer.
+
+### `applyLfoTremolo`
+
+```up
+func applyLfoTremolo(buf: AudioBuffer, rateHz: float, depth: float) -> AudioBuffer
+```
+
+Apply sinusoidal LFO amplitude modulation (tremolo) to an AudioBuffer.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `rateHz`: LFO modulation frequency in Hz.
+- `depth`: Modulation depth clamped to [0.0, 1.0].
+
+Returns: Amplitude modulated AudioBuffer.
+
+### `applyLfoVibrato`
+
+```up
+func applyLfoVibrato(buf: AudioBuffer, rateHz: float, depthMs: float) -> AudioBuffer
+```
+
+Apply sinusoidal LFO pitch modulation (vibrato) using a fractional delay line.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `rateHz`: Vibrato modulation rate in Hz (typically 4.0 to 7.0).
+- `depthMs`: Peak delay sweep depth in milliseconds (typically 1.0 to 4.0).
+
+Returns: Pitch modulated AudioBuffer.
+
+### `oscWavetable`
+
+```up
+func oscWavetable(table: List<float>, freq: float, duration: float, sr: int, amp: float) -> AudioBuffer
+```
+
+Synthesize a single cycle wavetable oscillator using linear phase interpolation.
+
+Parameters:
+- `table`: Single cycle waveform samples (must be non-empty).
+- `freq`: Fundamental frequency in Hz.
+- `duration`: Length in seconds.
+- `sr`: Sampling rate in Hz.
+- `amp`: Peak amplitude multiplier.
+
+Returns: Mono AudioBuffer synthesized from table.
+
+### `synthChordPoly`
+
+```up
+func synthChordPoly(midiNotes: List<float>, wave: str, duration: float, sr: int, attack: float, decay: float, sustain: float, release: float) -> AudioBuffer
+```
+
+Synthesize a polyphonic chord using any standard oscillator waveform and ADSR envelope.
+
+Supported waveforms: "sine", "saw", "square", and "triangle".
+
+Parameters:
+- `midiNotes`: List of MIDI note numbers to mix simultaneously.
+- `wave`: Waveform selector string ("sine", "saw", "square", or "triangle").
+- `duration`: Chord duration in seconds.
+- `sr`: Sampling rate in Hz.
+- `attack`: Attack time in seconds.
+- `decay`: Decay time in seconds.
+- `sustain`: Sustain level in [0.0, 1.0].
+- `release`: Release time in seconds.
+
+Returns: Mono AudioBuffer containing the summed polyphonic chord.
+
 ## Filters
 
 <a id="filter"></a>
@@ -707,6 +963,58 @@ Parameters:
 
 Returns: Configured BiquadFilter instance.
 
+### `biquadLowShelf`
+
+```up
+func biquadLowShelf(cutoffHz: float, gainDb: float, sr: int) -> BiquadFilter
+```
+
+Design an RBJ low shelf biquad equalizer filter.
+
+Parameters:
+- `cutoffHz`: Shelf transition frequency in Hz.
+- `gainDb`: Boost or cut in decibels.
+- `sr`: Sampling rate in Hz.
+
+Returns: Configured BiquadFilter instance.
+
+### `biquadHighShelf`
+
+```up
+func biquadHighShelf(cutoffHz: float, gainDb: float, sr: int) -> BiquadFilter
+```
+
+Design an RBJ high shelf biquad equalizer filter.
+
+Parameters:
+- `cutoffHz`: Shelf transition frequency in Hz.
+- `gainDb`: Boost or cut in decibels.
+- `sr`: Sampling rate in Hz.
+
+Returns: Configured BiquadFilter instance.
+
+### `eqThreeBand`
+
+```up
+func eqThreeBand(buf: AudioBuffer, lowGainDb: float, midGainDb: float, highGainDb: float, lowFreq: float, highFreq: float) -> AudioBuffer
+```
+
+Apply a 3 band parametric equalizer chaining low shelf, mid peaking, and high shelf sections.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `lowGainDb`: Low shelf gain in dB.
+- `midGainDb`: Mid band peaking gain in dB.
+- `highGainDb`: High shelf gain in dB.
+- `lowFreq`: Low shelf crossover frequency in Hz (for example 200.0).
+- `highFreq`: High shelf crossover frequency in Hz (for example 4000.0).
+
+Returns: Equalized AudioBuffer.
+
+```up
+eqed = eqThreeBand(buf, 2.5, -1.5, 3.0, 200.0, 4000.0)
+```
+
 ### `moogLadderLowpass`
 
 ```up
@@ -813,6 +1121,21 @@ Parameters:
 - `n`: Window length in samples.
 
 Returns: List of n Hamming window weights.
+
+### `windowBlackman`
+
+```up
+func windowBlackman(n: int) -> List<float>
+```
+
+Generate a symmetric Blackman analysis window of length n.
+
+Offers stronger sidelobe suppression than Hann or Hamming windows at a wider main lobe.
+
+Parameters:
+- `n`: Window length in samples.
+
+Returns: List of n Blackman window weights.
 
 ### `audioFftInPlace`
 
@@ -1018,6 +1341,113 @@ Parameters:
 
 Returns: Complete SVG markup string.
 
+### `spectralRolloff`
+
+```up
+func spectralRolloff(buf: AudioBuffer, nFft: int, rollPercent: float) -> float
+```
+
+Compute the spectral rolloff frequency below which rollPercent of spectral energy lies.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `nFft`: Power of 2 FFT window length.
+- `rollPercent`: Cumulative energy fraction in (0.0, 1.0], typically 0.85.
+
+Returns: Rolloff frequency in Hz, or 0.0 for silent input.
+
+### `spectralFlux`
+
+```up
+func spectralFlux(buf: AudioBuffer, nFft: int, hopSize: int) -> List<float>
+```
+
+Compute frame by frame half wave rectified spectral flux from an STFT.
+
+Positive changes in magnitude across frequency bins highlight percussive transients and note attacks.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `nFft`: Power of 2 FFT window length.
+- `hopSize`: Frame hop stride in samples.
+
+Returns: List of non-negative spectral flux values, one per STFT frame.
+
+### `onsetStrength`
+
+```up
+func onsetStrength(buf: AudioBuffer, nFft: int, hopSize: int) -> List<float>
+```
+
+Compute a normalized onset strength envelope in [0.0, 1.0] per STFT frame.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `nFft`: Power of 2 FFT window length.
+- `hopSize`: Frame hop stride in samples.
+
+Returns: Normalized onset strength curve across all frames.
+
+### `detectOnsets`
+
+```up
+func detectOnsets(buf: AudioBuffer, nFft: int, hopSize: int, threshold: float) -> List<float>
+```
+
+Detect note and transient onset timestamps in seconds using peak picking on onsetStrength.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `nFft`: Power of 2 FFT window length.
+- `hopSize`: Frame hop stride in samples.
+- `threshold`: Relative peak threshold in (0.0, 1.0), for example 0.35.
+
+Returns: List of detected onset timestamps in seconds.
+
+```up
+onsets = detectOnsets(buf, 1024, 256, 0.35)
+```
+
+### `pitchEstimateYin`
+
+```up
+func pitchEstimateYin(buf: AudioBuffer, minHz: float, maxHz: float, threshold: float) -> float
+```
+
+Estimate the fundamental frequency in Hz using the YIN cumulative mean normalized difference algorithm.
+
+Applies parabolic interpolation around the detected lag minimum for sub-sample pitch precision.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `minHz`: Minimum searchable pitch in Hz.
+- `maxHz`: Maximum searchable pitch in Hz.
+- `threshold`: Aperiodicity threshold in (0.0, 1.0), typically 0.15.
+
+Returns: Estimated fundamental frequency in Hz, or 0.0 if no periodic lag is found.
+
+```up
+hz = pitchEstimateYin(buf, 80.0, 1200.0, 0.15)
+```
+
+### `renderSpectrogramSvg`
+
+```up
+func renderSpectrogramSvg(spec: Spectrogram, width: int, height: int, darkTheme: bool) -> str
+```
+
+Render a monochrome STFT or Mel Spectrogram as a standalone SVG string.
+
+Uses an 8 step achromatic luminance ramp matching the flat Light and Dark design tokens.
+
+Parameters:
+- `spec`: Spectrogram produced by stft() or melSpectrogram().
+- `width`: Output SVG width in pixels.
+- `height`: Output SVG height in pixels.
+- `darkTheme`: True for a dark canvas (#0a0a0a), false for a light canvas (#ffffff).
+
+Returns: Complete SVG markup string.
+
 ## Studio Effects
 
 <a id="fx"></a>
@@ -1109,6 +1539,40 @@ Parameters:
 - `ceilingDb`: Maximum permitted amplitude in dBFS (for example -0.5).
 
 Returns: Peak limited AudioBuffer.
+
+### `fxSoftLimiter`
+
+```up
+func fxSoftLimiter(buf: AudioBuffer, ceilingDb: float, kneeDb: float) -> AudioBuffer
+```
+
+Apply a smooth hyperbolic tangent soft clipping limiter below ceilingDb.
+
+Preserves transient punch while rounding peaks gradually above the knee threshold.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `ceilingDb`: Maximum output amplitude in dBFS (for example -0.5).
+- `kneeDb`: Soft saturation knee width below ceiling in dB (for example 3.0).
+
+Returns: Soft limited AudioBuffer.
+
+### `fxFlanger`
+
+```up
+func fxFlanger(buf: AudioBuffer, rateHz: float, depthMs: float, feedback: float, mix: float) -> AudioBuffer
+```
+
+Apply an LFO modulated stereo flanger with short comb delay and feedback.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `rateHz`: LFO sweep rate in Hz (typically 0.2 to 2.0).
+- `depthMs`: Peak delay sweep depth in milliseconds (typically 1.0 to 5.0).
+- `feedback`: Comb feedback amount clamped to [-0.85, 0.85].
+- `mix`: Dry/wet blend clamped to [0.0, 1.0].
+
+Returns: Flanged AudioBuffer clamped to [-1.0, 1.0].
 
 ### `fxDistortion`
 

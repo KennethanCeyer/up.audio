@@ -44,6 +44,29 @@ test "up.audio: AudioBuffer operations, panning, mixing, resampling, and loudnes
     padded = audioNew(100, 1, 8000).concat(s).concat(audioNew(100, 1, 8000))
     trimmed = padded.trimSilence(-40.0)
     assertTrue(trimmed.frames <= 810 && trimmed.frames >= 780)
+
+    # Windowed sinc resampling, loudness normalization, reverse, pan, and wrappers
+    sincUp = resample(s, 16000)
+    assertEq(sincUp.sampleRate, 16000)
+    assertEq(sincUp.frames, 1600)
+    sincDn = sincUp.resampleSinc(8000, 6)
+    assertEq(sincDn.frames, 800)
+
+    rmsNorm = s.normalizeRms(-12.0)
+    assertTrue(abs(rmsNorm.rmsDb() - (-12.0)) < 0.5)
+    lufsNorm = s.normalizeLufs(-14.0)
+    assertTrue(lufsNorm.rms() > 0.05)
+
+    rev = s.reverse()
+    assertTrue(abs(rev.get(0, 0) - s.get(s.frames - 1, 0)) < 1e-9)
+    panned = s.pan(-0.5)
+    assertEq(panned.channels, 2)
+    m2s = monoToStereo(s, 0.5)
+    assertEq(m2s.channels, 2)
+    s2m = stereoToMono(m2s)
+    assertEq(s2m.channels, 1)
+    np = normalizePeak(s, 0.8)
+    assertTrue(abs(np.peak() - 0.8) < 1e-4)
 }
 
 test "up.audio: codecs WAV 16-bit, WAV F32, AU, and compressed .upaud roundtrip" {
@@ -149,4 +172,67 @@ test "up.audio: synthesis, Biquad/Moog/FIR filters, FFT/STFT/MFCC/pitch, and stu
     master = mx.render()
     assertEq(master.channels, 2)
     assertTrue(master.peak() <= 1.0)
+}
+
+test "up.audio: MIR features, YIN pitch, spectrogram SVG, ADSR/LFO/wavetable, 3-band EQ, flanger" {
+    sr = 8000
+    tone = oscSine(440.0, 0.2, sr, 0.7)
+
+    # MIR & Spectrogram SVG
+    bw = windowBlackman(64)
+    assertEq(len(bw), 64)
+    roll = spectralRolloff(tone, 256, 0.85)
+    assertTrue(roll >= 350.0 && roll <= 600.0)
+
+    burst = audioNew(400, 1, sr).concat(oscSine(660.0, 0.08, sr, 0.8)).concat(audioNew(400, 1, sr)).concat(oscSine(880.0, 0.08, sr, 0.8))
+    flux = spectralFlux(burst, 256, 64)
+    assertTrue(len(flux) > 4)
+    ost = onsetStrength(burst, 256, 64)
+    assertEq(len(ost), len(flux))
+    onsets = detectOnsets(burst, 256, 64, 0.3)
+    assertTrue(len(onsets) >= 1)
+
+    yinHz = pitchEstimateYin(tone, 100.0, 1000.0, 0.15)
+    assertTrue(abs(yinHz - 440.0) < 5.0)
+
+    sp = stft(burst, 256, 128)
+    svgDark = renderSpectrogramSvg(sp, 320, 120, true)
+    svgLight = renderSpectrogramSvg(sp, 320, 120, false)
+    assertTrue(svgDark.contains("<svg") && svgDark.contains("#0a0a0a"))
+    assertTrue(svgLight.contains("<svg") && svgLight.contains("#ffffff"))
+
+    # Pink noise, ADSR class, LFO tremolo/vibrato, wavetable, poly chord
+    pk = noisePink(0.05, sr, 0.5, 99)
+    assertTrue(pk.rms() > 0.01)
+
+    env = AdsrEnvelope(0.01, 0.02, 0.6, 0.03)
+    assertTrue(env.sampleAt(0.005, 0.1) > 0.2)
+    assertTrue(env.sampleAt(0.02, 0.1) >= 0.5)
+    assertTrue(env.sampleAt(0.05, 0.1) > 0.5)
+    assertTrue(env.sampleAt(0.09, 0.1) < 0.5)
+    assertEq(env.sampleAt(0.2, 0.1), 0.0)
+    enveloped = env.apply(tone)
+    assertEq(enveloped.frames, tone.frames)
+
+    trem = applyLfoTremolo(tone, 5.0, 0.5)
+    assertEq(trem.frames, tone.frames)
+    vib = applyLfoVibrato(tone, 5.0, 2.0)
+    assertEq(vib.frames, tone.frames)
+
+    table = [0.0, 0.5, 1.0, 0.5, 0.0, -0.5, -1.0, -0.5]
+    wt = oscWavetable(table, 220.0, 0.05, sr, 0.6)
+    assertTrue(wt.peak() > 0.3)
+
+    polySaw = synthChordPoly([60.0, 64.0, 67.0], "saw", 0.08, sr, 0.01, 0.02, 0.6, 0.02)
+    polySq = synthChordPoly([60.0, 67.0], "square", 0.05, sr, 0.01, 0.01, 0.6, 0.01)
+    polyTri = synthChordPoly([60.0, 67.0], "triangle", 0.05, sr, 0.01, 0.01, 0.6, 0.01)
+    assertTrue(polySaw.rms() > 0.05 && polySq.rms() > 0.05 && polyTri.rms() > 0.05)
+
+    # Shelving filters, 3-band EQ, flanger, soft limiter
+    eqed = eqThreeBand(polySaw, 2.5, -1.5, 3.0, 200.0, 2500.0)
+    assertEq(eqed.frames, polySaw.frames)
+    flanged = fxFlanger(polySaw.toStereo(0.0), 0.8, 2.5, 0.4, 0.5)
+    assertEq(flanged.channels, 2)
+    softLim = fxSoftLimiter(polySaw.applyGain(3.0), -0.5, 3.0)
+    assertTrue(softLim.peak() <= dbToLinear(-0.45))
 }

@@ -392,6 +392,68 @@ int main(void) {
     t1 = now_us();
     bench_line("au_roundtrip", iters, t1 - t0, nst, 1, 2.0);
 
+    /* 12. 3 Band Parametric EQ (3 cascaded biquads on 2.0 s mono) */
+    iters = 20;
+    t0 = now_us();
+    for (int it = 0; it < iters; it++) {
+        for (int b = 0; b < 3; b++) {
+            double fc = (b == 0) ? 200.0 : ((b == 1) ? 894.4 : 4000.0);
+            double w0 = 6.28318530717958647692 * fc / (double)sr;
+            double cw = cos(w0), alpha = sin(w0) / 2.0;
+            double inv = 1.0 / (1.0 + alpha);
+            double b0 = (1.0 + alpha * 1.18) * inv, b1 = (-2.0 * cw) * inv, b2 = (1.0 - alpha * 1.18) * inv;
+            double a1 = (-2.0 * cw) * inv, a2 = (1.0 - alpha) * inv;
+            double z1 = 0.0, z2 = 0.0;
+            const double *src = (b == 0) ? sig2s : tmp;
+            for (int i = 0; i < n2; i++) {
+                double x = src[i];
+                double y = b0 * x + z1;
+                z1 = b1 * x - a1 * y + z2;
+                z2 = b2 * x - a2 * y;
+                tmp[i] = y;
+            }
+        }
+        sink += tmp[0];
+    }
+    t1 = now_us();
+    bench_line("eq_3band", iters, t1 - t0, n2, 1, 2.0);
+
+    /* 13. YIN Pitch Estimation (44.1 kHz, 80-1000 Hz, 2048 window) */
+    int min_lag = (int)floor((double)sr / 1000.0);
+    int max_lag = (int)ceil((double)sr / 80.0);
+    double *ydiff = (double *)calloc((size_t)(max_lag + 1), sizeof(double));
+    double *ycmnd = (double *)calloc((size_t)(max_lag + 1), sizeof(double));
+    iters = 16;
+    t0 = now_us();
+    for (int it = 0; it < iters; it++) {
+        for (int tau = 1; tau <= max_lag; tau++) {
+            double acc = 0.0;
+            for (int j = 0; j < 2048; j++) {
+                double d = sig1s[j] - sig1s[j + tau];
+                acc += d * d;
+            }
+            ydiff[tau] = acc;
+        }
+        double rsum = 0.0;
+        ycmnd[0] = 1.0;
+        for (int tau = 1; tau <= max_lag; tau++) {
+            rsum += ydiff[tau];
+            ycmnd[tau] = (rsum > 1e-12) ? (ydiff[tau] * (double)tau / rsum) : 1.0;
+        }
+        int best = min_lag;
+        for (int tau = min_lag; tau < max_lag; tau++) {
+            if (ycmnd[tau] < 0.15) {
+                while (tau + 1 <= max_lag && ycmnd[tau + 1] < ycmnd[tau]) tau++;
+                best = tau;
+                break;
+            }
+        }
+        sink += (double)sr / (double)best;
+    }
+    t1 = now_us();
+    bench_line("yin_pitch", iters, t1 - t0, 2048, 1, 2048.0 / (double)sr);
+    free(ydiff); free(ycmnd);
+
     printf("META sink=%.4f\n", sink);
     free(sig2s); free(sig1s); free(stereo2s); free(tmp); free(tmp2); free(mag); free(mel_out); free(wbuf); free(dec);
     return 0;

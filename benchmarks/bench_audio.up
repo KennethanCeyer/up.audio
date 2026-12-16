@@ -162,6 +162,28 @@ func main() {
     t1 = time.nowUs()
     benchLine("au_roundtrip", itersAu, t1 - t0, stereo2s.frames * stereo2s.channels, 1, 2.0)
 
+    # 12. 3 Band Parametric EQ (2.0 s mono = 88200 samples)
+    _ = eqThreeBand(sig2s, 3.0, -1.5, 2.5, 200.0, 4000.0)
+    itersEq = 12
+    t0 = time.nowUs()
+    for i in range(itersEq) {
+        eq = eqThreeBand(sig2s, 3.0, -1.5, 2.5, 200.0, 4000.0)
+        sink += eq.samples[0]
+    }
+    t1 = time.nowUs()
+    benchLine("eq_3band", itersEq, t1 - t0, sig2s.frames, 1, 2.0)
+
+    # 13. YIN Pitch Estimation (44.1 kHz, 80-1000 Hz, 2048 sample window)
+    _ = pitchEstimateYin(sig1s, 80.0, 1000.0, 0.15)
+    itersYin = 8
+    t0 = time.nowUs()
+    for i in range(itersYin) {
+        hz = pitchEstimateYin(sig1s, 80.0, 1000.0, 0.15)
+        sink += hz
+    }
+    t1 = time.nowUs()
+    benchLine("yin_pitch", itersYin, t1 - t0, 2048, 1, 2048.0 / float(sr))
+
     rss = float(os.rssBytes()) / (1024.0 * 1024.0)
     print("META rss_mb=" + formatFloat(rss, 2) + " stft_frames=" + str(spWarm.frames) + " sink=" + formatFloat(sink, 4))
 }

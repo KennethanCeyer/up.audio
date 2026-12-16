@@ -8,7 +8,7 @@ export const BENCHMARK_DATA = {
     "upVersion": "up 0.2.0 (LLVM 18 embedded -O3)",
     "cCompiler": "C99 (Clang/Zig cc -O3)",
     "pythonVersion": "Python 3.12.3 (pure stdlib)",
-    "upRssMb": 15.69,
+    "upRssMb": 16.74,
     "sampleRate": 44100
   },
   "benchmarks": [
@@ -21,28 +21,28 @@ export const BENCHMARK_DATA = {
       "unit": "MSamples/s",
       "higherIsBetter": true,
       "up": {
-        "avg_ms": 1.4312,
-        "msps": 61.624,
-        "us_frame": 1431.25,
-        "rtf": 1397.38,
+        "avg_ms": 0.758,
+        "msps": 116.359,
+        "us_frame": 758,
+        "rtf": 2638.52,
         "iters": 20
       },
       "c": {
-        "avg_ms": 1.0596,
-        "msps": 83.237,
-        "us_frame": 1059.63,
-        "rtf": 1887.46,
+        "avg_ms": 0.5214,
+        "msps": 169.165,
+        "us_frame": 521.38,
+        "rtf": 3835.95,
         "iters": 40
       },
       "python": {
-        "avg_ms": 35.4407,
-        "msps": 2.489,
-        "us_frame": 35440.66,
-        "rtf": 56.43,
+        "avg_ms": 16.4817,
+        "msps": 5.351,
+        "us_frame": 16481.72,
+        "rtf": 121.35,
         "iters": 3
       },
-      "speedupVsPython": 24.8,
-      "efficiencyVsC": 0.74
+      "speedupVsPython": 21.7,
+      "efficiencyVsC": 0.69
     },
     {
       "id": "fir_65tap",
@@ -53,28 +53,28 @@ export const BENCHMARK_DATA = {
       "unit": "MSamples/s",
       "higherIsBetter": true,
       "up": {
-        "avg_ms": 22.4565,
-        "msps": 1.964,
-        "us_frame": 22456.5,
-        "rtf": 44.53,
+        "avg_ms": 13.1081,
+        "msps": 3.364,
+        "us_frame": 13108.12,
+        "rtf": 76.29,
         "iters": 8
       },
       "c": {
-        "avg_ms": 5.7233,
-        "msps": 7.705,
-        "us_frame": 5723.28,
-        "rtf": 174.73,
+        "avg_ms": 2.902,
+        "msps": 15.196,
+        "us_frame": 2901.99,
+        "rtf": 344.59,
         "iters": 16
       },
       "python": {
-        "avg_ms": 834.5914,
-        "msps": 0.053,
-        "us_frame": 834591.37,
-        "rtf": 1.2,
+        "avg_ms": 405.8741,
+        "msps": 0.109,
+        "us_frame": 405874.06,
+        "rtf": 2.46,
         "iters": 1
       },
-      "speedupVsPython": 37.2,
-      "efficiencyVsC": 0.25
+      "speedupVsPython": 31,
+      "efficiencyVsC": 0.22
     },
     {
       "id": "fft_1024",
@@ -85,28 +85,28 @@ export const BENCHMARK_DATA = {
       "unit": "us/frame",
       "higherIsBetter": false,
       "up": {
-        "avg_ms": 0.0452,
-        "msps": 22.675,
-        "us_frame": 45.16,
-        "rtf": 514.17,
+        "avg_ms": 0.0273,
+        "msps": 37.479,
+        "us_frame": 27.32,
+        "rtf": 849.86,
         "iters": 500
       },
       "c": {
-        "avg_ms": 0.0279,
-        "msps": 36.663,
-        "us_frame": 27.93,
-        "rtf": 831.36,
+        "avg_ms": 0.0208,
+        "msps": 49.132,
+        "us_frame": 20.84,
+        "rtf": 1114.1,
         "iters": 1000
       },
       "python": {
-        "avg_ms": 10.7461,
-        "msps": 0.095,
-        "us_frame": 10746.05,
-        "rtf": 2.16,
+        "avg_ms": 3.5505,
+        "msps": 0.288,
+        "us_frame": 3550.48,
+        "rtf": 6.54,
         "iters": 25
       },
-      "speedupVsPython": 237.7,
-      "efficiencyVsC": 0.62
+      "speedupVsPython": 130.1,
+      "efficiencyVsC": 0.76
     },
     {
       "id": "stft_2s",
@@ -117,28 +117,28 @@ export const BENCHMARK_DATA = {
       "unit": "us/frame",
       "higherIsBetter": false,
       "up": {
-        "avg_ms": 10.5674,
-        "msps": 8.346,
-        "us_frame": 61.8,
-        "rtf": 189.26,
+        "avg_ms": 5.9022,
+        "msps": 14.944,
+        "us_frame": 34.52,
+        "rtf": 338.86,
         "iters": 10
       },
       "c": {
-        "avg_ms": 5.5515,
-        "msps": 15.888,
-        "us_frame": 32.47,
-        "rtf": 360.26,
+        "avg_ms": 3.9124,
+        "msps": 22.544,
+        "us_frame": 22.88,
+        "rtf": 511.2,
         "iters": 20
       },
       "python": {
-        "avg_ms": 1384.3728,
-        "msps": 0.064,
-        "us_frame": 8095.75,
-        "rtf": 1.44,
+        "avg_ms": 628.8361,
+        "msps": 0.14,
+        "us_frame": 3677.4,
+        "rtf": 3.18,
         "iters": 1
       },
-      "speedupVsPython": 131,
-      "efficiencyVsC": 0.53
+      "speedupVsPython": 106.5,
+      "efficiencyVsC": 0.66
     },
     {
       "id": "mfcc_2s",
@@ -149,28 +149,28 @@ export const BENCHMARK_DATA = {
       "unit": "us/frame",
       "higherIsBetter": false,
       "up": {
-        "avg_ms": 33.2898,
-        "msps": 2.649,
-        "us_frame": 194.68,
-        "rtf": 60.08,
+        "avg_ms": 12.9743,
+        "msps": 6.798,
+        "us_frame": 75.87,
+        "rtf": 154.15,
         "iters": 6
       },
       "c": {
-        "avg_ms": 8.8243,
-        "msps": 9.995,
-        "us_frame": 51.6,
-        "rtf": 226.65,
+        "avg_ms": 5.7039,
+        "msps": 15.463,
+        "us_frame": 33.36,
+        "rtf": 350.64,
         "iters": 12
       },
       "python": {
-        "avg_ms": 1602.1708,
-        "msps": 0.055,
-        "us_frame": 9369.42,
-        "rtf": 1.25,
+        "avg_ms": 751.2125,
+        "msps": 0.117,
+        "us_frame": 4393.06,
+        "rtf": 2.66,
         "iters": 1
       },
-      "speedupVsPython": 48.1,
-      "efficiencyVsC": 0.27
+      "speedupVsPython": 57.9,
+      "efficiencyVsC": 0.44
     },
     {
       "id": "fm_poly4",
@@ -181,28 +181,28 @@ export const BENCHMARK_DATA = {
       "unit": "x RT",
       "higherIsBetter": true,
       "up": {
-        "avg_ms": 40.2202,
-        "msps": 2.193,
-        "us_frame": 40220.17,
-        "rtf": 49.73,
+        "avg_ms": 26.9553,
+        "msps": 3.272,
+        "us_frame": 26955.33,
+        "rtf": 74.2,
         "iters": 6
       },
       "c": {
-        "avg_ms": 30.0707,
-        "msps": 2.933,
-        "us_frame": 30070.74,
-        "rtf": 66.51,
+        "avg_ms": 20.0242,
+        "msps": 4.405,
+        "us_frame": 20024.19,
+        "rtf": 99.88,
         "iters": 10
       },
       "python": {
-        "avg_ms": 411.782,
-        "msps": 0.214,
-        "us_frame": 411781.98,
-        "rtf": 4.86,
+        "avg_ms": 162.1261,
+        "msps": 0.544,
+        "us_frame": 162126.07,
+        "rtf": 12.34,
         "iters": 1
       },
-      "speedupVsPython": 10.2,
-      "efficiencyVsC": 0.75
+      "speedupVsPython": 6,
+      "efficiencyVsC": 0.74
     },
     {
       "id": "karplus_arp",
@@ -213,28 +213,28 @@ export const BENCHMARK_DATA = {
       "unit": "x RT",
       "higherIsBetter": true,
       "up": {
-        "avg_ms": 1.0733,
-        "msps": 82.176,
-        "us_frame": 1073.3,
-        "rtf": 1863.41,
+        "avg_ms": 1.0591,
+        "msps": 83.278,
+        "us_frame": 1059.1,
+        "rtf": 1888.4,
         "iters": 10
       },
       "c": {
-        "avg_ms": 0.9489,
-        "msps": 92.951,
-        "us_frame": 948.88,
-        "rtf": 2107.74,
+        "avg_ms": 0.923,
+        "msps": 95.561,
+        "us_frame": 922.97,
+        "rtf": 2166.93,
         "iters": 20
       },
       "python": {
-        "avg_ms": 46.3706,
-        "msps": 1.902,
-        "us_frame": 46370.58,
-        "rtf": 43.13,
+        "avg_ms": 14.2456,
+        "msps": 6.191,
+        "us_frame": 14245.61,
+        "rtf": 140.39,
         "iters": 1
       },
-      "speedupVsPython": 43.2,
-      "efficiencyVsC": 0.88
+      "speedupVsPython": 13.5,
+      "efficiencyVsC": 0.87
     },
     {
       "id": "fx_chain",
@@ -245,28 +245,28 @@ export const BENCHMARK_DATA = {
       "unit": "x RT",
       "higherIsBetter": true,
       "up": {
-        "avg_ms": 31.7956,
-        "msps": 2.774,
-        "us_frame": 31795.6,
-        "rtf": 62.9,
+        "avg_ms": 17.4212,
+        "msps": 5.063,
+        "us_frame": 17421.2,
+        "rtf": 114.8,
         "iters": 5
       },
       "c": {
-        "avg_ms": 10.1599,
-        "msps": 8.681,
-        "us_frame": 10159.88,
-        "rtf": 196.85,
+        "avg_ms": 8.2924,
+        "msps": 10.636,
+        "us_frame": 8292.43,
+        "rtf": 241.18,
         "iters": 10
       },
       "python": {
-        "avg_ms": 532.0643,
-        "msps": 0.166,
-        "us_frame": 532064.32,
-        "rtf": 3.76,
+        "avg_ms": 236.1144,
+        "msps": 0.374,
+        "us_frame": 236114.43,
+        "rtf": 8.47,
         "iters": 1
       },
-      "speedupVsPython": 16.7,
-      "efficiencyVsC": 0.32
+      "speedupVsPython": 13.6,
+      "efficiencyVsC": 0.48
     },
     {
       "id": "wav_encode16",
@@ -277,28 +277,28 @@ export const BENCHMARK_DATA = {
       "unit": "MSamples/s",
       "higherIsBetter": true,
       "up": {
-        "avg_ms": 7.0089,
-        "msps": 25.168,
-        "us_frame": 7008.85,
-        "rtf": 285.35,
+        "avg_ms": 3.7868,
+        "msps": 46.583,
+        "us_frame": 3786.75,
+        "rtf": 528.16,
         "iters": 20
       },
       "c": {
-        "avg_ms": 1.8532,
-        "msps": 95.189,
-        "us_frame": 1853.16,
-        "rtf": 1079.24,
+        "avg_ms": 1.0182,
+        "msps": 173.239,
+        "us_frame": 1018.25,
+        "rtf": 1964.16,
         "iters": 40
       },
       "python": {
-        "avg_ms": 424.5238,
-        "msps": 0.416,
-        "us_frame": 424523.84,
-        "rtf": 4.71,
+        "avg_ms": 176.4865,
+        "msps": 1,
+        "us_frame": 176486.48,
+        "rtf": 11.33,
         "iters": 3
       },
-      "speedupVsPython": 60.6,
-      "efficiencyVsC": 0.26
+      "speedupVsPython": 46.6,
+      "efficiencyVsC": 0.27
     },
     {
       "id": "wav_decode16",
@@ -309,27 +309,27 @@ export const BENCHMARK_DATA = {
       "unit": "MSamples/s",
       "higherIsBetter": true,
       "up": {
-        "avg_ms": 4.771,
-        "msps": 36.973,
-        "us_frame": 4771.05,
-        "rtf": 419.19,
+        "avg_ms": 2.2595,
+        "msps": 78.07,
+        "us_frame": 2259.5,
+        "rtf": 885.15,
         "iters": 20
       },
       "c": {
-        "avg_ms": 0.2483,
-        "msps": 710.56,
-        "us_frame": 248.25,
-        "rtf": 8056.24,
+        "avg_ms": 0.1048,
+        "msps": 1682.44,
+        "us_frame": 104.85,
+        "rtf": 19075.28,
         "iters": 40
       },
       "python": {
-        "avg_ms": 62.2415,
-        "msps": 2.834,
-        "us_frame": 62241.47,
-        "rtf": 32.13,
+        "avg_ms": 22.5233,
+        "msps": 7.832,
+        "us_frame": 22523.33,
+        "rtf": 88.8,
         "iters": 3
       },
-      "speedupVsPython": 13,
+      "speedupVsPython": 10,
       "efficiencyVsC": 0.05
     },
     {
@@ -341,28 +341,92 @@ export const BENCHMARK_DATA = {
       "unit": "MSamples/s",
       "higherIsBetter": true,
       "up": {
-        "avg_ms": 23.2468,
-        "msps": 7.588,
-        "us_frame": 23246.83,
-        "rtf": 86.03,
+        "avg_ms": 11.6932,
+        "msps": 15.086,
+        "us_frame": 11693.17,
+        "rtf": 171.04,
         "iters": 12
       },
       "c": {
-        "avg_ms": 3.7178,
-        "msps": 47.447,
-        "us_frame": 3717.82,
-        "rtf": 537.95,
+        "avg_ms": 1.0316,
+        "msps": 171.005,
+        "us_frame": 1031.55,
+        "rtf": 1938.83,
         "iters": 24
       },
       "python": {
-        "avg_ms": 372.9568,
-        "msps": 0.473,
-        "us_frame": 372956.83,
-        "rtf": 5.36,
+        "avg_ms": 195.2134,
+        "msps": 0.904,
+        "us_frame": 195213.45,
+        "rtf": 10.25,
         "iters": 2
       },
-      "speedupVsPython": 16,
-      "efficiencyVsC": 0.16
+      "speedupVsPython": 16.7,
+      "efficiencyVsC": 0.09
+    },
+    {
+      "id": "eq_3band",
+      "category": "filters",
+      "label": "3 Band Parametric EQ",
+      "workload": "Low shelf + peaking + high shelf (2.0 s mono)",
+      "primaryMetric": "msps",
+      "unit": "MSamples/s",
+      "higherIsBetter": true,
+      "up": {
+        "avg_ms": 2.3495,
+        "msps": 37.54,
+        "us_frame": 2349.5,
+        "rtf": 851.24,
+        "iters": 12
+      },
+      "c": {
+        "avg_ms": 1.6234,
+        "msps": 54.332,
+        "us_frame": 1623.36,
+        "rtf": 1232.01,
+        "iters": 20
+      },
+      "python": {
+        "avg_ms": 45.4221,
+        "msps": 1.942,
+        "us_frame": 45422.06,
+        "rtf": 44.03,
+        "iters": 1
+      },
+      "speedupVsPython": 19.3,
+      "efficiencyVsC": 0.69
+    },
+    {
+      "id": "yin_pitch",
+      "category": "spectral",
+      "label": "YIN Pitch Estimator",
+      "workload": "2048 sample CMND pitch search (80 to 1000 Hz)",
+      "primaryMetric": "us_frame",
+      "unit": "us/frame",
+      "higherIsBetter": false,
+      "up": {
+        "avg_ms": 1.7192,
+        "msps": 1.191,
+        "us_frame": 1719.25,
+        "rtf": 27.01,
+        "iters": 8
+      },
+      "c": {
+        "avg_ms": 1.6744,
+        "msps": 1.223,
+        "us_frame": 1674.43,
+        "rtf": 27.73,
+        "iters": 16
+      },
+      "python": {
+        "avg_ms": 114.5602,
+        "msps": 0.018,
+        "us_frame": 114560.24,
+        "rtf": 0.41,
+        "iters": 1
+      },
+      "speedupVsPython": 66.6,
+      "efficiencyVsC": 0.97
     }
   ]
 };
