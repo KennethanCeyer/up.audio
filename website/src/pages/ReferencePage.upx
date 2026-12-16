@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { CodeBlock, SegmentedControl } from 'wrapup'
+import { CodeBlock, SegmentedControl, highlightCode } from 'wrapup'
 import { REFERENCE_MODULES, REFERENCE_STATS } from '../data/reference.upx'
 
 export func ReferencePage() {
@@ -99,7 +99,7 @@ export func ReferencePage() {
                                             <span className="ref-line-tag">L{String(sym.line)}</span>
                                         </div>
 
-                                        <pre className="ref-sig-pre"><code>{sym.signature}</code></pre>
+                                        <pre className="ref-sig-pre"><code>{highlightCode(sym.signature, "up")}</code></pre>
 
                                         <p className="ref-summary">{sym.summary}</p>
                                         {sym.details ? <p className="ref-details">{sym.details}</p> : null}
