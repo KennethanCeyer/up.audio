@@ -37,9 +37,9 @@ Install the standalone `up` 0.2.0+ toolchain for your platform and add `up.audio
 
 | Platform | Install Command |
 | :--- | :--- |
-| Linux (x86_64 / arm64) | `curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh \| sh && upkg add up.audio` |
-| macOS (Apple Silicon / Intel) | `curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh \| sh && upkg add up.audio` |
-| Windows (PowerShell) | `irm https://raw.githubusercontent.com/KennethanCeyer/up/main/install.ps1 \| iex; upkg add up.audio` |
+| Linux (x86_64 / arm64) | `curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh \| sh && up pkg add up.audio` |
+| macOS (Apple Silicon / Intel) | `curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh \| sh && up pkg add up.audio` |
+| Windows (PowerShell) | `irm https://raw.githubusercontent.com/KennethanCeyer/up/main/install.ps1 \| iex; up pkg add up.audio` |
 
 Declare the dependency in `upkg.toml` if managing manifests manually:
 

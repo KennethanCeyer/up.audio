@@ -8,7 +8,7 @@ Install `up` 0.2.0+ and add `up.audio` with `upkg`:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh | sh
-upkg add up.audio
+up pkg add up.audio
 ```
 
 Import the unified entry point `mod` in any `.up` file:
