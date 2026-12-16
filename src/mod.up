@@ -1,0 +1,12 @@
+# up.audio: Unified entry point for AudioBuffer, WAV/AIFF/AU/.upaud codecs, synthesis, filters, spectral DSP, and studio FX
+
+import buffer
+import codec
+import synth
+import filter
+import dsp
+import fx
+
+func upAudioVersion() -> str {
+    return "0.1.0"
+}

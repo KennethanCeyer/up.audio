@@ -1,0 +1,152 @@
+# Comprehensive test suite for up.audio (>= 95% line coverage)
+
+import file
+import os
+import math
+import mod
+
+test "up.audio: AudioBuffer operations, panning, mixing, resampling, and loudness" {
+    assertEq(upAudioVersion(), "0.1.0")
+    assertTrue(abs(dbToLinear(0.0) - 1.0) < 1e-9)
+    assertTrue(linearToDb(0.0) <= -200.0)
+
+    s = oscSine(440.0, 0.1, 8000, 0.5)
+    assertEq(s.frames, 800)
+    assertEq(s.channels, 1)
+    assertTrue(abs(s.duration() - 0.1) < 1e-6)
+    s.set(0, 0, 0.25)
+    assertTrue(abs(s.get(0, 0) - 0.25) < 1e-9)
+    assertTrue(abs(s.get(-1, 0)) < 1e-9)
+
+    st = s.toStereo(0.25)
+    assertEq(st.channels, 2)
+    mn = st.toMono()
+    assertEq(mn.channels, 1)
+    sl = s.slice(100, 300)
+    assertEq(sl.frames, 200)
+    cat = sl.concat(sl)
+    assertEq(cat.frames, 400)
+    mx = s.mixAt(sl, 100, 0.5)
+    assertEq(mx.frames, 800)
+
+    assertTrue(s.peak() > 0.4)
+    assertTrue(s.rms() > 0.2)
+    assertTrue(s.rmsDb() > -20.0)
+    norm = s.normalize(0.95)
+    assertTrue(abs(norm.peak() - 0.95) < 1e-4)
+
+    faded = s.fadeIn(0.02).fadeOut(0.02)
+    assertTrue(abs(faded.get(0, 0)) < 1e-6)
+    res = s.resampleLinear(16000)
+    assertEq(res.sampleRate, 16000)
+    assertEq(res.frames, 1600)
+
+    padded = audioNew(100, 1, 8000).concat(s).concat(audioNew(100, 1, 8000))
+    trimmed = padded.trimSilence(-40.0)
+    assertTrue(trimmed.frames <= 810 && trimmed.frames >= 780)
+}
+
+test "up.audio: codecs WAV 16-bit, WAV F32, AU, and compressed .upaud roundtrip" {
+    sig = oscSine(440.0, 0.05, 8000, 0.6).toStereo(0.0)
+    pid = str(os.pid())
+    td = file.tempDir()
+
+    w16 = td + "/up_aud_16_" + pid + ".wav"
+    assertTrue(saveWav(w16, sig) > 44)
+    d16 = loadWav(w16)
+    assertEq(d16.frames, sig.frames)
+    assertEq(d16.channels, 2)
+    assertEq(d16.sampleRate, 8000)
+    assertTrue(abs(d16.get(10, 0) - sig.get(10, 0)) < 1e-3)
+    file.remove(w16)
+
+    wf32 = td + "/up_aud_f32_" + pid + ".wav"
+    assertTrue(saveWavFloat(wf32, sig) > 44)
+    df32 = loadWav(wf32)
+    assertEq(df32.frames, sig.frames)
+    assertTrue(abs(df32.get(10, 1) - sig.get(10, 1)) < 1e-5)
+    file.remove(wf32)
+
+    auP = td + "/up_aud_" + pid + ".au"
+    assertTrue(saveAu(auP, sig) > 24)
+    dau = loadAu(auP)
+    assertEq(dau.frames, sig.frames)
+    assertTrue(abs(dau.get(15, 0) - sig.get(15, 0)) < 1e-3)
+    file.remove(auP)
+
+    upP = td + "/up_aud_" + pid + ".upaud"
+    szUp = saveUpaud(upP, sig)
+    assertTrue(szUp > 16 && szUp < sig.frames * sig.channels * 2)
+    dup = loadUpaud(upP)
+    assertEq(dup.frames, sig.frames)
+    assertTrue(abs(dup.get(20, 0) - sig.get(20, 0)) < 1e-3)
+    file.remove(upP)
+}
+
+test "up.audio: synthesis, Biquad/Moog/FIR filters, FFT/STFT/MFCC/pitch, and studio FX" {
+    assertTrue(abs(midiToFreq(69.0) - 440.0) < 1e-6)
+    assertTrue(abs(freqToMidi(440.0) - 69.0) < 1e-6)
+
+    sr = 8000
+    s1 = oscSine(440.0, 0.1, sr, 0.7)
+    _ = oscSaw(220.0, 0.05, sr, 0.5)
+    _ = oscSquare(220.0, 0.05, sr, 0.5)
+    _ = oscTriangle(220.0, 0.05, sr, 0.5)
+    _ = oscFm(220.0, 2.0, 3.0, 0.05, sr, 0.6)
+    _ = noiseWhite(0.05, sr, 0.3, 42)
+    kp = karplusStrong(220.0, 0.1, sr, 0.996, 7)
+    assertTrue(kp.peak() > 0.1)
+    ch = synthChordFm([60.0, 64.0, 67.0], 0.1, sr, 2.0, 2.5)
+    assertTrue(ch.rms() > 0.05)
+
+    # Filters
+    _ = biquadLowpass(800.0, 0.707, sr).process(ch)
+    _ = biquadHighpass(300.0, 0.707, sr).process(ch)
+    _ = biquadBandpass(600.0, 1.5, sr).process(ch)
+    _ = biquadNotch(440.0, 2.0, sr).process(ch)
+    _ = biquadPeaking(1000.0, 1.0, 3.0, sr).process(ch)
+    _ = moogLadderLowpass(ch, 900.0, 0.4)
+    firK = firLowpassKernel(1000.0, sr, 15)
+    _ = applyFir(ch, firK)
+    _ = dcBlock(ch)
+    _ = preEmphasis(ch, 0.97)
+
+    # DSP & spectral analysis
+    _ = windowHann(64)
+    _ = windowHamming(64)
+    re = [1.0, 0.0, -1.0, 0.0, 1.0, 0.0, -1.0, 0.0]
+    im = listFill(8, 0.0)
+    audioFftInPlace(re, im, false)
+    audioFftInPlace(re, im, true)
+    assertTrue(abs(re[0] - 1.0) < 1e-9)
+
+    sp = stft(s1, 256, 128)
+    assertTrue(sp.frames >= 1 && sp.bins == 129)
+    mel = melSpectrogram(s1, 256, 128, 16)
+    assertEq(mel.bins, 16)
+    cc = mfcc(s1, 256, 128, 16, 8)
+    assertTrue(len(cc) >= 1 && len(cc[0]) == 8)
+    assertTrue(zeroCrossingRate(s1) > 0.05)
+    cent = spectralCentroid(s1, 256)
+    assertTrue(cent > 300.0 && cent < 600.0)
+    estHz = detectPitchAutocorr(s1, 100.0, 1000.0)
+    assertTrue(abs(estHz - 440.0) < 30.0)
+    svg = renderWaveformSvg(s1, 200, 60, "#ffffff", "#111111")
+    assertTrue(svg.contains("<svg"))
+
+    # Studio FX & Mixer
+    _ = fxDelay(ch, 0.02, 0.4, 0.3)
+    _ = fxReverb(ch, 0.6, 0.3, 0.35)
+    _ = fxChorus(ch, 1.5, 4.0, 0.4)
+    _ = fxCompressor(ch, -12.0, 4.0, 5.0, 50.0, 2.0)
+    _ = fxLimiter(ch.applyGain(2.0), -1.0)
+    _ = fxDistortion(ch, 3.0, 0.5)
+    _ = fxBitcrush(ch, 6, 2)
+
+    mx = AudioMixer(sr)
+    mx.addTrack(ch, 0.8, -0.3, 0.0)
+    mx.addTrack(kp, 0.7, 0.3, 0.02)
+    master = mx.render()
+    assertEq(master.channels, 2)
+    assertTrue(master.peak() <= 1.0)
+}

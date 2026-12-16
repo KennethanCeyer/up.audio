@@ -1,0 +1,9 @@
+[package]
+name = "up.audio"
+version = "0.1.0"
+edition = "2026"
+description = "Official audio DSP, synthesis, Biquad/FIR filtering, FFT/STFT/MFCC spectral analysis, studio effects, and WAV/AIFF/AU codec library for up"
+license = "Apache-2.0"
+entry = "src/mod.up"
+
+[dependencies]

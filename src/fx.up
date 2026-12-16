@@ -1,0 +1,208 @@
+# up.audio: Studio effects (delay, Schroeder reverb, chorus, compressor, limiter, distortion, bitcrusher) and multi-track mixer
+
+import math
+import AudioBuffer, audioNew, AUDIO_TAU, dbToLinear, linearToDb from buffer
+
+func fxDelay(buf: AudioBuffer, delaySec: float, feedback: float, mix: float) -> AudioBuffer {
+    dFrames = max(1, int(round(delaySec * float(buf.sampleRate))))
+    fb = clamp(feedback, 0.0, 0.92)
+    wet = clamp(mix, 0.0, 1.0)
+    dry = 1.0 - wet
+    out = buf.clone()
+    for c in range(buf.channels) {
+        ring = listFill(dFrames, 0.0)
+        pos = 0
+        for f in range(buf.frames) {
+            idx = f * buf.channels + c
+            x = buf.samples[idx]
+            d = ring[pos]
+            ring[pos] = x + d * fb
+            pos = (pos + 1) % dFrames
+            out.samples[idx] = x * dry + d * wet
+        }
+    }
+    return out
+}
+
+func fxReverb(buf: AudioBuffer, roomSize: float, damping: float, wetMix: float) -> AudioBuffer {
+    # Schroeder parallel comb + series all-pass algorithmic reverb
+    srScale = float(buf.sampleRate) / 44100.0
+    combDelays = [int(round(1116.0 * srScale)), int(round(1188.0 * srScale)), int(round(1277.0 * srScale)), int(round(1356.0 * srScale))]
+    apDelays = [int(round(225.0 * srScale)), int(round(556.0 * srScale))]
+    fb = 0.55 + clamp(roomSize, 0.0, 1.0) * 0.35
+    damp = clamp(damping, 0.0, 0.9)
+    wet = clamp(wetMix, 0.0, 1.0)
+    dry = 1.0 - wet
+    out = buf.clone()
+    for c in range(buf.channels) {
+        acc = listFill(buf.frames, 0.0)
+        for ci in range(len(combDelays)) {
+            dl = max(4, combDelays[ci] + c * 23)
+            ring = listFill(dl, 0.0)
+            pos = 0
+            lp = 0.0
+            for f in range(buf.frames) {
+                x = buf.samples[f * buf.channels + c]
+                y = ring[pos]
+                lp = y * (1.0 - damp) + lp * damp
+                ring[pos] = x + lp * fb
+                pos = (pos + 1) % dl
+                acc[f] += y * 0.25
+            }
+        }
+        # Two series all-pass diffusers
+        for ai in range(len(apDelays)) {
+            dl = max(4, apDelays[ai] + c * 11)
+            ring = listFill(dl, 0.0)
+            pos = 0
+            for f in range(buf.frames) {
+                x = acc[f]
+                bufOut = ring[pos]
+                y = -x + bufOut
+                ring[pos] = x + bufOut * 0.5
+                pos = (pos + 1) % dl
+                acc[f] = y
+            }
+        }
+        for f in range(buf.frames) {
+            idx = f * buf.channels + c
+            out.samples[idx] = clamp(buf.samples[idx] * dry + acc[f] * wet, -1.0, 1.0)
+        }
+    }
+    return out
+}
+
+func fxChorus(buf: AudioBuffer, rateHz: float, depthMs: float, mix: float) -> AudioBuffer {
+    baseDelay = 0.015 * float(buf.sampleRate)
+    depthSamples = (depthMs * 0.001) * float(buf.sampleRate)
+    maxBuf = int(ceil(baseDelay + depthSamples)) + 4
+    wet = clamp(mix, 0.0, 1.0)
+    dry = 1.0 - wet
+    out = buf.clone()
+    for c in range(buf.channels) {
+        ring = listFill(maxBuf, 0.0)
+        wPos = 0
+        for f in range(buf.frames) {
+            idx = f * buf.channels + c
+            x = buf.samples[idx]
+            ring[wPos] = x
+            lfo = math.sin(AUDIO_TAU * rateHz * float(f) / float(buf.sampleRate) + float(c) * 1.57)
+            d = baseDelay + depthSamples * 0.5 * (lfo + 1.0)
+            rPos = float(wPos) - d
+            while rPos < 0.0 { rPos += float(maxBuf) }
+            i0 = int(floor(rPos)) % maxBuf
+            i1 = (i0 + 1) % maxBuf
+            frac = rPos - floor(rPos)
+            delayed = ring[i0] * (1.0 - frac) + ring[i1] * frac
+            out.samples[idx] = x * dry + delayed * wet
+            wPos = (wPos + 1) % maxBuf
+        }
+    }
+    return out
+}
+
+func fxCompressor(buf: AudioBuffer, threshDb: float, ratio: float, attackMs: float, releaseMs: float, makeupDb: float) -> AudioBuffer {
+    out = buf.clone()
+    attCoeff = math.exp(-1.0 / max(1.0, attackMs * 0.001 * float(buf.sampleRate)))
+    relCoeff = math.exp(-1.0 / max(1.0, releaseMs * 0.001 * float(buf.sampleRate)))
+    makeup = dbToLinear(makeupDb)
+    env = 0.0
+    for f in range(buf.frames) {
+        pk = 0.0
+        for c in range(buf.channels) {
+            v = abs(buf.samples[f * buf.channels + c])
+            if v > pk { pk = v }
+        }
+        if pk > env { env = attCoeff * env + (1.0 - attCoeff) * pk }
+        else { env = relCoeff * env + (1.0 - relCoeff) * pk }
+        envDb = linearToDb(env)
+        gainDb = 0.0
+        if envDb > threshDb {
+            gainDb = (threshDb - envDb) * (1.0 - 1.0 / max(1.0, ratio))
+        }
+        g = dbToLinear(gainDb) * makeup
+        for c in range(buf.channels) {
+            idx = f * buf.channels + c
+            out.samples[idx] = clamp(buf.samples[idx] * g, -1.0, 1.0)
+        }
+    }
+    return out
+}
+
+func fxLimiter(buf: AudioBuffer, ceilingDb: float) -> AudioBuffer {
+    ceilLin = dbToLinear(ceilingDb)
+    out = buf.clone()
+    for i in range(len(out.samples)) {
+        v = out.samples[i]
+        if v > ceilLin { out.samples[i] = ceilLin }
+        else if v < -ceilLin { out.samples[i] = -ceilLin }
+    }
+    return out
+}
+
+func fxDistortion(buf: AudioBuffer, drive: float, mix: float) -> AudioBuffer {
+    wet = clamp(mix, 0.0, 1.0)
+    dry = 1.0 - wet
+    out = buf.clone()
+    for i in range(len(out.samples)) {
+        x = buf.samples[i]
+        e2 = math.exp(2.0 * clamp(x * drive, -10.0, 10.0))
+        shaped = (e2 - 1.0) / (e2 + 1.0)
+        out.samples[i] = x * dry + shaped * wet
+    }
+    return out
+}
+
+func fxBitcrush(buf: AudioBuffer, bitDepth: int, holdFrames: int) -> AudioBuffer {
+    levels = pow(2.0, float(clamp(bitDepth, 2, 16) - 1))
+    hold = max(1, holdFrames)
+    out = buf.clone()
+    for c in range(buf.channels) {
+        held = 0.0
+        for f in range(buf.frames) {
+            if f % hold == 0 {
+                x = buf.samples[f * buf.channels + c]
+                held = round(x * levels) / levels
+            }
+            out.samples[f * buf.channels + c] = held
+        }
+    }
+    return out
+}
+
+class AudioMixer {
+    sampleRate: int
+    tracks: List<AudioBuffer>
+    gains: List<float>
+    pans: List<float>
+    offsets: List<int>
+
+    func init(sr: int) {
+        this.sampleRate = sr
+        this.tracks = List<AudioBuffer>()
+        this.gains = List<float>()
+        this.pans = List<float>()
+        this.offsets = List<int>()
+    }
+
+    func addTrack(buf: AudioBuffer, gain: float, pan: float, offsetSec: float) -> nil {
+        this.tracks.push(buf)
+        this.gains.push(gain)
+        this.pans.push(pan)
+        this.offsets.push(int(round(offsetSec * float(this.sampleRate))))
+    }
+
+    func render() -> AudioBuffer {
+        maxFrames = 1
+        for i in range(len(this.tracks)) {
+            en = this.offsets[i] + this.tracks[i].frames
+            if en > maxFrames { maxFrames = en }
+        }
+        master = audioNew(maxFrames, 2, this.sampleRate)
+        for i in range(len(this.tracks)) {
+            st = this.tracks[i].toStereo(this.pans[i])
+            master = master.mixAt(st, this.offsets[i], this.gains[i])
+        }
+        return fxLimiter(master, -0.5)
+    }
+}

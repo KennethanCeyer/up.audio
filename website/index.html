@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>up.audio | Audio DSP, Synthesis, Biquad/Moog/FIR Filters, Spectral Analysis & Studio FX for up</title>
+  <meta name="description" content="Official first-party upkg package for multi-channel audio buffers, PolyBLEP/FM/Karplus-Strong synthesis, RBJ Biquad & Moog 4-pole filters, FFT/STFT/Mel-Spectrogram/MFCC, pitch detection, Schroeder reverb, dynamics, multi-track mixing, and WAV/AU/.upaud codecs." />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="canonical" href="https://audio.uplang.dev/" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    (function(){
+      try {
+        var saved = localStorage.getItem("audio-theme");
+        var dark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+        document.documentElement.setAttribute("data-theme", (saved === "light" || saved === "dark") ? saved : (dark ? "dark" : "light"));
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <div id="root"><!--SSR_OUTLET--></div>
+</body>
+</html>

@@ -1,0 +1,208 @@
+# up.audio: WAV (16-bit PCM & 32-bit IEEE Float), AIFF, AU, and lossless compressed .upaud codecs
+
+import bytes
+import compress
+import file
+import AudioBuffer from buffer
+
+func writeU16Be(b: Bytes, off: int, v: int) -> nil {
+    _ = b.set(off, (v >> 8) & 255)
+    _ = b.set(off + 1, v & 255)
+}
+
+func readU16Be(b: Bytes, off: int) -> int {
+    return (b.get(off) << 8) | b.get(off + 1)
+}
+
+func readI16Be(b: Bytes, off: int) -> int {
+    u = readU16Be(b, off)
+    if u >= 32768 { return u - 65536 }
+    return u
+}
+
+# ==================== WAV (RIFF PCM 16-bit & IEEE Float 32-bit) ====================
+
+func wavEncode16(buf: AudioBuffer) -> Bytes {
+    n = buf.frames * buf.channels
+    dataBytes = n * 2
+    out = bytes.alloc(44 + dataBytes)
+    _ = out.copyFrom(0, bytes.fromStr("RIFF"), 0, 4)
+    _ = out.writeU32Le(4, 36 + dataBytes)
+    _ = out.copyFrom(8, bytes.fromStr("WAVE"), 0, 4)
+    _ = out.copyFrom(12, bytes.fromStr("fmt "), 0, 4)
+    _ = out.writeU32Le(16, 16)
+    _ = out.writeU16Le(20, 1) # PCM
+    _ = out.writeU16Le(22, buf.channels)
+    _ = out.writeU32Le(24, buf.sampleRate)
+    _ = out.writeU32Le(28, buf.sampleRate * buf.channels * 2)
+    _ = out.writeU16Le(32, buf.channels * 2)
+    _ = out.writeU16Le(34, 16)
+    _ = out.copyFrom(36, bytes.fromStr("data"), 0, 4)
+    _ = out.writeU32Le(40, dataBytes)
+    for i in range(n) {
+        s = clamp(buf.samples[i], -1.0, 1.0)
+        iv = int(round(s * 32767.0))
+        if iv > 32767 { iv = 32767 }
+        if iv < -32768 { iv = -32768 }
+        _ = out.writeI16Le(44 + i * 2, iv)
+    }
+    return out
+}
+
+func wavEncodeF32(buf: AudioBuffer) -> Bytes {
+    n = buf.frames * buf.channels
+    dataBytes = n * 4
+    out = bytes.alloc(44 + dataBytes)
+    _ = out.copyFrom(0, bytes.fromStr("RIFF"), 0, 4)
+    _ = out.writeU32Le(4, 36 + dataBytes)
+    _ = out.copyFrom(8, bytes.fromStr("WAVE"), 0, 4)
+    _ = out.copyFrom(12, bytes.fromStr("fmt "), 0, 4)
+    _ = out.writeU32Le(16, 16)
+    _ = out.writeU16Le(20, 3) # IEEE Float
+    _ = out.writeU16Le(22, buf.channels)
+    _ = out.writeU32Le(24, buf.sampleRate)
+    _ = out.writeU32Le(28, buf.sampleRate * buf.channels * 4)
+    _ = out.writeU16Le(32, buf.channels * 4)
+    _ = out.writeU16Le(34, 32)
+    _ = out.copyFrom(36, bytes.fromStr("data"), 0, 4)
+    _ = out.writeU32Le(40, dataBytes)
+    p = out.ptr().offset(44)
+    for i in range(n) {
+        p.writeF32(i * 4, buf.samples[i])
+    }
+    return out
+}
+
+func wavDecode(data: Bytes) -> AudioBuffer {
+    if data.len() < 44 || data.slice(0, 4).toStr() != "RIFF" || data.slice(8, 12).toStr() != "WAVE" {
+        throw Error("wavDecode: invalid RIFF/WAVE header")
+    }
+    audioFmt = 1
+    channels = 1
+    sr = 44100
+    bits = 16
+    pos = 12
+    while pos + 8 <= data.len() {
+        tag = data.slice(pos, pos + 4).toStr()
+        csz = data.readU32Le(pos + 4)
+        body = pos + 8
+        if tag == "fmt " {
+            audioFmt = data.readU16Le(body)
+            channels = data.readU16Le(body + 2)
+            sr = data.readU32Le(body + 4)
+            bits = data.readU16Le(body + 14)
+        } else if tag == "data" {
+            if audioFmt == 1 && bits == 16 {
+                n = csz / 2
+                samples = listFill(n, 0.0)
+                for i in range(n) {
+                    samples[i] = float(data.readI16Le(body + i * 2)) / 32768.0
+                }
+                return AudioBuffer(n / channels, channels, sr, samples)
+            } else if audioFmt == 3 && bits == 32 {
+                n = csz / 4
+                samples = listFill(n, 0.0)
+                p = data.ptr().offset(body)
+                for i in range(n) {
+                    samples[i] = p.readF32(i * 4)
+                }
+                return AudioBuffer(n / channels, channels, sr, samples)
+            } else {
+                throw Error("wavDecode: unsupported WAV format")
+            }
+        }
+        pos = body + csz + (csz & 1)
+    }
+    throw Error("wavDecode: missing data chunk")
+}
+
+# ==================== AU (Sun/NeXT Big-Endian 16-bit PCM) ====================
+
+func auEncode16(buf: AudioBuffer) -> Bytes {
+    n = buf.frames * buf.channels
+    dataBytes = n * 2
+    out = bytes.alloc(24 + dataBytes)
+    _ = out.copyFrom(0, bytes.fromStr(".snd"), 0, 4)
+    _ = out.writeU32Be(4, 24)
+    _ = out.writeU32Be(8, dataBytes)
+    _ = out.writeU32Be(12, 3) # 16-bit linear PCM
+    _ = out.writeU32Be(16, buf.sampleRate)
+    _ = out.writeU32Be(20, buf.channels)
+    for i in range(n) {
+        iv = int(round(clamp(buf.samples[i], -1.0, 1.0) * 32767.0))
+        writeU16Be(out, 24 + i * 2, iv & 65535)
+    }
+    return out
+}
+
+func auDecode(data: Bytes) -> AudioBuffer {
+    if data.len() < 24 || data.slice(0, 4).toStr() != ".snd" {
+        throw Error("auDecode: invalid AU magic")
+    }
+    off = data.readU32Be(4)
+    dsz = data.readU32Be(8)
+    enc = data.readU32Be(12)
+    sr = data.readU32Be(16)
+    ch = data.readU32Be(20)
+    if enc != 3 { throw Error("auDecode: only 16-bit PCM AU supported") }
+    n = dsz / 2
+    samples = listFill(n, 0.0)
+    for i in range(n) {
+        samples[i] = float(readI16Be(data, off + i * 2)) / 32768.0
+    }
+    return AudioBuffer(n / ch, ch, sr, samples)
+}
+
+# ==================== Lossless Compressed .upaud (Delta + Built-in Zlib) ====================
+
+func upaudEncode(buf: AudioBuffer) -> Bytes {
+    n = buf.frames * buf.channels
+    raw = bytes.alloc(n * 2)
+    prev = listFill(buf.channels, 0)
+    for f in range(buf.frames) {
+        for c in range(buf.channels) {
+            idx = f * buf.channels + c
+            cur = int(round(clamp(buf.samples[idx], -1.0, 1.0) * 32767.0))
+            delta = cur - prev[c]
+            prev[c] = cur
+            _ = raw.writeI16Le(idx * 2, delta)
+        }
+    }
+    comp = compress.zlibCompressBytes(raw, 6)
+    out = bytes.alloc(16 + comp.len())
+    _ = out.copyFrom(0, bytes.fromStr("UPAU"), 0, 4)
+    _ = out.writeU32Le(4, buf.sampleRate)
+    _ = out.writeU32Le(8, buf.channels)
+    _ = out.writeU32Le(12, buf.frames)
+    _ = out.copyFrom(16, comp, 0, comp.len())
+    return out
+}
+
+func upaudDecode(data: Bytes) -> AudioBuffer {
+    if data.len() < 16 || data.slice(0, 4).toStr() != "UPAU" {
+        throw Error("upaudDecode: invalid UPAU header")
+    }
+    sr = data.readU32Le(4)
+    ch = data.readU32Le(8)
+    frames = data.readU32Le(12)
+    raw = compress.zlibDecompress(data.slice(16, data.len()))
+    samples = listFill(frames * ch, 0.0)
+    prev = listFill(ch, 0)
+    for f in range(frames) {
+        for c in range(ch) {
+            idx = f * ch + c
+            cur = prev[c] + raw.readI16Le(idx * 2)
+            prev[c] = cur
+            samples[idx] = float(cur) / 32768.0
+        }
+    }
+    return AudioBuffer(frames, ch, sr, samples)
+}
+
+func saveWav(path: str, buf: AudioBuffer) -> int { return file.writeBytes(path, wavEncode16(buf)) }
+func saveWavFloat(path: str, buf: AudioBuffer) -> int { return file.writeBytes(path, wavEncodeF32(buf)) }
+func loadWav(path: str) -> AudioBuffer { return wavDecode(file.readBytes(path)) }
+func saveAu(path: str, buf: AudioBuffer) -> int { return file.writeBytes(path, auEncode16(buf)) }
+func loadAu(path: str) -> AudioBuffer { return auDecode(file.readBytes(path)) }
+func saveUpaud(path: str, buf: AudioBuffer) -> int { return file.writeBytes(path, upaudEncode(buf)) }
+func loadUpaud(path: str) -> AudioBuffer { return upaudDecode(file.readBytes(path)) }

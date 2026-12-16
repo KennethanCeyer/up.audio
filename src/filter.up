@@ -1,0 +1,167 @@
+# up.audio: RBJ Biquad IIR filters, Moog 4-pole ladder filter, windowed-sinc FIR filters, DC blocker, and pre-emphasis
+
+import math
+import AudioBuffer, AUDIO_PI, AUDIO_TAU, dbToLinear from buffer
+
+class BiquadFilter {
+    b0: float
+    b1: float
+    b2: float
+    a1: float
+    a2: float
+
+    func init(b0: float, b1: float, b2: float, a0: float, a1: float, a2: float) {
+        inv = 1.0 / a0
+        this.b0 = b0 * inv
+        this.b1 = b1 * inv
+        this.b2 = b2 * inv
+        this.a1 = a1 * inv
+        this.a2 = a2 * inv
+    }
+
+    func process(buf: AudioBuffer) -> AudioBuffer {
+        out = buf.clone()
+        for c in range(buf.channels) {
+            z1 = 0.0
+            z2 = 0.0
+            for f in range(buf.frames) {
+                idx = f * buf.channels + c
+                x = buf.samples[idx]
+                y = this.b0 * x + z1
+                z1 = this.b1 * x - this.a1 * y + z2
+                z2 = this.b2 * x - this.a2 * y
+                out.samples[idx] = y
+            }
+        }
+        return out
+    }
+}
+
+func biquadLowpass(cutoffHz: float, q: float, sr: int) -> BiquadFilter {
+    w0 = AUDIO_TAU * cutoffHz / float(sr)
+    cw = math.cos(w0)
+    alpha = math.sin(w0) / (2.0 * max(0.05, q))
+    return BiquadFilter(0.5 * (1.0 - cw), 1.0 - cw, 0.5 * (1.0 - cw), 1.0 + alpha, -2.0 * cw, 1.0 - alpha)
+}
+
+func biquadHighpass(cutoffHz: float, q: float, sr: int) -> BiquadFilter {
+    w0 = AUDIO_TAU * cutoffHz / float(sr)
+    cw = math.cos(w0)
+    alpha = math.sin(w0) / (2.0 * max(0.05, q))
+    return BiquadFilter(0.5 * (1.0 + cw), -(1.0 + cw), 0.5 * (1.0 + cw), 1.0 + alpha, -2.0 * cw, 1.0 - alpha)
+}
+
+func biquadBandpass(centerHz: float, q: float, sr: int) -> BiquadFilter {
+    w0 = AUDIO_TAU * centerHz / float(sr)
+    cw = math.cos(w0)
+    alpha = math.sin(w0) / (2.0 * max(0.05, q))
+    return BiquadFilter(alpha, 0.0, -alpha, 1.0 + alpha, -2.0 * cw, 1.0 - alpha)
+}
+
+func biquadNotch(centerHz: float, q: float, sr: int) -> BiquadFilter {
+    w0 = AUDIO_TAU * centerHz / float(sr)
+    cw = math.cos(w0)
+    alpha = math.sin(w0) / (2.0 * max(0.05, q))
+    return BiquadFilter(1.0, -2.0 * cw, 1.0, 1.0 + alpha, -2.0 * cw, 1.0 - alpha)
+}
+
+func biquadPeaking(centerHz: float, q: float, gainDb: float, sr: int) -> BiquadFilter {
+    a = pow(10.0, gainDb / 40.0)
+    w0 = AUDIO_TAU * centerHz / float(sr)
+    cw = math.cos(w0)
+    alpha = math.sin(w0) / (2.0 * max(0.05, q))
+    return BiquadFilter(1.0 + alpha * a, -2.0 * cw, 1.0 - alpha * a, 1.0 + alpha / a, -2.0 * cw, 1.0 - alpha / a)
+}
+
+func moogLadderLowpass(buf: AudioBuffer, cutoffHz: float, resonance: float) -> AudioBuffer {
+    out = buf.clone()
+    fc = clamp(cutoffHz / float(buf.sampleRate), 0.001, 0.45)
+    f = fc * 1.16
+    fb = clamp(resonance, 0.0, 0.95) * 4.0 * (1.0 - 0.15 * f * f)
+    for c in range(buf.channels) {
+        s1 = 0.0; s2 = 0.0; s3 = 0.0; s4 = 0.0
+        for i in range(buf.frames) {
+            idx = i * buf.channels + c
+            x = buf.samples[idx] - fb * s4
+            x *= 0.35013 * (f * f) * (f * f)
+            s1 = x + 0.3 * s1 + (1.0 - f) * s1
+            s2 = s1 + 0.3 * s2 + (1.0 - f) * s2
+            s3 = s2 + 0.3 * s3 + (1.0 - f) * s3
+            s4 = s3 + 0.3 * s4 + (1.0 - f) * s4
+            out.samples[idx] = clamp(s4, -1.0, 1.0)
+        }
+    }
+    return out
+}
+
+func firLowpassKernel(cutoffHz: float, sr: int, taps: int) -> List<float> {
+    m = taps
+    if m % 2 == 0 { m += 1 }
+    fc = cutoffHz / float(sr)
+    half = m / 2
+    k = listFill(m, 0.0)
+    tot = 0.0
+    for i in range(m) {
+        n = float(i - half)
+        sinc = 2.0 * fc
+        if abs(n) > 1e-9 {
+            sinc = math.sin(AUDIO_TAU * fc * n) / (AUDIO_PI * n)
+        }
+        win = 0.54 - 0.46 * math.cos(AUDIO_TAU * float(i) / float(m - 1))
+        k[i] = sinc * win
+        tot += k[i]
+    }
+    for i in range(m) { k[i] /= tot }
+    return k
+}
+
+func applyFir(buf: AudioBuffer, kernel: List<float>) -> AudioBuffer {
+    out = buf.clone()
+    m = len(kernel)
+    half = m / 2
+    for c in range(buf.channels) {
+        for f in range(buf.frames) {
+            acc = 0.0
+            for j in range(m) {
+                sf = f + j - half
+                if sf >= 0 && sf < buf.frames {
+                    acc += buf.samples[sf * buf.channels + c] * kernel[j]
+                }
+            }
+            out.samples[f * buf.channels + c] = acc
+        }
+    }
+    return out
+}
+
+func dcBlock(buf: AudioBuffer) -> AudioBuffer {
+    out = buf.clone()
+    r = 0.995
+    for c in range(buf.channels) {
+        prevX = 0.0
+        prevY = 0.0
+        for f in range(buf.frames) {
+            idx = f * buf.channels + c
+            x = buf.samples[idx]
+            y = x - prevX + r * prevY
+            prevX = x
+            prevY = y
+            out.samples[idx] = y
+        }
+    }
+    return out
+}
+
+func preEmphasis(buf: AudioBuffer, coeff: float) -> AudioBuffer {
+    out = buf.clone()
+    for c in range(buf.channels) {
+        prev = 0.0
+        for f in range(buf.frames) {
+            idx = f * buf.channels + c
+            x = buf.samples[idx]
+            out.samples[idx] = x - coeff * prev
+            prev = x
+        }
+    }
+    return out
+}

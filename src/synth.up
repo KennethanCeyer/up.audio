@@ -1,0 +1,165 @@
+# up.audio: PolyBLEP oscillators, FM/additive synthesis, Karplus-Strong plucked string, noise, ADSR envelopes, and chords
+
+import math
+import AudioBuffer, audioFromMono, AUDIO_TAU from buffer
+
+func midiToFreq(note: float) -> float {
+    return 440.0 * pow(2.0, (note - 69.0) / 12.0)
+}
+
+func freqToMidi(hz: float) -> float {
+    return 69.0 + 12.0 * math.log2(hz / 440.0)
+}
+
+func polyBlep(t: float, dt: float) -> float {
+    if t < dt {
+        u = t / dt
+        return u + u - u * u - 1.0
+    }
+    if t > 1.0 - dt {
+        u = (t - 1.0) / dt
+        return u * u + u + u + 1.0
+    }
+    return 0.0
+}
+
+func oscSine(freq: float, duration: float, sr: int, amp: float) -> AudioBuffer {
+    n = int(round(duration * float(sr)))
+    out = listFill(n, 0.0)
+    inc = AUDIO_TAU * freq / float(sr)
+    for i in range(n) {
+        out[i] = amp * math.sin(inc * float(i))
+    }
+    return audioFromMono(out, sr)
+}
+
+func oscSaw(freq: float, duration: float, sr: int, amp: float) -> AudioBuffer {
+    n = int(round(duration * float(sr)))
+    out = listFill(n, 0.0)
+    dt = freq / float(sr)
+    phase = 0.0
+    for i in range(n) {
+        v = 2.0 * phase - 1.0 - polyBlep(phase, dt)
+        out[i] = amp * v
+        phase += dt
+        if phase >= 1.0 { phase -= 1.0 }
+    }
+    return audioFromMono(out, sr)
+}
+
+func oscSquare(freq: float, duration: float, sr: int, amp: float) -> AudioBuffer {
+    n = int(round(duration * float(sr)))
+    out = listFill(n, 0.0)
+    dt = freq / float(sr)
+    phase = 0.0
+    for i in range(n) {
+        v = 1.0
+        if phase >= 0.5 { v = -1.0 }
+        v += polyBlep(phase, dt)
+        p2 = phase + 0.5
+        if p2 >= 1.0 { p2 -= 1.0 }
+        v -= polyBlep(p2, dt)
+        out[i] = amp * v
+        phase += dt
+        if phase >= 1.0 { phase -= 1.0 }
+    }
+    return audioFromMono(out, sr)
+}
+
+func oscTriangle(freq: float, duration: float, sr: int, amp: float) -> AudioBuffer {
+    n = int(round(duration * float(sr)))
+    out = listFill(n, 0.0)
+    dt = freq / float(sr)
+    phase = 0.0
+    for i in range(n) {
+        v = 4.0 * abs(phase - 0.5) - 1.0
+        out[i] = amp * v
+        phase += dt
+        if phase >= 1.0 { phase -= 1.0 }
+    }
+    return audioFromMono(out, sr)
+}
+
+func oscFm(carrierHz: float, modRatio: float, modIndex: float, duration: float, sr: int, amp: float) -> AudioBuffer {
+    n = int(round(duration * float(sr)))
+    out = listFill(n, 0.0)
+    modHz = carrierHz * modRatio
+    for i in range(n) {
+        t = float(i) / float(sr)
+        env = math.exp(-3.0 * t / max(0.05, duration))
+        mod = modIndex * env * math.sin(AUDIO_TAU * modHz * t)
+        out[i] = amp * math.sin(AUDIO_TAU * carrierHz * t + mod)
+    }
+    return audioFromMono(out, sr)
+}
+
+func noiseWhite(duration: float, sr: int, amp: float, seed: int) -> AudioBuffer {
+    n = int(round(duration * float(sr)))
+    out = listFill(n, 0.0)
+    st = seed
+    if st == 0 { st = 1234567 }
+    for i in range(n) {
+        st = (st * 1103515245 + 12345) & 2147483647
+        u = float(st) / 1073741824.0 - 1.0
+        out[i] = amp * u
+    }
+    return audioFromMono(out, sr)
+}
+
+func karplusStrong(freq: float, duration: float, sr: int, decay: float, seed: int) -> AudioBuffer {
+    n = int(round(duration * float(sr)))
+    delayLen = max(2, int(round(float(sr) / max(20.0, freq))))
+    ring = listFill(delayLen, 0.0)
+    st = seed + 918273
+    for i in range(delayLen) {
+        st = (st * 1103515245 + 12345) & 2147483647
+        ring[i] = float(st) / 1073741824.0 - 1.0
+    }
+    out = listFill(n, 0.0)
+    idx = 0
+    for i in range(n) {
+        nxt = (idx + 1) % delayLen
+        cur = ring[idx]
+        out[i] = cur
+        ring[idx] = 0.5 * decay * (cur + ring[nxt])
+        idx = nxt
+    }
+    return audioFromMono(out, sr)
+}
+
+func applyAdsr(buf: AudioBuffer, attack: float, decay: float, sustain: float, release: float) -> AudioBuffer {
+    out = buf.clone()
+    sr = float(buf.sampleRate)
+    aN = max(1, int(round(attack * sr)))
+    dN = max(1, int(round(decay * sr)))
+    rN = max(1, int(round(release * sr)))
+    rStart = max(aN + dN, buf.frames - rN)
+    for i in range(buf.frames) {
+        g = sustain
+        if i < aN {
+            g = float(i) / float(aN)
+        } else if i < aN + dN {
+            t = float(i - aN) / float(dN)
+            g = 1.0 - (1.0 - sustain) * t
+        } else if i >= rStart {
+            t = float(i - rStart) / float(max(1, buf.frames - rStart))
+            g = sustain * (1.0 - t)
+        }
+        for c in range(buf.channels) {
+            out.samples[i * buf.channels + c] *= g
+        }
+    }
+    return out
+}
+
+func synthChordFm(midiNotes: List<float>, duration: float, sr: int, modRatio: float, modIndex: float) -> AudioBuffer {
+    n = int(round(duration * float(sr)))
+    acc = listFill(n, 0.0)
+    scale = 0.8 / float(max(1, len(midiNotes)))
+    for k in range(len(midiNotes)) {
+        hz = midiToFreq(midiNotes[k])
+        voice = applyAdsr(oscFm(hz, modRatio, modIndex, duration, sr, scale), 0.015, 0.15, 0.65, 0.25)
+        for i in range(n) { acc[i] += voice.samples[i] }
+    }
+    return audioFromMono(acc, sr)
+}

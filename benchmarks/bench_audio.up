@@ -1,0 +1,24 @@
+import time
+import os
+import mod
+
+func main() {
+    sr = 44100
+    t0 = time.nowUs()
+    s = oscFm(440.0, 2.0, 3.0, 2.0, sr, 0.7)
+    t1 = time.nowUs()
+    flt = biquadLowpass(1200.0, 0.707, sr).process(s)
+    for i in range(4) { flt = biquadLowpass(1200.0, 0.707, sr).process(s) }
+    t2 = time.nowUs()
+    sp = stft(s, 1024, 512)
+    for i in range(4) { sp = stft(s, 1024, 512) }
+    t3 = time.nowUs()
+    rv = fxReverb(s, 0.7, 0.3, 0.35)
+    t4 = time.nowUs()
+    rss = float(os.rssBytes()) / (1024.0 * 1024.0)
+    print("UP_AUD_FM_2S_MS", formatFloat(float(t1 - t0) / 1000.0, 2))
+    print("UP_AUD_BIQUAD_2S_MS", formatFloat(float(t2 - t1) / 5000.0, 2))
+    print("UP_AUD_STFT_2S_MS", formatFloat(float(t3 - t2) / 5000.0, 2))
+    print("UP_AUD_REVERB_2S_MS", formatFloat(float(t4 - t3) / 1000.0, 2))
+    print("UP_AUD_RSS_MB", formatFloat(rss, 1), "FRAMES", sp.frames, "PEAK", formatFloat(rv.peak(), 2))
+}

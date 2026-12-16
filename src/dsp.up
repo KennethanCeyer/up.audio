@@ -1,0 +1,245 @@
+# up.audio: Windowing, Radix-2 FFT/IFFT, STFT, Mel-Spectrogram, MFCC, pitch detection, and SVG waveform/spectrogram rendering
+
+import math
+import file
+import AudioBuffer, AUDIO_PI, AUDIO_TAU, linearToDb from buffer
+
+func windowHann(n: int) -> List<float> {
+    out = listFill(n, 0.0)
+    if n <= 1 { return [1.0] }
+    for i in range(n) {
+        out[i] = 0.5 * (1.0 - math.cos(AUDIO_TAU * float(i) / float(n - 1)))
+    }
+    return out
+}
+
+func windowHamming(n: int) -> List<float> {
+    out = listFill(n, 0.0)
+    if n <= 1 { return [1.0] }
+    for i in range(n) {
+        out[i] = 0.54 - 0.46 * math.cos(AUDIO_TAU * float(i) / float(n - 1))
+    }
+    return out
+}
+
+func audioFftInPlace(re: List<float>, im: List<float>, inverse: bool) -> nil {
+    n = len(re)
+    if n <= 1 { return }
+    j = 0
+    for i in range(1, n) {
+        bit = n >> 1
+        while (j & bit) != 0 { j = j ^ bit; bit = bit >> 1 }
+        j = j ^ bit
+        if i < j {
+            tr = re[i]; re[i] = re[j]; re[j] = tr
+            ti = im[i]; im[i] = im[j]; im[j] = ti
+        }
+    }
+    sgn = -AUDIO_TAU
+    if inverse { sgn = AUDIO_TAU }
+    sz = 2
+    while sz <= n {
+        half = sz >> 1
+        ang = sgn / float(sz)
+        wlRe = math.cos(ang)
+        wlIm = math.sin(ang)
+        i = 0
+        while i < n {
+            wRe = 1.0; wIm = 0.0
+            for k in range(half) {
+                ur = re[i + k]; ui = im[i + k]
+                vr = re[i + k + half]; vi = im[i + k + half]
+                tr = wRe * vr - wIm * vi
+                ti = wRe * vi + wIm * vr
+                re[i + k] = ur + tr; im[i + k] = ui + ti
+                re[i + k + half] = ur - tr; im[i + k + half] = ui - ti
+                nr = wRe * wlRe - wIm * wlIm
+                wIm = wRe * wlIm + wIm * wlRe
+                wRe = nr
+            }
+            i += sz
+        }
+        sz = sz << 1
+    }
+    if inverse {
+        inv = 1.0 / float(n)
+        for i in range(n) { re[i] *= inv; im[i] *= inv }
+    }
+}
+
+class Spectrogram {
+    frames: int
+    bins: int
+    sampleRate: int
+    nFft: int
+    hopSize: int
+    mag: List<float>
+
+    func init(frames: int, bins: int, sr: int, nFft: int, hop: int, mag: List<float>) {
+        this.frames = frames
+        this.bins = bins
+        this.sampleRate = sr
+        this.nFft = nFft
+        this.hopSize = hop
+        this.mag = mag
+    }
+
+    func at(frame: int, bin: int) -> float {
+        return this.mag[frame * this.bins + bin]
+    }
+}
+
+func stft(buf: AudioBuffer, nFft: int, hopSize: int) -> Spectrogram {
+    mono = buf.toMono()
+    win = windowHann(nFft)
+    bins = nFft / 2 + 1
+    nFrames = 1
+    if mono.frames > nFft {
+        nFrames = (mono.frames - nFft) / hopSize + 1
+    }
+    mag = listFill(nFrames * bins, 0.0)
+    for fi in range(nFrames) {
+        start = fi * hopSize
+        re = listFill(nFft, 0.0)
+        im = listFill(nFft, 0.0)
+        for k in range(nFft) {
+            if start + k < mono.frames {
+                re[k] = mono.samples[start + k] * win[k]
+            }
+        }
+        audioFftInPlace(re, im, false)
+        for b in range(bins) {
+            mag[fi * bins + b] = sqrt(re[b] * re[b] + im[b] * im[b])
+        }
+    }
+    return Spectrogram(nFrames, bins, buf.sampleRate, nFft, hopSize, mag)
+}
+
+func hzToMel(hz: float) -> float {
+    return 2595.0 * math.log10(1.0 + hz / 700.0)
+}
+
+func melToHz(mel: float) -> float {
+    return 700.0 * (pow(10.0, mel / 2595.0) - 1.0)
+}
+
+func melSpectrogram(buf: AudioBuffer, nFft: int, hopSize: int, nMels: int) -> Spectrogram {
+    sp = stft(buf, nFft, hopSize)
+    melMin = hzToMel(0.0)
+    melMax = hzToMel(float(buf.sampleRate) * 0.5)
+    pts = listFill(nMels + 2, 0)
+    for i in range(nMels + 2) {
+        m = melMin + (melMax - melMin) * float(i) / float(nMels + 1)
+        hz = melToHz(m)
+        pts[i] = int(floor(float(nFft + 1) * hz / float(buf.sampleRate)))
+        if pts[i] >= sp.bins { pts[i] = sp.bins - 1 }
+    }
+    out = listFill(sp.frames * nMels, 0.0)
+    for fi in range(sp.frames) {
+        for m in range(nMels) {
+            bL = pts[m]; bC = pts[m + 1]; bR = pts[m + 2]
+            acc = 0.0
+            for b in range(bL, bC) {
+                wt = float(b - bL) / float(max(1, bC - bL))
+                p = sp.at(fi, b)
+                acc += p * p * wt
+            }
+            for b in range(bC, bR + 1) {
+                wt = float(bR - b) / float(max(1, bR - bC))
+                p = sp.at(fi, b)
+                acc += p * p * wt
+            }
+            out[fi * nMels + m] = math.log(acc + 1e-10)
+        }
+    }
+    return Spectrogram(sp.frames, nMels, buf.sampleRate, nFft, hopSize, out)
+}
+
+func mfcc(buf: AudioBuffer, nFft: int, hopSize: int, nMels: int, nMfcc: int) -> List<List<float>> {
+    mel = melSpectrogram(buf, nFft, hopSize, nMels)
+    res = List<List<float>>()
+    for fi in range(mel.frames) {
+        row = listFill(nMfcc, 0.0)
+        for k in range(nMfcc) {
+            acc = 0.0
+            for m in range(nMels) {
+                acc += mel.at(fi, m) * math.cos(AUDIO_PI * float(k) * (float(m) + 0.5) / float(nMels))
+            }
+            row[k] = acc
+        }
+        res.push(row)
+    }
+    return res
+}
+
+func zeroCrossingRate(buf: AudioBuffer) -> float {
+    mono = buf.toMono()
+    if mono.frames < 2 { return 0.0 }
+    crossings = 0
+    for i in range(1, mono.frames) {
+        if (mono.samples[i - 1] >= 0.0) != (mono.samples[i] >= 0.0) {
+            crossings += 1
+        }
+    }
+    return float(crossings) / float(mono.frames - 1)
+}
+
+func spectralCentroid(buf: AudioBuffer, nFft: int) -> float {
+    sp = stft(buf, nFft, nFft)
+    num = 0.0
+    den = 0.0
+    for b in range(sp.bins) {
+        hz = float(b) * float(buf.sampleRate) / float(nFft)
+        m = sp.at(0, b)
+        num += hz * m
+        den += m
+    }
+    if den < 1e-12 { return 0.0 }
+    return num / den
+}
+
+func detectPitchAutocorr(buf: AudioBuffer, minHz: float, maxHz: float) -> float {
+    mono = buf.toMono()
+    minLag = max(2, int(floor(float(buf.sampleRate) / maxHz)))
+    maxLag = min(mono.frames / 2, int(ceil(float(buf.sampleRate) / minHz)))
+    bestLag = minLag
+    bestCorr = -1e18
+    for lag in range(minLag, maxLag + 1) {
+        corr = 0.0
+        lim = mono.frames - lag
+        if lim > 2048 { lim = 2048 }
+        for i in range(lim) {
+            corr += mono.samples[i] * mono.samples[i + lag]
+        }
+        if corr > bestCorr { bestCorr = corr; bestLag = lag }
+    }
+    return float(buf.sampleRate) / float(bestLag)
+}
+
+func renderWaveformSvg(buf: AudioBuffer, width: int, height: int, strokeHex: str, bgHex: str) -> str {
+    mono = buf.toMono()
+    sb = StrBuf()
+    sb.append("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 " + str(width) + " " + str(height) + "\" width=\"" + str(width) + "\" height=\"" + str(height) + "\">\n")
+    sb.append("<rect width=\"" + str(width) + "\" height=\"" + str(height) + "\" fill=\"" + bgHex + "\" rx=\"6\" />\n")
+    mid = float(height) * 0.5
+    sb.append("<line x1=\"0\" y1=\"" + formatFloat(mid, 1) + "\" x2=\"" + str(width) + "\" y2=\"" + formatFloat(mid, 1) + "\" stroke=\"#333333\" stroke-width=\"1\" stroke-dasharray=\"3,3\" />\n")
+    if mono.frames > 0 {
+        step = max(1, mono.frames / width)
+        for x in range(width) {
+            st = x * step
+            en = min(mono.frames, st + step)
+            lo = 0.0; hi = 0.0
+            for i in range(st, en) {
+                v = mono.samples[i]
+                if v < lo { lo = v }
+                if v > hi { hi = v }
+            }
+            y1 = mid - hi * (mid - 8.0)
+            y2 = mid - lo * (mid - 8.0)
+            if abs(y2 - y1) < 1.2 { y2 = y1 + 1.2 }
+            sb.append("<line x1=\"" + str(x) + "\" y1=\"" + formatFloat(y1, 1) + "\" x2=\"" + str(x) + "\" y2=\"" + formatFloat(y2, 1) + "\" stroke=\"" + strokeHex + "\" stroke-width=\"1.2\" />\n")
+        }
+    }
+    sb.append("</svg>\n")
+    return sb.str()
+}

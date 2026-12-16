@@ -1,0 +1,9 @@
+import mod
+
+func main() {
+    sr = 44100
+    chord = synthChordFm([60.0, 64.0, 67.0, 71.0], 1.5, sr, 2.0, 2.4)
+    filtered = biquadLowpass(1800.0, 0.707, sr).process(chord)
+    master = fxLimiter(fxReverb(filtered.toStereo(0.0), 0.72, 0.35, 0.32), -0.5)
+    _ = saveWav("chord.wav", master)
+}

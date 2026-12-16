@@ -1,0 +1,243 @@
+# up.audio: Multi-channel AudioBuffer container, mixing, loudness, fades, and resampling
+
+import math
+
+const AUDIO_PI: float = 3.14159265358979323846
+const AUDIO_TAU: float = 6.28318530717958647692
+
+func dbToLinear(db: float) -> float {
+    return pow(10.0, db / 20.0)
+}
+
+func linearToDb(lin: float) -> float {
+    v = abs(lin)
+    if v < 1e-12 { return -240.0 }
+    return 20.0 * math.log10(v)
+}
+
+class AudioBuffer {
+    sampleRate: int
+    channels: int
+    frames: int
+    samples: List<float>
+
+    func init(frames: int, channels: int, sampleRate: int, samples: List<float>) {
+        this.frames = frames
+        this.channels = channels
+        this.sampleRate = sampleRate
+        this.samples = samples
+    }
+
+    func duration() -> float {
+        if this.sampleRate <= 0 { return 0.0 }
+        return float(this.frames) / float(this.sampleRate)
+    }
+
+    func get(frame: int, ch: int) -> float {
+        if frame < 0 || frame >= this.frames || ch < 0 || ch >= this.channels { return 0.0 }
+        return this.samples[frame * this.channels + ch]
+    }
+
+    func set(frame: int, ch: int, v: float) -> nil {
+        if frame < 0 || frame >= this.frames || ch < 0 || ch >= this.channels { return }
+        this.samples[frame * this.channels + ch] = v
+    }
+
+    func clone() -> AudioBuffer {
+        return AudioBuffer(this.frames, this.channels, this.sampleRate, this.samples.clone())
+    }
+
+    func toMono() -> AudioBuffer {
+        if this.channels == 1 { return this.clone() }
+        out = listFill(this.frames, 0.0)
+        invC = 1.0 / float(this.channels)
+        for i in range(this.frames) {
+            s = 0.0
+            base = i * this.channels
+            for c in range(this.channels) { s += this.samples[base + c] }
+            out[i] = s * invC
+        }
+        return AudioBuffer(this.frames, 1, this.sampleRate, out)
+    }
+
+    func toStereo(pan: float) -> AudioBuffer {
+        # Equal-power stereo panning: pan in [-1.0 (left), +1.0 (right)]
+        p = clamp(pan, -1.0, 1.0)
+        ang = (p + 1.0) * 0.25 * AUDIO_PI
+        gl = math.cos(ang)
+        gr = math.sin(ang)
+        mono = this.toMono()
+        out = listFill(this.frames * 2, 0.0)
+        for i in range(this.frames) {
+            v = mono.samples[i]
+            out[i * 2] = v * gl
+            out[i * 2 + 1] = v * gr
+        }
+        return AudioBuffer(this.frames, 2, this.sampleRate, out)
+    }
+
+    func slice(startFrame: int, endFrame: int) -> AudioBuffer {
+        s = clamp(startFrame, 0, this.frames)
+        e = clamp(endFrame, s, this.frames)
+        nf = e - s
+        out = listFill(nf * this.channels, 0.0)
+        for i in range(nf * this.channels) {
+            out[i] = this.samples[s * this.channels + i]
+        }
+        return AudioBuffer(nf, this.channels, this.sampleRate, out)
+    }
+
+    func concat(other: AudioBuffer) -> AudioBuffer {
+        if this.channels != other.channels || this.sampleRate != other.sampleRate {
+            throw Error("AudioBuffer.concat requires matching channels and sampleRate")
+        }
+        nf = this.frames + other.frames
+        out = listFill(nf * this.channels, 0.0)
+        n1 = this.frames * this.channels
+        for i in range(n1) { out[i] = this.samples[i] }
+        n2 = other.frames * other.channels
+        for i in range(n2) { out[n1 + i] = other.samples[i] }
+        return AudioBuffer(nf, this.channels, this.sampleRate, out)
+    }
+
+    func mixAt(other: AudioBuffer, offsetFrames: int, gain: float) -> AudioBuffer {
+        ch = max(this.channels, other.channels)
+        endF = max(this.frames, offsetFrames + other.frames)
+        out = listFill(endF * ch, 0.0)
+        for i in range(this.frames) {
+            for c in range(ch) {
+                sc = c
+                if sc >= this.channels { sc = 0 }
+                out[i * ch + c] = this.samples[i * this.channels + sc]
+            }
+        }
+        for i in range(other.frames) {
+            df = offsetFrames + i
+            if df < 0 || df >= endF { continue }
+            for c in range(ch) {
+                sc = c
+                if sc >= other.channels { sc = 0 }
+                out[df * ch + c] += other.samples[i * other.channels + sc] * gain
+            }
+        }
+        return AudioBuffer(endF, ch, this.sampleRate, out)
+    }
+
+    func applyGain(gain: float) -> AudioBuffer {
+        out = listFill(len(this.samples), 0.0)
+        for i in range(len(this.samples)) { out[i] = this.samples[i] * gain }
+        return AudioBuffer(this.frames, this.channels, this.sampleRate, out)
+    }
+
+    func peak() -> float {
+        mx = 0.0
+        for i in range(len(this.samples)) {
+            v = abs(this.samples[i])
+            if v > mx { mx = v }
+        }
+        return mx
+    }
+
+    func rms() -> float {
+        n = len(this.samples)
+        if n == 0 { return 0.0 }
+        acc = 0.0
+        for i in range(n) {
+            v = this.samples[i]
+            acc += v * v
+        }
+        return sqrt(acc / float(n))
+    }
+
+    func rmsDb() -> float {
+        return linearToDb(this.rms())
+    }
+
+    func normalize(targetPeak: float) -> AudioBuffer {
+        pk = this.peak()
+        if pk < 1e-12 { return this.clone() }
+        return this.applyGain(targetPeak / pk)
+    }
+
+    func fadeIn(seconds: float) -> AudioBuffer {
+        out = this.clone()
+        nf = int(round(seconds * float(this.sampleRate)))
+        if nf > this.frames { nf = this.frames }
+        if nf <= 0 { return out }
+        for i in range(nf) {
+            g = float(i) / float(nf)
+            for c in range(this.channels) {
+                out.samples[i * this.channels + c] *= g
+            }
+        }
+        return out
+    }
+
+    func fadeOut(seconds: float) -> AudioBuffer {
+        out = this.clone()
+        nf = int(round(seconds * float(this.sampleRate)))
+        if nf > this.frames { nf = this.frames }
+        if nf <= 0 { return out }
+        start = this.frames - nf
+        for i in range(nf) {
+            g = 1.0 - float(i) / float(nf)
+            fIdx = start + i
+            for c in range(this.channels) {
+                out.samples[fIdx * this.channels + c] *= g
+            }
+        }
+        return out
+    }
+
+    func resampleLinear(targetSr: int) -> AudioBuffer {
+        if targetSr == this.sampleRate || this.frames <= 1 { return this.clone() }
+        newFrames = int(round(float(this.frames) * float(targetSr) / float(this.sampleRate)))
+        if newFrames < 1 { newFrames = 1 }
+        out = listFill(newFrames * this.channels, 0.0)
+        ratio = float(this.frames - 1) / float(max(1, newFrames - 1))
+        for i in range(newFrames) {
+            pos = float(i) * ratio
+            i0 = int(floor(pos))
+            i1 = min(i0 + 1, this.frames - 1)
+            frac = pos - float(i0)
+            for c in range(this.channels) {
+                v0 = this.samples[i0 * this.channels + c]
+                v1 = this.samples[i1 * this.channels + c]
+                out[i * this.channels + c] = v0 + (v1 - v0) * frac
+            }
+        }
+        return AudioBuffer(newFrames, this.channels, targetSr, out)
+    }
+
+    func trimSilence(threshDb: float) -> AudioBuffer {
+        th = dbToLinear(threshDb)
+        first = 0
+        while first < this.frames {
+            loud = false
+            for c in range(this.channels) {
+                if abs(this.samples[first * this.channels + c]) >= th { loud = true }
+            }
+            if loud { break }
+            first += 1
+        }
+        last = this.frames - 1
+        while last > first {
+            loud = false
+            for c in range(this.channels) {
+                if abs(this.samples[last * this.channels + c]) >= th { loud = true }
+            }
+            if loud { break }
+            last -= 1
+        }
+        if first >= this.frames { return audioNew(0, this.channels, this.sampleRate) }
+        return this.slice(first, last + 1)
+    }
+}
+
+func audioNew(frames: int, channels: int, sampleRate: int) -> AudioBuffer {
+    return AudioBuffer(frames, channels, sampleRate, listFill(frames * channels, 0.0))
+}
+
+func audioFromMono(samples: List<float>, sampleRate: int) -> AudioBuffer {
+    return AudioBuffer(len(samples), 1, sampleRate, samples.clone())
+}
