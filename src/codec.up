@@ -25,7 +25,7 @@ func readU16Be(b: Bytes, off: int) -> int {
     return (b.get(off) << 8) | b.get(off + 1)
 }
 
-## Read a signed 16 bit two's complement big endian integer from a Bytes buffer.
+## Read a signed 16 bit big endian integer from a Bytes buffer.
 ##
 ## @param b Source Bytes buffer.
 ## @param off Byte offset to read from.

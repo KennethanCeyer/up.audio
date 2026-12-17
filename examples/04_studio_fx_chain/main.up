@@ -1,4 +1,4 @@
-# Studio FX Chain: Dry vs Wet Comparison (3-Band EQ, Flanger, Reverb, Soft Limiter)
+# Studio FX Chain: Dry vs Wet Comparison (3 Band EQ, Flanger, Reverb, Soft Limiter)
 # Run from repo root: up run -O3 examples/04_studio_fx_chain/main.up
 
 import bytes

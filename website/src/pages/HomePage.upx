@@ -50,7 +50,7 @@ export func HomePage({ onNavigate, navigate, theme }) {
                     <span className="eco-kicker">up.audio v0.1.0 | Pure up + LLVM 18</span>
                     <h1 className="eco-h1">Native audio synthesis, DSP, and codecs.</h1>
                     <p className="eco-lead">
-                        Float64 audio buffers, PolyBLEP and Karplus-Strong synthesis, Biquad and Moog filters, STFT/MFCC analysis, studio FX, and native WAV, AU, and .upaud codecs.
+                        Synthesize instruments, shape sound with Biquad and Moog filters, analyze pitch and spectrograms, apply studio effects, and export WAV, AU, or .upaud files in pure up.
                     </p>
                     <div className="eco-install-bar">
                         <span className="eco-install-cmd">up pkg add up.audio</span>
@@ -97,7 +97,7 @@ export func HomePage({ onNavigate, navigate, theme }) {
             projects={SHOWCASE_EXAMPLES}
             theme={theme}
             eyebrow="Audio Showcase"
-            title="Six synthesized audio and spectral demos."
+            title="6 synthesized audio and spectral demos."
             lead="Every waveform, spectrogram, and 44.1 kHz stereo WAV track is produced directly by runnable code under examples/."
             hint="Drag or pause to inspect each audio pipeline"
         />

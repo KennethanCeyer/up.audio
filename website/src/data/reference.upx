@@ -174,11 +174,11 @@ export const REFERENCE_MODULES = [
         "params": [
           {
             "name": "frame",
-            "desc": "Zero based frame index."
+            "desc": "Frame index starting at 0."
           },
           {
             "name": "ch",
-            "desc": "Zero based channel index."
+            "desc": "Channel index starting at 0."
           }
         ],
         "returns": "Sample amplitude at (frame, ch), or 0.0 if out of range.",
@@ -197,11 +197,11 @@ export const REFERENCE_MODULES = [
         "params": [
           {
             "name": "frame",
-            "desc": "Zero based frame index."
+            "desc": "Frame index starting at 0."
           },
           {
             "name": "ch",
-            "desc": "Zero based channel index."
+            "desc": "Channel index starting at 0."
           },
           {
             "name": "v",
@@ -585,7 +585,7 @@ export const REFERENCE_MODULES = [
         "owner": "",
         "signature": "func audioNew(frames: int, channels: int, sampleRate: int) -> AudioBuffer",
         "line": 467,
-        "summary": "Allocate a silent zero filled AudioBuffer with the given geometry.",
+        "summary": "Allocate a silent AudioBuffer filled with 0.0 samples for the given geometry.",
         "details": "",
         "params": [
           {
@@ -601,7 +601,7 @@ export const REFERENCE_MODULES = [
             "desc": "Sampling rate in Hz."
           }
         ],
-        "returns": "Zero initialized AudioBuffer.",
+        "returns": "Silent AudioBuffer initialized to 0.0.",
         "example": "import up.audio\nfunc main() {\n    buf = audioNew(44100, 2, 44100)\n    print(buf.frames, buf.channels)\n}"
       },
       {
@@ -972,7 +972,7 @@ export const REFERENCE_MODULES = [
           },
           {
             "name": "seed",
-            "desc": "Non-zero integer seed for reproducible output."
+            "desc": "Integer seed (must not be 0) for reproducible output."
           }
         ],
         "returns": "Mono AudioBuffer containing white noise.",
@@ -1108,7 +1108,7 @@ export const REFERENCE_MODULES = [
           },
           {
             "name": "seed",
-            "desc": "Non-zero integer seed for reproducible output."
+            "desc": "Integer seed (must not be 0) for reproducible output."
           }
         ],
         "returns": "Mono AudioBuffer containing pink noise.",
@@ -1354,7 +1354,7 @@ export const REFERENCE_MODULES = [
         "signature": "class BiquadFilter",
         "line": 10,
         "summary": "Transposed Direct Form II second order IIR (Biquad) audio filter.",
-        "details": "Coefficients are normalized by a0 upon construction so process() executes five multiplications and four additions per sample with minimal numerical drift.",
+        "details": "Coefficients are normalized by a0 upon construction so process() executes 5 multiplications and 4 additions per sample with minimal numerical drift.",
         "params": [],
         "returns": "",
         "example": ""
@@ -1384,7 +1384,7 @@ export const REFERENCE_MODULES = [
           },
           {
             "name": "a0",
-            "desc": "Feedback normalization denominator (must be non-zero)."
+            "desc": "Feedback normalization denominator (must not be 0)."
           },
           {
             "name": "a1",
@@ -1711,7 +1711,7 @@ export const REFERENCE_MODULES = [
         "owner": "",
         "signature": "func applyFir(buf: AudioBuffer, kernel: List<float>) -> AudioBuffer",
         "line": 365,
-        "summary": "Convolve each channel of an AudioBuffer with a zero centered FIR kernel.",
+        "summary": "Convolve each channel of an AudioBuffer with a symmetric centered FIR kernel.",
         "details": "",
         "params": [
           {
@@ -1926,11 +1926,11 @@ export const REFERENCE_MODULES = [
         "params": [
           {
             "name": "frame",
-            "desc": "Zero based time frame index."
+            "desc": "Time frame index starting at 0."
           },
           {
             "name": "bin",
-            "desc": "Zero based frequency bin index."
+            "desc": "Frequency bin index starting at 0."
           }
         ],
         "returns": "Magnitude value at (frame, bin).",
@@ -2075,7 +2075,7 @@ export const REFERENCE_MODULES = [
         "owner": "",
         "signature": "func zeroCrossingRate(buf: AudioBuffer) -> float",
         "line": 407,
-        "summary": "Compute the normalized zero crossing rate across the buffer.",
+        "summary": "Compute the normalized sign-change (zero crossing) rate across the buffer.",
         "details": "",
         "params": [
           {
@@ -2083,7 +2083,7 @@ export const REFERENCE_MODULES = [
             "desc": "Input AudioBuffer."
           }
         ],
-        "returns": "Fraction of adjacent mono sample pairs that cross zero, in [0.0, 1.0].",
+        "returns": "Fraction of adjacent mono sample pairs that cross 0.0, in [0.0, 1.0].",
         "example": ""
       },
       {
@@ -2222,7 +2222,7 @@ export const REFERENCE_MODULES = [
             "desc": "Frame hop stride in samples."
           }
         ],
-        "returns": "List of non-negative spectral flux values, one per STFT frame.",
+        "returns": "List of non-negative spectral flux values, 1 per STFT frame.",
         "example": ""
       },
       {
@@ -2682,7 +2682,7 @@ export const REFERENCE_MODULES = [
           },
           {
             "name": "offsetSec",
-            "desc": "Start time offset in seconds from timeline zero."
+            "desc": "Start time offset in seconds from timeline start (0.0)."
           }
         ],
         "returns": "nil",
@@ -2768,7 +2768,7 @@ export const REFERENCE_MODULES = [
         "owner": "",
         "signature": "func readI16Be(b: Bytes, off: int) -> int",
         "line": 33,
-        "summary": "Read a signed 16 bit two's complement big endian integer from a Bytes buffer.",
+        "summary": "Read a signed 16 bit big endian integer from a Bytes buffer.",
         "details": "",
         "params": [
           {

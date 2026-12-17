@@ -76,7 +76,7 @@ func main() {
       {
         id: "signal-flow",
         heading: "DSP Signal Pipeline",
-        body: "Every module in up.audio operates on immutable interleaved 64 bit floating point AudioBuffer values so synthesis, filtering, effects, spectral MIR, and codec I/O compose cleanly.",
+        body: "Chain generators, filters, effects, analyzers, and codecs in any order without mutating source clips. Every function takes and returns an immutable AudioBuffer holding interleaved 64 bit floating point samples.",
         demo: {
           dark: "/demos/dsp_pipeline_dark.svg",
           light: "/demos/dsp_pipeline_light.svg",
@@ -87,7 +87,7 @@ func main() {
       {
         id: "buffers",
         heading: "Working with AudioBuffer",
-        body: "AudioBuffer stores 64 bit floating point samples in interleaved frame order. Transformation methods return new buffers with peak, RMS, and K weighted LUFS loudness normalization built in.",
+        body: "Pan audio in stereo, add smooth fades, and normalize loudness to streaming targets like -14 LUFS. AudioBuffer stores interleaved 64 bit floating point samples and returns a new buffer on every transform.",
         codeTitle: "buffers.up",
         codeLang: "up",
         code: `import up.audio
@@ -152,7 +152,7 @@ func main() {
       {
         id: "polyblep",
         heading: "PolyBLEP Oscillators and AdsrEnvelope",
-        body: "oscSaw and oscSquare apply polynomial band-limited step correction around discontinuities. Reuse an AdsrEnvelope object across voices or query sampleAt() for custom modulation curves.",
+        body: "Generate clean sawtooth and square synth chords without harsh digital aliasing. Internally, oscSaw and oscSquare apply polynomial band-limited step (PolyBLEP) correction around waveform edges, and AdsrEnvelope shapes attack, decay, sustain, and release.",
         codeTitle: "polyblep_adsr.up",
         codeLang: "up",
         code: `import up.audio
@@ -170,7 +170,7 @@ func main() {
       {
         id: "fm-chords",
         heading: "FM Voices, Wavetable, and Pink Noise",
-        body: "oscFm modulates carrier phase with an exponentially decaying index envelope. oscWavetable interpolates any single-cycle float table, while noisePink shapes white noise with Paul Kellet's 7 stage filter.",
+        body: "Build electric piano chords with oscFm, custom waveforms from float tables with oscWavetable, or warm background textures with noisePink. Internally, oscFm applies an exponentially decaying modulation index, oscWavetable interpolates any single-cycle table, and noisePink shapes white noise with Paul Kellet's 7 stage filter.",
         codeTitle: "fm_wavetable.up",
         codeLang: "up",
         code: `import up.audio
@@ -188,7 +188,7 @@ func main() {
       {
         id: "karplus-strong",
         heading: "Karplus-Strong Plucked Strings",
-        body: "karplusStrong excites a pitch-tuned ring buffer with deterministic white noise and applies a two-point averaging lowpass in the feedback loop for acoustic string decay.",
+        body: "Simulate plucked guitar and harp notes with karplusStrong. Internally, it excites a pitch-tuned ring buffer with deterministic white noise and applies a 2 point averaging lowpass in the feedback loop for acoustic string decay.",
         codeTitle: "karplus.up",
         codeLang: "up",
         code: `import up.audio
@@ -232,7 +232,7 @@ func main() {
       {
         id: "biquad",
         heading: "RBJ Biquad IIR and 3 Band Parametric EQ",
-        body: "BiquadFilter runs Transposed Direct Form II processing across every channel. Chain low shelf, mid peaking, and high shelf sections directly with eqThreeBand.",
+        body: "Boost bass, tame midrange mud, or add treble brightness with eqThreeBand and individual BiquadFilter sections. Each filter runs Transposed Direct Form II processing independently per channel.",
         codeTitle: "biquad_eq.up",
         codeLang: "up",
         code: `import up.audio
@@ -262,14 +262,14 @@ func main() {
             ["biquadLowShelf / HighShelf", "Shelf boost / cut", "Bass weight and treble air control"],
             ["eqThreeBand", "3 cascaded biquads", "Channel strip low / mid / high EQ"],
             ["moogLadderLowpass", "24 dB/oct (4 pole)", "Resonant analog bass and lead sweeps"],
-            ["firLowpassKernel / applyFir", "Linear phase FIR", "Zero phase distortion decimation"],
+            ["firLowpassKernel / applyFir", "Linear phase FIR", "Linear phase decimation without phase shift"],
           ],
         },
       },
       {
         id: "fir",
         heading: "Windowed-Sinc FIR and Conditioning",
-        body: "Design symmetric odd-length Hamming windowed-sinc kernels with firLowpassKernel and convolve with applyFir. Pair with dcBlock and preEmphasis for speech pipelines.",
+        body: "Filter audio without phase shift for crossovers, resampling, or speech preprocessing. Build a symmetric odd-length Hamming windowed-sinc kernel with firLowpassKernel, convolve it with applyFir, and pair with dcBlock and preEmphasis.",
         codeTitle: "fir.up",
         codeLang: "up",
         code: `import up.audio
@@ -307,7 +307,7 @@ func main() {
       {
         id: "fft-mfcc",
         heading: "STFT, Mel Filterbank, and MFCC",
-        body: "stft slices mono audio with a Hann window, melSpectrogram projects power spectra onto HTK Mel bands, and mfcc applies a Type II DCT per frame.",
+        body: "Extract time-frequency spectra and machine-learning audio features directly in up. stft slices mono audio with a Hann window, melSpectrogram projects power spectra onto HTK Mel bands, and mfcc applies a Type II DCT per frame.",
         codeTitle: "mfcc.up",
         codeLang: "up",
         code: `import up.audio
@@ -325,7 +325,7 @@ func main() {
       {
         id: "mir-features",
         heading: "YIN Pitch, Spectral Rolloff, and Onset Detection",
-        body: "pitchEstimateYin uses cumulative mean normalized difference with parabolic interpolation for sub-sample pitch accuracy. detectOnsets picks transient peaks from normalized spectral flux.",
+        body: "Track fundamental pitch in Hz, measure spectral brightness, and locate note attacks. pitchEstimateYin uses cumulative mean normalized difference with parabolic interpolation for sub-sample accuracy, while detectOnsets picks transient peaks from normalized spectral flux.",
         codeTitle: "mir_analysis.up",
         codeLang: "up",
         code: `import up.audio

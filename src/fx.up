@@ -315,7 +315,7 @@ class AudioMixer {
     ## @param buf Track AudioBuffer.
     ## @param gain Linear track gain multiplier.
     ## @param pan Stereo pan position in [-1.0, 1.0].
-    ## @param offsetSec Start time offset in seconds from timeline zero.
+    ## @param offsetSec Start time offset in seconds from timeline start (0.0).
     ## @return nil
     func addTrack(buf: AudioBuffer, gain: float, pan: float, offsetSec: float) -> nil {
         this.tracks.push(buf)

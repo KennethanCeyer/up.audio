@@ -6,7 +6,7 @@ import AudioBuffer, AUDIO_PI, AUDIO_TAU, dbToLinear from buffer
 ## Transposed Direct Form II second order IIR (Biquad) audio filter.
 ##
 ## Coefficients are normalized by a0 upon construction so process() executes
-## five multiplications and four additions per sample with minimal numerical drift.
+## 5 multiplications and 4 additions per sample with minimal numerical drift.
 class BiquadFilter {
     b0: float
     b1: float
@@ -19,7 +19,7 @@ class BiquadFilter {
     ## @param b0 Feedforward coefficient 0.
     ## @param b1 Feedforward coefficient 1.
     ## @param b2 Feedforward coefficient 2.
-    ## @param a0 Feedback normalization denominator (must be non-zero).
+    ## @param a0 Feedback normalization denominator (must not be 0).
     ## @param a1 Feedback coefficient 1.
     ## @param a2 Feedback coefficient 2.
     func init(b0: float, b1: float, b2: float, a0: float, a1: float, a2: float) {
@@ -357,7 +357,7 @@ func firLowpassKernel(cutoffHz: float, sr: int, taps: int) -> List<float> {
     return k
 }
 
-## Convolve each channel of an AudioBuffer with a zero centered FIR kernel.
+## Convolve each channel of an AudioBuffer with a symmetric centered FIR kernel.
 ##
 ## @param buf Input AudioBuffer.
 ## @param kernel FIR tap coefficients (for example from firLowpassKernel).

@@ -183,7 +183,7 @@ func oscFm(carrierHz: float, modRatio: float, modIndex: float, duration: float, 
 ## @param duration Length in seconds.
 ## @param sr Sampling rate in Hz.
 ## @param amp Peak amplitude.
-## @param seed Non-zero integer seed for reproducible output.
+## @param seed Integer seed (must not be 0) for reproducible output.
 ## @return Mono AudioBuffer containing white noise.
 func noiseWhite(duration: float, sr: int, amp: float, seed: int) -> AudioBuffer {
     n = int(round(duration * float(sr)))
@@ -347,7 +347,7 @@ func synthChordFm(midiNotes: List<float>, duration: float, sr: int, modRatio: fl
 ## @param duration Length in seconds.
 ## @param sr Sampling rate in Hz.
 ## @param amp Approximate peak output amplitude.
-## @param seed Non-zero integer seed for reproducible output.
+## @param seed Integer seed (must not be 0) for reproducible output.
 ## @return Mono AudioBuffer containing pink noise.
 func noisePink(duration: float, sr: int, amp: float, seed: int) -> AudioBuffer {
     n = int(round(duration * float(sr)))

@@ -21,7 +21,7 @@
   <img src="./docs/assets/demo_light.svg#gh-light-mode-only" width="680" alt="up.audio demo" />
 </p>
 
-`up.audio` processes interleaved 64-bit floating-point multi-channel audio buffers natively through LLVM 18 (`-O3`) with zero external C audio libraries. Listen to synthesized tracks and explore the interactive Biquad studio at [audio.uplang.dev](https://audio.uplang.dev).
+Build audio synthesizers, filters, spectral analyzers, studio effects, and WAV, AU, or `.upaud` encoders directly in `up` without external C audio libraries. Internally, `up.audio` processes interleaved 64 bit floating point multi-channel audio buffers natively through LLVM 18 (`-O3`). Listen to synthesized tracks and explore the interactive Biquad studio at [audio.uplang.dev](https://audio.uplang.dev).
 
 ## Installation
 
@@ -40,7 +40,7 @@ Or declare it in `upkg.toml` and run `up pkg install`:
 
 ## Quick Start
 
-Synthesize an FM chord, apply 3-band EQ and Schroeder reverb, estimate pitch with YIN, and save a 16-bit stereo WAV in `main.up`:
+Synthesize an FM chord, apply 3 band EQ and Schroeder reverb, estimate pitch with YIN, and save a 16 bit stereo WAV in `main.up`:
 
 ```up
 import up.audio
@@ -65,7 +65,7 @@ up run -O3 main.up
 
 ## DSP Signal Pipeline
 
-All synthesis, filtering, spectral analysis, mastering effects, and codecs share an immutable interleaved `float64` `AudioBuffer` representation:
+Every generator, filter, effect, analyzer, and codec reads and returns an immutable `AudioBuffer` (interleaved 64 bit float samples), so you can chain stages in any order:
 
 ![up.audio DSP signal flow](./docs/assets/dsp_pipeline_dark.svg#gh-dark-mode-only)
 ![up.audio DSP signal flow](./docs/assets/dsp_pipeline_light.svg#gh-light-mode-only)
@@ -84,8 +84,8 @@ Play every synthesized 44.1 kHz stereo WAV track in the browser at [audio.uplang
 Additional folders: [Spectral Analysis (Mel Spectrogram and MFCC)](./examples/05_spectral_analysis/) and [Codecs and Multi-Track Mixer](./examples/06_codecs_and_mixer/).
 
 <p align="center">
-  <img src="./examples/05_spectral_analysis/spectrogram_dark.svg#gh-dark-mode-only" width="680" alt="40-band Mel spectrogram rendered by up.audio" />
-  <img src="./examples/05_spectral_analysis/spectrogram_light.svg#gh-light-mode-only" width="680" alt="40-band Mel spectrogram rendered by up.audio" />
+  <img src="./examples/05_spectral_analysis/spectrogram_dark.svg#gh-dark-mode-only" width="680" alt="40 band Mel spectrogram rendered by up.audio" />
+  <img src="./examples/05_spectral_analysis/spectrogram_light.svg#gh-light-mode-only" width="680" alt="40 band Mel spectrogram rendered by up.audio" />
 </p>
 
 ## Benchmarks
@@ -93,7 +93,7 @@ Additional folders: [Spectral Analysis (Mel Spectrogram and MFCC)](./examples/05
 > [!NOTE]
 > **Benchmarking environment:** Collected on an isolated ephemeral **GCP `n2-standard-8` (Intel Ice Lake Xeon @ 2.60 GHz, 8 vCPU, 32 GiB RAM, Ubuntu 24.04 LTS)** with OS page caches dropped before every suite and identical numerical checksums verified across C++20, Rust, Go, Java 21, and SciPy 1.18.1 ([CI run](https://github.com/KennethanCeyer/up/actions/runs/49846533007)).
 >
-> **Empirical validation posture:** Benchmarks reflect single-thread 64-bit float DSP execution compiled with `up 0.2.0 -O3`. Hand-vectorized C kernels (such as SciPy `lfilter` and `PocketFFT`) remain faster on fixed FIR/STFT transforms, while `up.audio` delivers ~971x real-time synthesis and competitive IIR/WAV throughput in a standalone native binary. Report workload findings via [issues](https://github.com/KennethanCeyer/up.audio/issues).
+> **Scope and limits:** Results reflect single-thread 64 bit float DSP execution compiled with `up 0.2.0 -O3`. Hand-vectorized C kernels (such as SciPy `lfilter` and `PocketFFT`) remain faster on fixed FIR and STFT transforms, while `up.audio` reaches 971x real-time synthesis and competitive IIR and WAV throughput in a standalone native binary. Report workload findings via [issues](https://github.com/KennethanCeyer/up.audio/issues).
 
 ![up.audio GCP n2-standard-8 benchmarks](./docs/assets/bench_n2_dark.svg#gh-dark-mode-only)
 ![up.audio GCP n2-standard-8 benchmarks](./docs/assets/bench_n2_light.svg#gh-light-mode-only)
@@ -104,7 +104,7 @@ Additional folders: [Spectral Analysis (Mel Spectrogram and MFCC)](./examples/05
 | Workload | Metric | `up.audio` (`-O3`) | C++20 (`-O3 native`) | Rust (`-O3 native`) | Go | Java 21 JIT | SciPy 1.18.1 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Biquad Lowpass IIR | MSamples/s (higher) | **186.85** | 196.92 | 190.35 | 156.92 | 114.48 | 137.55 |
-| 64-Tap FIR Filter | MSamples/s (higher) | **32.67** | 17.16 | 20.51 | 15.80 | 15.25 | 57.02 |
+| 64 Tap FIR Filter | MSamples/s (higher) | **32.67** | 17.16 | 20.51 | 15.80 | 15.25 | 57.02 |
 | STFT 1024 (512 hop) | us/frame (lower) | **9.15** | 16.38 | 19.97 | 23.88 | 20.26 | 7.12 |
 | FM + Karplus Synth | x Real-Time (higher) | **970.87** | 298.36 | 369.25 | 236.80 | 211.91 | - |
 | WAV PCM16 I/O | MSamples/s (higher) | **229.15** | 193.18 | 432.30 | 114.19 | 124.09 | - |
@@ -117,7 +117,7 @@ Additional folders: [Spectral Analysis (Mel Spectrogram and MFCC)](./examples/05
 | --- | --- |
 | [User Guide](./docs/GUIDE.md) | `AudioBuffer` PCM layout, PolyBLEP/FM/Karplus synthesis, Biquad/Moog/FIR filtering, STFT/MFCC/YIN MIR, studio FX, and codecs |
 | [API Reference](./docs/REFERENCE.md) | Complete signatures across all `up.audio` modules |
-| [Examples Gallery](./examples/README.md) | Six runnable synthesis, mastering, spectral analysis, and codec programs with WAV and SVG outputs |
+| [Examples Gallery](./examples/README.md) | 6 runnable synthesis, mastering, spectral analysis, and codec programs with WAV and SVG outputs |
 | [Interactive Website](https://audio.uplang.dev) | Browser WAV playback, interactive Biquad filter studio, and benchmarks at [audio.uplang.dev](https://audio.uplang.dev) |
 
 ## License

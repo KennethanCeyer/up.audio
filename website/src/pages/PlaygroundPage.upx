@@ -31,7 +31,7 @@ export func PlaygroundPage() {
             <section className="audio-studio-section">
                 <h2 className="audio-section-title">Synthesized WAV Tracks</h2>
                 <p className="audio-section-sub">
-                    All tracks are rendered offline by up.audio to 16 bit PCM WAV with zero post-processing outside the package.
+                    All tracks are rendered offline by up.audio to 16 bit PCM WAV with no external post-processing.
                 </p>
                 <div className="audio-demo-stack">
                     {AUDIO_DEMOS.map((demo) => (

@@ -140,8 +140,8 @@ Read a single sample at the given frame and channel index.
 Out of bounds coordinates return 0.0 without throwing.
 
 Parameters:
-- `frame`: Zero based frame index.
-- `ch`: Zero based channel index.
+- `frame`: Frame index starting at 0.
+- `ch`: Channel index starting at 0.
 
 Returns: Sample amplitude at (frame, ch), or 0.0 if out of range.
 
@@ -156,8 +156,8 @@ Write a single sample at the given frame and channel index.
 Out of bounds writes are ignored safely.
 
 Parameters:
-- `frame`: Zero based frame index.
-- `ch`: Zero based channel index.
+- `frame`: Frame index starting at 0.
+- `ch`: Channel index starting at 0.
 - `v`: New sample value.
 
 Returns: nil
@@ -422,14 +422,14 @@ Returns: Stereo AudioBuffer with constant power pan applied.
 func audioNew(frames: int, channels: int, sampleRate: int) -> AudioBuffer
 ```
 
-Allocate a silent zero filled AudioBuffer with the given geometry.
+Allocate a silent AudioBuffer filled with 0.0 samples for the given geometry.
 
 Parameters:
 - `frames`: Number of frames to allocate.
 - `channels`: Number of interleaved channels.
 - `sampleRate`: Sampling rate in Hz.
 
-Returns: Zero initialized AudioBuffer.
+Returns: Silent AudioBuffer initialized to 0.0.
 
 ```up
 import up.audio
@@ -656,7 +656,7 @@ Parameters:
 - `duration`: Length in seconds.
 - `sr`: Sampling rate in Hz.
 - `amp`: Peak amplitude.
-- `seed`: Non-zero integer seed for reproducible output.
+- `seed`: Integer seed (must not be 0) for reproducible output.
 
 Returns: Mono AudioBuffer containing white noise.
 
@@ -733,7 +733,7 @@ Parameters:
 - `duration`: Length in seconds.
 - `sr`: Sampling rate in Hz.
 - `amp`: Approximate peak output amplitude.
-- `seed`: Non-zero integer seed for reproducible output.
+- `seed`: Integer seed (must not be 0) for reproducible output.
 
 Returns: Mono AudioBuffer containing pink noise.
 
@@ -869,7 +869,7 @@ class BiquadFilter
 
 Transposed Direct Form II second order IIR (Biquad) audio filter.
 
-Coefficients are normalized by a0 upon construction so process() executes five multiplications and four additions per sample with minimal numerical drift.
+Coefficients are normalized by a0 upon construction so process() executes 5 multiplications and 4 additions per sample with minimal numerical drift.
 
 ### `BiquadFilter.init`
 
@@ -883,7 +883,7 @@ Parameters:
 - `b0`: Feedforward coefficient 0.
 - `b1`: Feedforward coefficient 1.
 - `b2`: Feedforward coefficient 2.
-- `a0`: Feedback normalization denominator (must be non-zero).
+- `a0`: Feedback normalization denominator (must not be 0).
 - `a1`: Feedback coefficient 1.
 - `a2`: Feedback coefficient 2.
 
@@ -1081,7 +1081,7 @@ Returns: Normalized FIR impulse response kernel summing to 1.0.
 func applyFir(buf: AudioBuffer, kernel: List<float>) -> AudioBuffer
 ```
 
-Convolve each channel of an AudioBuffer with a zero centered FIR kernel.
+Convolve each channel of an AudioBuffer with a symmetric centered FIR kernel.
 
 Parameters:
 - `buf`: Input AudioBuffer.
@@ -1225,8 +1225,8 @@ func Spectrogram.at(frame: int, bin: int) -> float
 Return the magnitude value at a specific time frame and frequency bin.
 
 Parameters:
-- `frame`: Zero based time frame index.
-- `bin`: Zero based frequency bin index.
+- `frame`: Time frame index starting at 0.
+- `bin`: Frequency bin index starting at 0.
 
 Returns: Magnitude value at (frame, bin).
 
@@ -1332,12 +1332,12 @@ func main() {
 func zeroCrossingRate(buf: AudioBuffer) -> float
 ```
 
-Compute the normalized zero crossing rate across the buffer.
+Compute the normalized sign-change (zero crossing) rate across the buffer.
 
 Parameters:
 - `buf`: Input AudioBuffer.
 
-Returns: Fraction of adjacent mono sample pairs that cross zero, in [0.0, 1.0].
+Returns: Fraction of adjacent mono sample pairs that cross 0.0, in [0.0, 1.0].
 
 ### `spectralCentroid`
 
@@ -1415,7 +1415,7 @@ Parameters:
 - `nFft`: Power of 2 FFT window length.
 - `hopSize`: Frame hop stride in samples.
 
-Returns: List of non-negative spectral flux values, one per STFT frame.
+Returns: List of non-negative spectral flux values, 1 per STFT frame.
 
 ### `onsetStrength`
 
@@ -1694,7 +1694,7 @@ Parameters:
 - `buf`: Track AudioBuffer.
 - `gain`: Linear track gain multiplier.
 - `pan`: Stereo pan position in [-1.0, 1.0].
-- `offsetSec`: Start time offset in seconds from timeline zero.
+- `offsetSec`: Start time offset in seconds from timeline start (0.0).
 
 Returns: nil
 
@@ -1760,7 +1760,7 @@ Returns: Unsigned integer in [0, 65535].
 func readI16Be(b: Bytes, off: int) -> int
 ```
 
-Read a signed 16 bit two's complement big endian integer from a Bytes buffer.
+Read a signed 16 bit big endian integer from a Bytes buffer.
 
 Parameters:
 - `b`: Source Bytes buffer.

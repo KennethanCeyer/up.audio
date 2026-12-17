@@ -177,8 +177,8 @@ class Spectrogram {
 
     ## Return the magnitude value at a specific time frame and frequency bin.
     ##
-    ## @param frame Zero based time frame index.
-    ## @param bin Zero based frequency bin index.
+    ## @param frame Time frame index starting at 0.
+    ## @param bin Frequency bin index starting at 0.
     ## @return Magnitude value at (frame, bin).
     func at(frame: int, bin: int) -> float {
         return this.mag[frame * this.bins + bin]
@@ -400,10 +400,10 @@ func mfcc(buf: AudioBuffer, nFft: int, hopSize: int, nMels: int, nMfcc: int) -> 
     return res
 }
 
-## Compute the normalized zero crossing rate across the buffer.
+## Compute the normalized sign-change (zero crossing) rate across the buffer.
 ##
 ## @param buf Input AudioBuffer.
-## @return Fraction of adjacent mono sample pairs that cross zero, in [0.0, 1.0].
+## @return Fraction of adjacent mono sample pairs that cross 0.0, in [0.0, 1.0].
 func zeroCrossingRate(buf: AudioBuffer) -> float {
     mono = buf.toMono()
     if mono.frames < 2 { return 0.0 }
@@ -528,7 +528,7 @@ func spectralRolloff(buf: AudioBuffer, nFft: int, rollPercent: float) -> float {
 ## @param buf Input AudioBuffer.
 ## @param nFft Power of 2 FFT window length.
 ## @param hopSize Frame hop stride in samples.
-## @return List of non-negative spectral flux values, one per STFT frame.
+## @return List of non-negative spectral flux values, 1 per STFT frame.
 func spectralFlux(buf: AudioBuffer, nFft: int, hopSize: int) -> List<float> {
     sp = stft(buf, nFft, hopSize)
     out = listFill(sp.frames, 0.0)

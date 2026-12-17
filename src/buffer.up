@@ -69,8 +69,8 @@ class AudioBuffer {
     ##
     ## Out of bounds coordinates return 0.0 without throwing.
     ##
-    ## @param frame Zero based frame index.
-    ## @param ch Zero based channel index.
+    ## @param frame Frame index starting at 0.
+    ## @param ch Channel index starting at 0.
     ## @return Sample amplitude at (frame, ch), or 0.0 if out of range.
     func get(frame: int, ch: int) -> float {
         if frame < 0 || frame >= this.frames || ch < 0 || ch >= this.channels { return 0.0 }
@@ -81,8 +81,8 @@ class AudioBuffer {
     ##
     ## Out of bounds writes are ignored safely.
     ##
-    ## @param frame Zero based frame index.
-    ## @param ch Zero based channel index.
+    ## @param frame Frame index starting at 0.
+    ## @param ch Channel index starting at 0.
     ## @param v New sample value.
     ## @return nil
     func set(frame: int, ch: int, v: float) -> nil {
@@ -452,12 +452,12 @@ class AudioBuffer {
     }
 }
 
-## Allocate a silent zero filled AudioBuffer with the given geometry.
+## Allocate a silent AudioBuffer filled with 0.0 samples for the given geometry.
 ##
 ## @param frames Number of frames to allocate.
 ## @param channels Number of interleaved channels.
 ## @param sampleRate Sampling rate in Hz.
-## @return Zero initialized AudioBuffer.
+## @return Silent AudioBuffer initialized to 0.0.
 ## @example
 ## import up.audio
 ## func main() {
