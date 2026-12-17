@@ -51,13 +51,16 @@ test "pillar 1: receiver extensions, fluent mastering chain, NdArray & Bytes int
     assertEq(master.frames, tone.frames)
     assertTrue(master.peak() > 0.01)
 
-    # Bytes.decodeAudio + AudioBuffer.encodeWav + AudioBuffer.save + str.loadAudio
+    # decodeAudio + AudioBuffer.encodeWav + AudioBuffer.encodeFlac + AudioBuffer.save + loadAudio
     wavBytes = master.encodeWav(16)
-    dec = wavBytes.decodeAudio()
+    dec = decodeAudio(wavBytes)
     assertEq(dec.frames, master.frames)
+    flcBytes = master.encodeFlac(512)
+    decFlc = decodeAudio(flcBytes)
+    assertEq(decFlc.frames, master.frames)
     tmpPath = file.tempDir() + "/up_audio_pillar1_test.wav"
     assertTrue(master.save(tmpPath) > 44)
-    loaded = tmpPath.loadAudio()
+    loaded = loadAudio(tmpPath)
     assertEq(loaded.frames, master.frames)
     _ = file.remove(tmpPath)
 
@@ -219,7 +222,7 @@ test "pillar 3: upflow parallel STFT/ISTFT/FlowPool/FlowGroup and Pipe+side stre
     _ = sig.save(inWav)
     streamed = streamProcessFile(inWav, outWav, 512, 0.5, 0.95)
     assertEq(streamed, sig.frames)
-    outBuf = outWav.loadAudio()
+    outBuf = loadAudio(outWav)
     assertEq(outBuf.frames, sig.frames)
     assertTrue(outBuf.peak() < sig.peak() * 0.6)
     _ = file.remove(inWav)

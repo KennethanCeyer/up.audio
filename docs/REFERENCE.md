@@ -1,6 +1,6 @@
 # API Reference
 
-Complete API reference for up.audio across 14 modules and 453 exported symbols.
+Complete API reference for up.audio across 14 modules and 452 exported symbols.
 
 ## Modules
 
@@ -9,7 +9,7 @@ Complete API reference for up.audio across 14 modules and 453 exported symbols.
 | [Module Entry](#mod) | `src/mod.up` | 1 | Package metadata and unified re-exports for all up.audio submodules. |
 | [Audio Buffers & Loudness](#buffer) | `src/buffer.up` | 60 | Interleaved multi-channel PCM container, AudioArray (NdArray interop), ITU-R BS.1770-4 LUFS metering, SNR/THD, resampling, and fluent buffer receivers. |
 | [FLAC Lossless Codec](#codec_flac) | `src/codec_flac.up` | 17 | Pure-up RFC 9639 FLAC lossless audio encoder and decoder with CRC-8/CRC-16, fixed/LPC predictors, and Rice entropy coding. |
-| [Audio Codecs & Streaming I/O](#codec) | `src/codec.up` | 46 | RIFF WAV (8/16/24 bit PCM and 32 bit IEEE float), AIFF, Sun/NeXT AU, lossless .upaud, unified decodeAudio/loadAudio/saveAudio, and streaming AudioReader/AudioWriter. |
+| [Audio Codecs & Streaming I/O](#codec) | `src/codec.up` | 45 | RIFF WAV (8/16/24 bit PCM and 32 bit IEEE float), AIFF, Sun/NeXT AU, lossless .upaud, unified decodeAudio/loadAudio/saveAudio, and streaming AudioReader/AudioWriter. |
 | [Synthesis & Music Theory](#synth) | `src/synth.up` | 44 | PolyBLEP oscillators, FM/Wavetable/Additive/Granular/Karplus-Strong synths, ADSR/AHDSR envelopes, LFO modulation, and scale/chord/tempo helpers. |
 | [Filters & Parametric EQ](#filter) | `src/filter.up` | 51 | RBJ Biquad IIR sections, SosSection/SosFilter cascades, Cytomic TPT SvfFilter, multi-band ParametricEq, 4 pole Moog ladder, FIR, DC block, and pre/de-emphasis. |
 | [Scientific Filter Design & Convolution](#filter_design) | `src/filter_design.up` | 18 | Butterworth, Chebyshev1/2, Bessel, and Elliptic SOS design, sosfilt/sosfiltfilt, lfilter, firwin (Hann/Hamming/Blackman/Kaiser), Hilbert analytic signal, and partitioned FFT convolution. |
@@ -749,10 +749,10 @@ Parameters:
 
 Returns: Resampled AudioBuffer at targetSr.
 
-### `List<float>.toAudio`
+### `[float].toAudio`
 
 ```up
-func List<float>.toAudio(sampleRate: int = 48000, channels: int = 1) -> AudioBuffer
+func [float].toAudio(sampleRate: int = 48000, channels: int = 1) -> AudioBuffer
 ```
 
 Convert a float sample list directly into an AudioBuffer via a receiver extension.
@@ -1611,26 +1611,6 @@ Parameters:
 
 Returns: Decoded AudioBuffer.
 
-### `Bytes.decodeAudio`
-
-```up
-func Bytes.decodeAudio() -> AudioBuffer
-```
-
-Decode raw WAV, AIFF, FLAC, AU, or .upaud bytes directly into an AudioBuffer.
-
-Returns: Decoded AudioBuffer.
-
-### `str.loadAudio`
-
-```up
-func str.loadAudio() -> AudioBuffer
-```
-
-Load and auto-decode an audio file from this filesystem path string.
-
-Returns: Decoded AudioBuffer.
-
 ### `AudioBuffer.save`
 
 ```up
@@ -1656,6 +1636,19 @@ Parameters:
 - `bitDepth`: Target bit depth: 8, 16 (default), 24, or 32 (IEEE float).
 
 Returns: Encoded WAV Bytes payload.
+
+### `AudioBuffer.encodeFlac`
+
+```up
+func AudioBuffer.encodeFlac(blockSize: int = 1024) -> Bytes
+```
+
+Encode this AudioBuffer into RFC 9639 lossless FLAC bytes.
+
+Parameters:
+- `blockSize`: FLAC frame block size (default 1024).
+
+Returns: Encoded FLAC Bytes payload.
 
 ## Synthesis & Music Theory
 

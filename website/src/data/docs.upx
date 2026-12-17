@@ -464,7 +464,7 @@ func main() {
     wavBytes = wavEncode16(sig)
     flacBytes = flacEncode(sig, 512)
     upaudBytes = upaudEncode(sig)
-    restored = flacBytes.decodeAudio()
+    restored = decodeAudio(flacBytes)
     print("wav:", wavBytes.len(), "flac:", flacBytes.len(), "upaud:", upaudBytes.len(), "frames:", restored.frames)
 }`,
       },

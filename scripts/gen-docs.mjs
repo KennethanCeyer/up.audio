@@ -187,7 +187,7 @@ function parseUpFile(filePath, moduleId) {
     const classMatch = braceDepth === 0 ? line.match(/^(class|struct|enum)\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{/) : null;
     const topFuncMatch =
       braceDepth === 0
-        ? line.match(/^(?:side\s+)?func\s+([A-Za-z_][A-Za-z0-9_<>,.\s]*?)\s*\((.*)\)(?:\s*->\s*([^\s{=>]+))?\s*(?:\{|=>)/)
+        ? line.match(/^(?:side\s+)?func\s+([A-Za-z_\[][A-Za-z0-9_<>,.\[\]\s]*?)\s*\((.*)\)(?:\s*->\s*([^\s{=>]+))?\s*(?:\{|=>)/)
         : null;
     const methodMatch =
       currentClass && braceDepth === 1

@@ -784,20 +784,6 @@ func loadUpaud(path: str) -> AudioBuffer { return upaudDecode(file.readBytes(pat
 
 # ==================== Codec Receiver Extensions ====================
 
-## Decode raw WAV, AIFF, FLAC, AU, or .upaud bytes directly into an AudioBuffer.
-##
-## @return Decoded AudioBuffer.
-func Bytes.decodeAudio() -> AudioBuffer {
-    return decodeAudio(it)
-}
-
-## Load and auto-decode an audio file from this filesystem path string.
-##
-## @return Decoded AudioBuffer.
-func str.loadAudio() -> AudioBuffer {
-    return loadAudio(it)
-}
-
 ## Save this AudioBuffer to disk inferring the codec from the filename extension.
 ##
 ## @param path Destination path (.wav, .aif, .aiff, .flac, .au, or .upaud).
@@ -815,4 +801,12 @@ func AudioBuffer.encodeWav(bitDepth: int = 16) -> Bytes {
     if bitDepth == 24 { return wavEncode24(it) }
     if bitDepth == 32 { return wavEncodeF32(it) }
     return wavEncode16(it)
+}
+
+## Encode this AudioBuffer into RFC 9639 lossless FLAC bytes.
+##
+## @param blockSize FLAC frame block size (default 1024).
+## @return Encoded FLAC Bytes payload.
+func AudioBuffer.encodeFlac(blockSize: int = 1024) -> Bytes {
+    return flacEncode(it, blockSize)
 }

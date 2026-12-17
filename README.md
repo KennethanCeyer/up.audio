@@ -74,7 +74,7 @@ up run -O3 main.up
 
 ## 5 `up`-Native Architectural Pillars
 
-1. **Type Receiver Extensions**: Fluent method chains on `AudioBuffer`, `Spectrogram`, `List<float>`, `Bytes`, `str`, and `AudioArray` (`samples.toAudio()`, `bytes.decodeAudio()`, `buf.highpass(80.0).compress().limiter(-1.0).normalizeLufs(-14.0).save("master.wav")`, `buf.stft().toMel().toDb()`, `buf.toNdArray()`).
+1. **Type Receiver Extensions**: Fluent method chains on `AudioBuffer`, `Spectrogram`, `[float]`, and `AudioArray` (`samples.toAudio()`, `buf.highpass(80.0).compress().limiter(-1.0).normalizeLufs(-14.0).save("master.wav")`, `buf.encodeFlac()`, `buf.stft().toMel().toDb()`, `buf.toNdArray()`).
 2. **Modular `AudioGraph` Routing**: Web Audio and JUCE style DAG builder (`audioGraph(48000, 2, (g: AudioGraph) => { ... })`) connecting oscillators, samplers, Biquad/SVF filters, parametric EQ, dynamics, reverb, and live `Analyzer` nodes.
 3. **`upflow` Multi-Core Parallelism & Streaming**: Real OS-thread worker pools (`AudioFlowPool`, `AudioFlowGroup`, `stftParallel`, `istftParallel`, `cqtParallel`, `mixParallel`) plus `side func` + `Pipe` streaming (`buf.chunks(512)` and `streamProcessFile`).
 4. **Lazy Block-Fused DSP Pipelines**: `buf.lazy(512)` fuses multi-stage chains into 1 cache-resident block pass with 0 intermediate full-buffer allocations (**3.34x faster**, 83 ms vs 277 ms on a 7 stage 10 s 48 kHz mastering chain).
@@ -135,7 +135,7 @@ Additional folders: [Spectral Analysis (Mel Spectrogram and MFCC)](./examples/05
 | --- | --- |
 | [User Guide](./docs/GUIDE.md) | `AudioBuffer` PCM layout, PolyBLEP/FM/Karplus synthesis, Biquad/Moog/FIR filtering, STFT/MFCC/YIN MIR, studio FX, and codecs |
 | [1:1 Parity Matrix & Architecture Audit](./docs/audio_parity.md) | 1:1 API parity against `librosa`, `torchaudio`, `scipy.signal`, JUCE, and Web Audio plus 5 `up`-native pillars and benchmarks |
-| [API Reference](./docs/REFERENCE.md) | Complete signatures across all 14 `up.audio` modules (453 symbols, 100% documented) |
+| [API Reference](./docs/REFERENCE.md) | Complete signatures across all 14 `up.audio` modules (452 symbols, 100% documented) |
 | [Examples Gallery](./examples/README.md) | 6 runnable synthesis, mastering, spectral analysis, and codec programs with WAV and SVG outputs |
 | [Interactive Website](https://audio.uplang.dev) | Browser WAV playback, interactive Biquad filter studio, and benchmarks at [audio.uplang.dev](https://audio.uplang.dev) |
 

@@ -148,9 +148,11 @@ jobs:
           set -euo pipefail
           export PATH="$HOME/.local/bin:$PATH"
           if up version --verbose | grep -q "libLLVM 18 in-process"; then
-            UP_BACKEND=embedded up test --coverage --min-coverage 95 --no-cache tests/
+            UP_BACKEND=embedded up test tests/audio_test.up
+            UP_BACKEND=embedded up test --coverage --min-coverage 95 tests/
           else
-            up test --coverage --min-coverage 95 --no-cache tests/
+            up test tests/audio_test.up
+            up test --coverage --min-coverage 95 tests/
           fi
 
       - name: Run full test suite with coverage gate (>= 95%) (Windows standalone)

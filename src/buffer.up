@@ -1043,7 +1043,7 @@ func resample(buf: AudioBuffer, targetSr: int) -> AudioBuffer {
 ##     buf = [0.0, 0.5, 1.0, 0.5, 0.0, -0.5].toAudio(sampleRate = 48000)
 ##     print(buf.frames, buf.sampleRate)
 ## }
-func List<float>.toAudio(sampleRate: int = 48000, channels: int = 1) -> AudioBuffer {
+func [float].toAudio(sampleRate: int = 48000, channels: int = 1) -> AudioBuffer {
     ch = max(1, channels)
     nf = len(it) / ch
     return AudioBuffer(nf, ch, sampleRate, it.clone())
