@@ -72,7 +72,7 @@ export func HomePage({ onNavigate, navigate, theme }) {
                     </div>
                     <div className="eco-hero-stats">
                         <div className="eco-stat">
-                            <span className="eco-stat-val">1022x RT</span>
+                            <span className="eco-stat-val">3306x RT</span>
                             <span className="eco-stat-lbl">FM + Karplus Synth</span>
                         </div>
                         <div className="eco-stat">

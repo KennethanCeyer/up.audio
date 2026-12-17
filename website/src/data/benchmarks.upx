@@ -1,4 +1,4 @@
-// Auto-generated from isolated GCP n2-standard-8 (Intel Ice Lake) benchmark run 49958118443.
+// Auto-generated from isolated GCP n2-standard-8 (Intel Ice Lake) benchmark run 50124351351.
 
 export const BENCH_ENV = {
     "machineType": "n2-standard-8",
@@ -9,17 +9,17 @@ export const BENCH_ENV = {
     "memoryGb": 31.3,
     "kernel": "7.0.0-1021-gcp",
     "os": "Ubuntu 24.04.5 LTS (x86_64)",
-    "upVersion": "up 0.2.0",
-    "upCommit": "ff466ad",
-    "runId": "49958118443",
-    "runUrl": "https://github.com/KennethanCeyer/up/actions/runs/49958118443",
-    "timestampUtc": "2026-12-17T02:23:03Z",
+    "upVersion": "up 0.3.0",
+    "upCommit": "9083e08",
+    "runId": "50124351351",
+    "runUrl": "https://github.com/KennethanCeyer/up/actions/runs/50124351351",
+    "timestampUtc": "2026-12-17T18:22:34Z",
     "warmupRuns": 3,
     "measuredRuns": 9,
     "checksumsVerified": true,
     "methodology": "Isolated ephemeral GCP n2-standard-8 (Intel Ice Lake) VM, OS page caches dropped before timing, single-threaded DSP libraries, 3 warmup + median of 9 measured runs with verified output checksums.",
     "compilers": {
-        "up": "up 0.2.0 (-O3, embedded libLLVM 18 + lld 18)",
+        "up": "up 0.3.0 (-O3, embedded libLLVM 18 + lld 18)",
         "c": "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0 (-O3 -march=native)",
         "rust": "rustc 1.100.1 (20ddd0171 2026-11-25) (--release, target-cpu=native)"
     },
@@ -40,34 +40,34 @@ export const BENCH_SUITES = [
         "unit": "MS/s",
         "lowerIsBetter": false,
         "checksumRef": 82718.3337,
-        "note": "up.audio relative speed: 0.89x vs C (-O3 native), 0.96x vs Rust (--release), 1.31x vs SciPy 1.18.1 (sosfilt).",
+        "note": "up.audio relative speed: 2.28x vs C (-O3 native), 2.41x vs Rust (--release), 3.31x vs SciPy 1.18.1 (sosfilt).",
         "rows": [
+            {
+                "lang": "up.audio (-O3)",
+                "category": "up",
+                "value": 478.36,
+                "medianMs": 0.548,
+                "highlight": true
+            },
             {
                 "lang": "C (-O3 native)",
                 "category": "native",
-                "value": 210.49,
-                "medianMs": 1.2454,
+                "value": 209.68,
+                "medianMs": 1.2502,
                 "peerLib": true
             },
             {
                 "lang": "Rust (--release native)",
                 "category": "native",
-                "value": 196.22,
-                "medianMs": 1.336,
+                "value": 198.4,
+                "medianMs": 1.3213,
                 "peerLib": true
-            },
-            {
-                "lang": "up.audio (-O3)",
-                "category": "up",
-                "value": 188.19,
-                "medianMs": 1.393,
-                "highlight": true
             },
             {
                 "lang": "SciPy 1.18.1 (scipy.signal.sosfilt)",
                 "category": "python",
-                "value": 143.85,
-                "medianMs": 1.8223,
+                "value": 144.38,
+                "medianMs": 1.8156,
                 "peerLib": true
             }
         ]
@@ -80,35 +80,35 @@ export const BENCH_SUITES = [
         "unit": "MS/s",
         "lowerIsBetter": false,
         "checksumRef": 22331.7264,
-        "note": "up.audio relative speed: 0.21x vs Rust (--release), 0.54x vs SciPy 1.18.1 (convolve), 0.59x vs C (-O3 native).",
+        "note": "up.audio relative speed: 1.16x vs Rust (--release), 2.27x vs SciPy 1.18.1 (convolve), 3.34x vs C (-O3 native).",
         "rows": [
+            {
+                "lang": "up.audio (-O3)",
+                "category": "up",
+                "value": 173.38,
+                "medianMs": 0.378,
+                "highlight": true
+            },
             {
                 "lang": "Rust (--release native)",
                 "category": "native",
-                "value": 155,
-                "medianMs": 0.4228,
+                "value": 149.18,
+                "medianMs": 0.4393,
                 "peerLib": true
             },
             {
                 "lang": "SciPy 1.18.1 (scipy.signal.convolve)",
                 "category": "python",
-                "value": 60.82,
-                "medianMs": 1.0775,
+                "value": 76.4,
+                "medianMs": 0.8578,
                 "peerLib": true
             },
             {
                 "lang": "C (-O3 native)",
                 "category": "native",
-                "value": 55.13,
-                "medianMs": 1.1887,
+                "value": 51.86,
+                "medianMs": 1.2637,
                 "peerLib": true
-            },
-            {
-                "lang": "up.audio (-O3)",
-                "category": "up",
-                "value": 32.74,
-                "medianMs": 2.002,
-                "highlight": true
             }
         ]
     },
@@ -120,41 +120,41 @@ export const BENCH_SUITES = [
         "unit": "us",
         "lowerIsBetter": true,
         "checksumRef": 134542.1002,
-        "note": "up.audio relative speed: 0.21x vs C FFTW3 3.3.10 (-O3), 0.59x vs Rust (rustfft), 0.71x vs librosa 1.0.1 (stft), 1.35x vs SciPy 1.18.1 (stft).",
+        "note": "up.audio relative speed: 0.47x vs C FFTW3 3.3.10 (-O3), 1.46x vs Rust (rustfft), 1.68x vs librosa 1.0.1 (stft), 3.16x vs SciPy 1.18.1 (stft).",
         "rows": [
             {
                 "lang": "C FFTW3 3.3.10 (-O3)",
                 "category": "native",
-                "value": 1.9,
-                "medianMs": 0.4801,
+                "value": 1.81,
+                "medianMs": 0.4584,
                 "peerLib": true
+            },
+            {
+                "lang": "up.audio (-O3)",
+                "category": "up",
+                "value": 3.87,
+                "medianMs": 0.98,
+                "highlight": true
             },
             {
                 "lang": "Rust rustfft 6.4.1 (--release)",
                 "category": "native",
-                "value": 5.36,
-                "medianMs": 1.3567,
+                "value": 5.65,
+                "medianMs": 1.4289,
                 "peerLib": true
             },
             {
                 "lang": "librosa 1.0.1 (librosa.stft)",
                 "category": "python",
                 "value": 6.5,
-                "medianMs": 1.6452,
+                "medianMs": 1.6449,
                 "peerLib": true
-            },
-            {
-                "lang": "up.audio (-O3)",
-                "category": "up",
-                "value": 9.1,
-                "medianMs": 2.302,
-                "highlight": true
             },
             {
                 "lang": "SciPy 1.18.1 (scipy.signal.stft)",
                 "category": "python",
-                "value": 12.27,
-                "medianMs": 3.1035,
+                "value": 12.24,
+                "medianMs": 3.0965,
                 "peerLib": true
             }
         ]
@@ -167,42 +167,42 @@ export const BENCH_SUITES = [
         "unit": "us",
         "lowerIsBetter": true,
         "checksumRef": 123787.5622,
-        "note": "up.audio relative speed: 0.12x vs C FFTW3 3.3.10 (-O3), 0.18x vs Rust (rustfft), 0.43x vs librosa 1.0.1 (Mel), 0.59x vs SciPy 1.18.1 (Mel).",
+        "note": "up.audio relative speed: 0.62x vs C FFTW3 3.3.10 (-O3), 0.92x vs Rust (rustfft), 2.24x vs librosa 1.0.1 (Mel), 2.95x vs SciPy 1.18.1 (Mel).",
         "rows": [
             {
                 "lang": "C FFTW3 3.3.10 (-O3)",
                 "category": "native",
-                "value": 2.95,
-                "medianMs": 0.7457,
+                "value": 2.9,
+                "medianMs": 0.7325,
                 "peerLib": true
             },
             {
                 "lang": "Rust rustfft 6.4.1 (--release)",
                 "category": "native",
-                "value": 4.21,
-                "medianMs": 1.0658,
-                "peerLib": true
-            },
-            {
-                "lang": "librosa 1.0.1 (melspectrogram)",
-                "category": "python",
-                "value": 10.24,
-                "medianMs": 2.5912,
-                "peerLib": true
-            },
-            {
-                "lang": "SciPy 1.18.1 (stft + Mel)",
-                "category": "python",
-                "value": 14.17,
-                "medianMs": 3.5858,
+                "value": 4.29,
+                "medianMs": 1.0848,
                 "peerLib": true
             },
             {
                 "lang": "up.audio (-O3)",
                 "category": "up",
-                "value": 23.95,
-                "medianMs": 6.06,
+                "value": 4.68,
+                "medianMs": 1.185,
                 "highlight": true
+            },
+            {
+                "lang": "librosa 1.0.1 (melspectrogram)",
+                "category": "python",
+                "value": 10.48,
+                "medianMs": 2.6509,
+                "peerLib": true
+            },
+            {
+                "lang": "SciPy 1.18.1 (stft + Mel)",
+                "category": "python",
+                "value": 13.82,
+                "medianMs": 3.4974,
+                "peerLib": true
             }
         ]
     },
@@ -214,34 +214,34 @@ export const BENCH_SUITES = [
         "unit": "x RT",
         "lowerIsBetter": false,
         "checksumRef": 10386.7936,
-        "note": "up.audio relative speed: 0.55x vs C (-O3 native), 0.72x vs Rust (--release), 5.72x vs SciPy 1.18.1 (lfilter).",
+        "note": "up.audio relative speed: 1.78x vs C (-O3 native), 2.21x vs Rust (--release), 18.40x vs SciPy 1.18.1 (lfilter).",
         "rows": [
+            {
+                "lang": "up.audio (-O3)",
+                "category": "up",
+                "value": 3305.79,
+                "medianMs": 0.605,
+                "highlight": true
+            },
             {
                 "lang": "C (-O3 native)",
                 "category": "native",
-                "value": 1874.06,
-                "medianMs": 1.0672,
+                "value": 1860.29,
+                "medianMs": 1.0751,
                 "peerLib": true
             },
             {
                 "lang": "Rust (--release native)",
                 "category": "native",
-                "value": 1419.55,
-                "medianMs": 1.4089,
+                "value": 1497.9,
+                "medianMs": 1.3352,
                 "peerLib": true
-            },
-            {
-                "lang": "up.audio (-O3)",
-                "category": "up",
-                "value": 1022.49,
-                "medianMs": 1.956,
-                "highlight": true
             },
             {
                 "lang": "SciPy 1.18.1 (lfilter + NumPy)",
                 "category": "python",
-                "value": 178.72,
-                "medianMs": 11.191,
+                "value": 179.64,
+                "medianMs": 11.1336,
                 "peerLib": true
             }
         ]
@@ -254,41 +254,41 @@ export const BENCH_SUITES = [
         "unit": "MS/s",
         "lowerIsBetter": false,
         "checksumRef": 95219.3979,
-        "note": "up.audio relative speed: 0.32x vs C libsndfile 1.2.2 (-O3), 1.98x vs SciPy 1.18.1 (wavfile), 2.33x vs librosa 1.0.1 + sf, 3.42x vs Rust (hound).",
+        "note": "up.audio relative speed: 0.42x vs C libsndfile 1.2.2 (-O3), 2.58x vs SciPy 1.18.1 (wavfile), 3.07x vs librosa 1.0.1 + sf, 4.67x vs Rust (hound).",
         "rows": [
             {
                 "lang": "C libsndfile 1.2.2 (-O3)",
                 "category": "native",
-                "value": 741.57,
-                "medianMs": 0.3535,
+                "value": 756.11,
+                "medianMs": 0.3467,
                 "peerLib": true
             },
             {
                 "lang": "up.audio (-O3)",
                 "category": "up",
-                "value": 235.74,
-                "medianMs": 1.112,
+                "value": 315.46,
+                "medianMs": 0.831,
                 "highlight": true
             },
             {
                 "lang": "SciPy 1.18.1 (scipy.io.wavfile)",
                 "category": "python",
-                "value": 119.03,
-                "medianMs": 2.2024,
+                "value": 122.47,
+                "medianMs": 2.1404,
                 "peerLib": true
             },
             {
                 "lang": "librosa 1.0.1 + soundfile",
                 "category": "python",
-                "value": 101.35,
-                "medianMs": 2.5866,
+                "value": 102.7,
+                "medianMs": 2.5526,
                 "peerLib": true
             },
             {
                 "lang": "Rust hound 3.5.1 (--release)",
                 "category": "native",
-                "value": 68.97,
-                "medianMs": 3.8008,
+                "value": 67.54,
+                "medianMs": 3.8815,
                 "peerLib": true
             }
         ]

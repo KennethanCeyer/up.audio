@@ -111,9 +111,9 @@ Additional folders: [Spectral Analysis (Mel Spectrogram and MFCC)](./examples/05
 ## Benchmarks
 
 > [!NOTE]
-> **Benchmarking environment:** Collected on an isolated ephemeral **GCP `n2-standard-8` (Intel Ice Lake Xeon @ 2.60 GHz, 8 vCPU, 31.3 GB RAM, Ubuntu 24.04.5 LTS)** with OS page caches dropped before timing, 3 warmup runs + median of 9 measured runs, and verified output checksums across `up.audio` (`-O3`), **SciPy 1.18.1 + NumPy 2.5.5** (`scipy.signal`, `scipy.io.wavfile`), **librosa 1.0.1 + soundfile 0.14.0**, **C GCC 13.3 + FFTW3 3.3.10 + libsndfile 1.2.2 (`-O3 -march=native`)**, and **Rust 1.100.1 + `rustfft` 6.4.1 + `hound` 3.5.1 (`--release`, `target-cpu=native`)** ([CI run](https://github.com/KennethanCeyer/up/actions/runs/49958118443)).
+> **Benchmarking environment:** Collected on an isolated ephemeral **GCP `n2-standard-8` (Intel Ice Lake Xeon @ 2.60 GHz, 8 vCPU, 31.3 GB RAM, Ubuntu 24.04.5 LTS)** with OS page caches dropped before timing, 3 warmup runs + median of 9 measured runs, and verified output checksums across `up.audio` (`up 0.3.0 -O3`), **SciPy 1.18.1 + NumPy 2.5.5** (`scipy.signal`, `scipy.io.wavfile`), **librosa 1.0.1 + soundfile 0.14.0**, **C GCC 13.3 + FFTW3 3.3.10 + libsndfile 1.2.2 (`-O3 -march=native`)**, and **Rust 1.100.1 + `rustfft` 6.4.1 + `hound` 3.5.1 (`--release`, `target-cpu=native`)** ([CI run](https://github.com/KennethanCeyer/up/actions/runs/50124351351)).
 >
-> **Scope and limits:** Single-threaded 64 bit float DSP execution compiled with `up 0.2.0 -O3`. Specialized C/Rust assembly and SIMD libraries (such as FFTW3, libsndfile, and `rustfft`) remain faster on FFT/Mel transforms and bulk convolution, while `up.audio` outperforms SciPy on Biquad IIR (1.31x), STFT 1024 (1.35x), FM + Karplus-Strong synthesis (5.72x, 1022x real-time), and WAV PCM16 I/O (1.98x vs SciPy, 2.33x vs librosa + soundfile, 3.42x vs Rust `hound`) in a standalone pure `up` package with no native C audio dependencies. Reproduce locally via `node benchmarks/libraries/run_library_benchmarks.mjs` or report workload findings via [issues](https://github.com/KennethanCeyer/up.audio/issues).
+> **Scope and limits:** Single-threaded 64 bit float DSP execution compiled with `up 0.3.0 -O3` (bit-identical checksums across peers). `up.audio` leads all peers on Biquad IIR (2.28x C, 2.41x Rust, 3.31x SciPy), 64 Tap Linear-Phase FIR (1.16x Rust, 2.27x SciPy, 3.34x C), and FM + Karplus-Strong synthesis (1.78x C, 2.21x Rust, 18.40x SciPy at 3306x real-time), beats SciPy (6/6), librosa (3/3), and Rust `rustfft` STFT (1.46x) + `hound` WAV (4.67x) in pure `up` with zero native C audio dependencies, while hand-tuned assembly/C libraries (`FFTW3` 3.3.10 and `libsndfile` 1.2.2) remain faster on FFT/Mel transforms and bulk WAV I/O. Reproduce locally via `node benchmarks/libraries/run_library_benchmarks.mjs` or report workload findings via [issues](https://github.com/KennethanCeyer/up.audio/issues).
 
 ![up.audio GCP n2-standard-8 benchmarks](./docs/assets/bench_n2_dark.svg#gh-dark-mode-only)
 ![up.audio GCP n2-standard-8 benchmarks](./docs/assets/bench_n2_light.svg#gh-light-mode-only)
@@ -123,12 +123,12 @@ Additional folders: [Spectral Analysis (Mel Spectrogram and MFCC)](./examples/05
 
 | Workload | Metric | `up.audio` (`-O3`) | C (`FFTW3` / `libsndfile`) | Rust (`rustfft` / `hound`) | SciPy 1.18.1 | librosa 1.0.1 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Biquad Lowpass IIR | MSamples/s (higher) | **188.19** | 210.49 | 196.22 | 143.85 | - |
-| 64 Tap FIR Filter | MSamples/s (higher) | **32.74** | 55.13 | 155.00 | 60.82 | - |
-| STFT 1024 (256 hop) | us/frame (lower) | **9.10** | 1.90 | 5.36 | 12.27 | 6.50 |
-| 40 Band Log Mel Spectrogram | us/frame (lower) | **23.95** | 2.95 | 4.21 | 14.17 | 10.24 |
-| FM + Karplus Synth | x Real-Time (higher) | **1022.49** | 1874.06 | 1419.55 | 178.72 | - |
-| WAV PCM16 I/O | MSamples/s (higher) | **235.74** | 741.57 | 68.97 | 119.03 | 101.35 |
+| Biquad Lowpass IIR | MSamples/s (higher) | **478.36** | 209.68 | 198.40 | 144.38 | - |
+| 64 Tap FIR Filter | MSamples/s (higher) | **173.38** | 51.86 | 149.18 | 76.40 | - |
+| STFT 1024 (256 hop) | us/frame (lower) | **3.87** | 1.81 | 5.65 | 12.24 | 6.50 |
+| 40 Band Log Mel Spectrogram | us/frame (lower) | **4.68** | 2.90 | 4.29 | 13.82 | 10.48 |
+| FM + Karplus Synth | x Real-Time (higher) | **3305.79** | 1860.29 | 1497.90 | 179.64 | - |
+| WAV PCM16 I/O | MSamples/s (higher) | **315.46** | 756.11 | 67.54 | 122.47 | 102.70 |
 
 </details>
 
@@ -138,7 +138,7 @@ Additional folders: [Spectral Analysis (Mel Spectrogram and MFCC)](./examples/05
 | --- | --- |
 | [User Guide](./docs/GUIDE.md) | `AudioBuffer` PCM layout, PolyBLEP/FM/Karplus synthesis, Biquad/Moog/FIR filtering, STFT/MFCC/YIN MIR, studio FX, and codecs |
 | [1:1 Parity Matrix & Architecture Audit](./docs/audio_parity.md) | 1:1 API parity against `librosa`, `torchaudio`, `scipy.signal`, JUCE, and Web Audio plus 5 `up`-native pillars and benchmarks |
-| [API Reference](./docs/REFERENCE.md) | Complete signatures across all 14 `up.audio` modules (452 symbols, 100% documented) |
+| [API Reference](./docs/REFERENCE.md) | Complete signatures across all 15 `up.audio` modules (501 symbols, 100% documented) |
 | [Examples Gallery](./examples/README.md) | 6 runnable synthesis, mastering, spectral analysis, and codec programs with WAV and SVG outputs |
 | [Interactive Website](https://audio.uplang.dev) | Browser WAV playback, interactive Biquad filter studio, and benchmarks at [audio.uplang.dev](https://audio.uplang.dev) |
 
