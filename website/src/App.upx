@@ -38,7 +38,10 @@ const ECOSYSTEM_SITES = [
     { label: "up.num", href: "https://num.uplang.dev" },
     { label: "up.image", href: "https://image.uplang.dev" },
     { label: "up.audio", href: "https://audio.uplang.dev", current: true },
-    { label: "up.ml", href: "https://ml.uplang.dev" }
+    { label: "up.ml", href: "https://ml.uplang.dev" },
+    { label: "up.data", href: "https://data.uplang.dev" },
+    { label: "up.plot", href: "https://plot.uplang.dev" },
+    { label: "upnote", href: "https://note.uplang.dev" }
 ]
 
 func AudioMark() {
