@@ -91,23 +91,24 @@ Additional folders: [Spectral Analysis (Mel Spectrogram and MFCC)](./examples/05
 ## Benchmarks
 
 > [!NOTE]
-> **Benchmarking environment:** Collected on an isolated ephemeral **GCP `n2-standard-8` (Intel Ice Lake Xeon @ 2.60 GHz, 8 vCPU, 32 GiB RAM, Ubuntu 24.04 LTS)** with OS page caches dropped before every suite and identical numerical checksums verified across C++20, Rust, Go, Java 21, and SciPy 1.18.1 ([CI run](https://github.com/KennethanCeyer/up/actions/runs/49846533007)).
+> **Benchmarking environment:** Collected on an isolated ephemeral **GCP `n2-standard-8` (Intel Ice Lake Xeon @ 2.60 GHz, 8 vCPU, 31.3 GB RAM, Ubuntu 24.04.5 LTS)** with OS page caches dropped before timing, 3 warmup runs + median of 9 measured runs, and verified output checksums across `up.audio` (`-O3`), **SciPy 1.18.1 + NumPy 2.5.5** (`scipy.signal`, `scipy.io.wavfile`), **librosa 1.0.1 + soundfile 0.14.0**, **C GCC 13.3 + FFTW3 3.3.10 + libsndfile 1.2.2 (`-O3 -march=native`)**, and **Rust 1.100.1 + `rustfft` 6.4.1 + `hound` 3.5.1 (`--release`, `target-cpu=native`)** ([CI run](https://github.com/KennethanCeyer/up/actions/runs/49958118443)).
 >
-> **Scope and limits:** Results reflect single-thread 64 bit float DSP execution compiled with `up 0.2.0 -O3`. Hand-vectorized C kernels (such as SciPy `lfilter` and `PocketFFT`) remain faster on fixed FIR and STFT transforms, while `up.audio` reaches 971x real-time synthesis and competitive IIR and WAV throughput in a standalone native binary. Report workload findings via [issues](https://github.com/KennethanCeyer/up.audio/issues).
+> **Scope and limits:** Single-threaded 64 bit float DSP execution compiled with `up 0.2.0 -O3`. Specialized C/Rust assembly and SIMD libraries (such as FFTW3, libsndfile, and `rustfft`) remain faster on FFT/Mel transforms and bulk convolution, while `up.audio` outperforms SciPy on Biquad IIR (1.31x), STFT 1024 (1.35x), FM + Karplus-Strong synthesis (5.72x, 1022x real-time), and WAV PCM16 I/O (1.98x vs SciPy, 2.33x vs librosa + soundfile, 3.42x vs Rust `hound`) in a standalone pure `up` package with no native C audio dependencies. Reproduce locally via `node benchmarks/libraries/run_library_benchmarks.mjs` or report workload findings via [issues](https://github.com/KennethanCeyer/up.audio/issues).
 
 ![up.audio GCP n2-standard-8 benchmarks](./docs/assets/bench_n2_dark.svg#gh-dark-mode-only)
 ![up.audio GCP n2-standard-8 benchmarks](./docs/assets/bench_n2_light.svg#gh-light-mode-only)
 
 <details>
-<summary>Full measured results table on GCP n2-standard-8</summary>
+<summary>Full measured results table on GCP n2-standard-8 (3 warmup + median of 9 runs, verified checksums)</summary>
 
-| Workload | Metric | `up.audio` (`-O3`) | C++20 (`-O3 native`) | Rust (`-O3 native`) | Go | Java 21 JIT | SciPy 1.18.1 |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Biquad Lowpass IIR | MSamples/s (higher) | **186.85** | 196.92 | 190.35 | 156.92 | 114.48 | 137.55 |
-| 64 Tap FIR Filter | MSamples/s (higher) | **32.67** | 17.16 | 20.51 | 15.80 | 15.25 | 57.02 |
-| STFT 1024 (512 hop) | us/frame (lower) | **9.15** | 16.38 | 19.97 | 23.88 | 20.26 | 7.12 |
-| FM + Karplus Synth | x Real-Time (higher) | **970.87** | 298.36 | 369.25 | 236.80 | 211.91 | - |
-| WAV PCM16 I/O | MSamples/s (higher) | **229.15** | 193.18 | 432.30 | 114.19 | 124.09 | - |
+| Workload | Metric | `up.audio` (`-O3`) | C (`FFTW3` / `libsndfile`) | Rust (`rustfft` / `hound`) | SciPy 1.18.1 | librosa 1.0.1 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Biquad Lowpass IIR | MSamples/s (higher) | **188.19** | 210.49 | 196.22 | 143.85 | - |
+| 64 Tap FIR Filter | MSamples/s (higher) | **32.74** | 55.13 | 155.00 | 60.82 | - |
+| STFT 1024 (256 hop) | us/frame (lower) | **9.10** | 1.90 | 5.36 | 12.27 | 6.50 |
+| 40 Band Log Mel Spectrogram | us/frame (lower) | **23.95** | 2.95 | 4.21 | 14.17 | 10.24 |
+| FM + Karplus Synth | x Real-Time (higher) | **1022.49** | 1874.06 | 1419.55 | 178.72 | - |
+| WAV PCM16 I/O | MSamples/s (higher) | **235.74** | 741.57 | 68.97 | 119.03 | 101.35 |
 
 </details>
 

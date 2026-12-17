@@ -38,8 +38,8 @@ export func BenchmarkChart({ compact }) {
     }
 
     const filtered = suite.rows.filter((r) => {
-        if scope === "langs" { return !r.peerLib }
-        if scope === "peer" { return Boolean(r.highlight || r.peerLib) }
+        if scope === "native" { return Boolean(r.highlight || r.category === "native") }
+        if scope === "python" { return Boolean(r.highlight || r.category === "python") }
         return true
     })
     const rowsToShow = filtered.length > 0 ? filtered : suite.rows
@@ -56,7 +56,7 @@ export func BenchmarkChart({ compact }) {
         if sorted[i].highlight { upVal = sorted[i].value }
     }
 
-    const suitesList = compact ? BENCH_SUITES.slice(0, 4) : BENCH_SUITES
+    const suitesList = BENCH_SUITES
 
     return <div>
         <div className="eco-chart-toolbar">
@@ -78,21 +78,21 @@ export func BenchmarkChart({ compact }) {
                     className={scope === "all" ? "eco-tab-btn is-active" : "eco-tab-btn"}
                     onClick={() => setScope("all")}
                 >
-                    All
+                    All Peers
                 </button>
                 <button
                     type="button"
-                    className={scope === "langs" ? "eco-tab-btn is-active" : "eco-tab-btn"}
-                    onClick={() => setScope("langs")}
+                    className={scope === "native" ? "eco-tab-btn is-active" : "eco-tab-btn"}
+                    onClick={() => setScope("native")}
                 >
-                    Languages
+                    C and Rust
                 </button>
                 <button
                     type="button"
-                    className={scope === "peer" ? "eco-tab-btn is-active" : "eco-tab-btn"}
-                    onClick={() => setScope("peer")}
+                    className={scope === "python" ? "eco-tab-btn is-active" : "eco-tab-btn"}
+                    onClick={() => setScope("python")}
                 >
-                    Peer Library
+                    SciPy and librosa
                 </button>
             </div>
         </div>
@@ -153,7 +153,8 @@ export func BenchmarkChart({ compact }) {
                 <div>Machine: GCP {BENCH_ENV.machineType} ({BENCH_ENV.cpuPlatform}, {BENCH_ENV.vcpus} vCPU, {BENCH_ENV.memoryGb} GB RAM)</div>
                 <div>CPU: {BENCH_ENV.cpu} | OS: {BENCH_ENV.os}</div>
                 <div>Method: {BENCH_ENV.methodology}</div>
-                <div>Compilers: {BENCH_ENV.compilers.up}, {BENCH_ENV.compilers.cpp}, {BENCH_ENV.compilers.rust}, {BENCH_ENV.compilers.go}, {BENCH_ENV.compilers.java}</div>
+                <div>Compilers: {BENCH_ENV.compilers.up}, {BENCH_ENV.compilers.c}, {BENCH_ENV.compilers.rust}</div>
+                <div>Peer Libraries: {BENCH_ENV.peerLibraries.scipy}, {BENCH_ENV.peerLibraries.librosa}, {BENCH_ENV.peerLibraries.fftw3}, {BENCH_ENV.peerLibraries.rustDsp}</div>
             </div>}
         </div>
     </div>

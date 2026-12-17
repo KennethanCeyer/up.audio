@@ -15,7 +15,7 @@ export func BenchmarksPage() {
                 <p className="eco-eyebrow">GCP {BENCH_ENV.machineType}</p>
                 <h1 className="eco-h2">{BENCH_META.headline}</h1>
                 <p className="eco-sub">
-                    Every workload runs on an isolated ephemeral GCP {BENCH_ENV.machineType} ({BENCH_ENV.cpuPlatform}, {BENCH_ENV.vcpus} vCPU, {BENCH_ENV.memoryGb} GB RAM) with OS page caches dropped and verified checksums across all languages and peer libraries.
+                    Every workload runs on an isolated ephemeral GCP {BENCH_ENV.machineType} ({BENCH_ENV.cpuPlatform}, {BENCH_ENV.vcpus} vCPU, {BENCH_ENV.memoryGb} GB RAM) with OS page caches dropped, 3 warmup + median of 9 measured runs, and verified output checksums across up.audio, SciPy 1.18.1, librosa 1.0.1, C FFTW3 + libsndfile, and Rust rustfft + hound.
                 </p>
             </div>
             <a
@@ -38,30 +38,38 @@ export func BenchmarksPage() {
                     <thead>
                         <tr>
                             <th>Workload</th>
-                            <th>Direction</th>
                             <th style={{ textAlign: "right" }}>{BENCH_META.package} (-O3)</th>
+                            <th style={{ textAlign: "right" }}>SciPy 1.18.1</th>
                             <th style={{ textAlign: "right" }}>Fastest Peer</th>
-                            <th>Peer Name</th>
+                            <th>Fastest Peer Name</th>
+                            <th style={{ textAlign: "right" }}>Checksum</th>
                         </tr>
                     </thead>
                     <tbody>
                         {BENCH_SUITES.map((s) => {
                             let upRow = s.rows[0]
+                            let scipyRow = null
                             let bestPeer = null
                             for (let i = 0; i < s.rows.length; i = i + 1) {
                                 const r = s.rows[i]
                                 if r.highlight {
                                     upRow = r
-                                } else if bestPeer == null || (s.lowerIsBetter ? r.value < bestPeer.value : r.value > bestPeer.value) {
-                                    bestPeer = r
+                                } else {
+                                    if r.lang.indexOf("SciPy") === 0 {
+                                        scipyRow = r
+                                    }
+                                    if bestPeer == null || (s.lowerIsBetter ? r.value < bestPeer.value : r.value > bestPeer.value) {
+                                        bestPeer = r
+                                    }
                                 }
                             }
                             return <tr key={s.id}>
                                 <td><strong>{s.title}</strong></td>
-                                <td>{s.lowerIsBetter ? "Lower is better" : "Higher is better"}</td>
                                 <td className="eco-num-cell"><strong>{fmtVal(upRow.value) + " " + s.unit}</strong></td>
+                                <td className="eco-num-cell">{scipyRow ? fmtVal(scipyRow.value) + " " + s.unit : "-"}</td>
                                 <td className="eco-num-cell">{bestPeer ? fmtVal(bestPeer.value) + " " + s.unit : "-"}</td>
                                 <td>{bestPeer ? bestPeer.lang : "-"}</td>
+                                <td className="eco-num-cell">{String(s.checksumRef)}</td>
                             </tr>
                         })}
                     </tbody>
@@ -75,10 +83,10 @@ export func BenchmarksPage() {
                 title="reproduce.sh"
                 lang="bash"
                 code={`# Run locally on your machine
-node benchmarks/compare/run_compare.mjs
+node benchmarks/libraries/run_library_benchmarks.mjs
 
 # Or run the isolated GCP n2-standard-8 workflow
-gh workflow run bench-n2-gcp.yml -R KennethanCeyer/up --ref main -f ref=main -f suite=ecosystem`}
+gh workflow run bench-n2-gcp.yml -R KennethanCeyer/up --ref main -f ref=main -f suite=repo -f target_repo=up.audio -f target_ref=main -f bench_profile=ml-audio`}
             />
         </div>
     </div>

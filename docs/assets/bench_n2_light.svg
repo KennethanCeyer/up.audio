@@ -1,138 +1,156 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="972" height="658" viewBox="0 0 972 658" role="img" aria-label="up.audio Benchmarks (Real-Time Synthesis, Filters, and Spectral DSP)">
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="722" viewBox="0 0 980 722" role="img" aria-label="up.audio Fair DSP Peer-Library Benchmarks on GCP n2-standard-8">
   <style>
-    .title { font: 700 18px 'Gilroy', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #101216; }
+    .title { font: 700 18px 'Gilroy', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #09090b; }
     .sub { font: 400 12px 'Gilroy', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #52525b; }
-    .panel { font: 700 13px 'Gilroy', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #101216; }
+    .panel { font: 700 13px 'Gilroy', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #09090b; }
+    .dir { font: 500 10.5px 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #52525b; }
     .lbl { font: 500 11px 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #52525b; }
-    .lbl-hi { font: 700 11px 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #101216; }
+    .lbl-hi { font: 700 11px 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #09090b; }
     .val { font: 500 11px 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #52525b; font-variant-numeric: tabular-nums; }
-    .val-hi { font: 700 11px 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #101216; font-variant-numeric: tabular-nums; }
+    .val-hi { font: 700 11px 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #09090b; font-variant-numeric: tabular-nums; }
   </style>
-  <rect width="972" height="658" rx="10" fill="#ffffff"/>
-  <text x="24" y="34" class="title">up.audio Benchmarks (Real-Time Synthesis, Filters, and Spectral DSP)</text>
-  <text x="24" y="54" class="sub">Isolated GCP n2-standard-8 (Intel Ice Lake, 8 vCPU, 32 GiB RAM, Ubuntu 24.04, page cache dropped per run)</text>
-  <g transform="translate(24,78)">
-    <text x="0" y="14" class="panel">RBJ Biquad Lowpass IIR (higher is better)</text>
-    <line x1="212.5" y1="24" x2="212.5" y2="170" stroke="#eaeaea" stroke-width="1"/>
-    <line x1="263.0" y1="24" x2="263.0" y2="170" stroke="#eaeaea" stroke-width="1"/>
-    <line x1="313.5" y1="24" x2="313.5" y2="170" stroke="#eaeaea" stroke-width="1"/>
-    <line x1="364.0" y1="24" x2="364.0" y2="170" stroke="#eaeaea" stroke-width="1"/>
-    <line x1="162" y1="24" x2="162" y2="170" stroke="#101216" stroke-width="1.5"/>
-    <text x="152" y="40.5" text-anchor="end" class="lbl-hi">up.audio (-O3)</text>
-    <rect x="162" y="30" width="191.7" height="14" rx="3" ry="3" fill="#101216" stroke="#101216" stroke-width="1"/>
-    <text x="361.7" y="40.5" class="val-hi">186.8 MS/s</text>
-    <text x="152" y="64.5" text-anchor="end" class="lbl">C++20 (-O3)</text>
-    <rect x="162" y="54" width="202.0" height="14" rx="3" ry="3" fill="#f0f0f2" stroke="#52525b" stroke-width="1"/>
-    <text x="372.0" y="64.5" class="val">196.9 MS/s</text>
-    <text x="152" y="88.5" text-anchor="end" class="lbl">Rust (-O3)</text>
-    <rect x="162" y="78" width="195.3" height="14" rx="3" ry="3" fill="#fafafa" stroke="#52525b" stroke-width="1"/>
-    <text x="365.3" y="88.5" class="val">190.3 MS/s</text>
-    <text x="152" y="112.5" text-anchor="end" class="lbl">Go</text>
-    <rect x="162" y="102" width="161.0" height="14" rx="3" ry="3" fill="#f0f0f2" stroke="#52525b" stroke-width="1"/>
-    <text x="331.0" y="112.5" class="val">156.9 MS/s</text>
-    <text x="152" y="136.5" text-anchor="end" class="lbl">SciPy 1.18 (sosfilt)</text>
-    <rect x="162" y="126" width="141.1" height="14" rx="3" ry="3" fill="#fafafa" stroke="#52525b" stroke-width="1"/>
-    <text x="311.1" y="136.5" class="val">137.6 MS/s</text>
-    <text x="152" y="160.5" text-anchor="end" class="lbl">Java 21 JIT</text>
-    <rect x="162" y="150" width="117.4" height="14" rx="3" ry="3" fill="#f0f0f2" stroke="#52525b" stroke-width="1"/>
-    <text x="287.4" y="160.5" class="val">114.5 MS/s</text>
+  <rect width="980" height="722" rx="12" fill="#ffffff" stroke="#e4e4e7" stroke-width="1"/>
+  <text x="24" y="34" class="title">up.audio Fair DSP Peer-Library Benchmarks</text>
+  <text x="24" y="54" class="sub">Isolated GCP n2-standard-8 (Intel Ice Lake, 8 vCPU, 31.3 GB RAM, Ubuntu 24.04) | SciPy, librosa, C FFTW3 + libsndfile, Rust rustfft + hound</text>
+  <g transform="translate(24,74)">
+    <rect width="457" height="196" rx="10" fill="#f8f8fa" stroke="#e4e4e7" stroke-width="1"/>
+    <text x="14" y="24" class="panel">RBJ Biquad Lowpass IIR (MS/s)</text>
+    <text x="443" y="24" text-anchor="end" class="dir">higher is better</text>
+    <line x1="224.0" y1="36" x2="224.0" y2="168" stroke="#e4e4e7" stroke-width="1"/>
+    <line x1="272.0" y1="36" x2="272.0" y2="168" stroke="#e4e4e7" stroke-width="1"/>
+    <line x1="320.0" y1="36" x2="320.0" y2="168" stroke="#e4e4e7" stroke-width="1"/>
+    <line x1="368.0" y1="36" x2="368.0" y2="168" stroke="#e4e4e7" stroke-width="1"/>
+    <line x1="176" y1="36" x2="176" y2="168" stroke="#09090b" stroke-width="1.2"/>
+    <text x="166" y="54.5" text-anchor="end" class="lbl">C (-O3 native)</text>
+    <rect x="176" y="44" width="192.0" height="14" rx="3" ry="3" fill="#d4d4d8" stroke="#71717a" stroke-width="1"/>
+    <text x="375.0" y="54.5" class="val">210.5 MS/s</text>
+    <text x="166" y="86.5" text-anchor="end" class="lbl">Rust (--release)</text>
+    <rect x="176" y="76" width="179.0" height="14" rx="3" ry="3" fill="#e4e4e7" stroke="#71717a" stroke-width="1"/>
+    <text x="362.0" y="86.5" class="val">196.2 MS/s</text>
+    <text x="166" y="118.5" text-anchor="end" class="lbl-hi">up.audio (-O3)</text>
+    <rect x="176" y="108" width="171.7" height="14" rx="3" ry="3" fill="#09090b" stroke="#09090b" stroke-width="1"/>
+    <text x="354.7" y="118.5" class="val-hi">188.2 MS/s</text>
+    <text x="166" y="150.5" text-anchor="end" class="lbl">SciPy 1.18.1 (sosfilt)</text>
+    <rect x="176" y="140" width="131.2" height="14" rx="3" ry="3" fill="#e4e4e7" stroke="#71717a" stroke-width="1"/>
+    <text x="314.2" y="150.5" class="val">143.8 MS/s</text>
   </g>
-  <g transform="translate(498,78)">
-    <text x="0" y="14" class="panel">64-Tap Linear-Phase FIR (higher is better)</text>
-    <line x1="212.5" y1="24" x2="212.5" y2="170" stroke="#eaeaea" stroke-width="1"/>
-    <line x1="263.0" y1="24" x2="263.0" y2="170" stroke="#eaeaea" stroke-width="1"/>
-    <line x1="313.5" y1="24" x2="313.5" y2="170" stroke="#eaeaea" stroke-width="1"/>
-    <line x1="364.0" y1="24" x2="364.0" y2="170" stroke="#eaeaea" stroke-width="1"/>
-    <line x1="162" y1="24" x2="162" y2="170" stroke="#101216" stroke-width="1.5"/>
-    <text x="152" y="40.5" text-anchor="end" class="lbl-hi">up.audio (-O3)</text>
-    <rect x="162" y="30" width="115.7" height="14" rx="3" ry="3" fill="#101216" stroke="#101216" stroke-width="1"/>
-    <text x="285.7" y="40.5" class="val-hi">32.7 MS/s</text>
-    <text x="152" y="64.5" text-anchor="end" class="lbl">SciPy 1.18 (lfilter)</text>
-    <rect x="162" y="54" width="202.0" height="14" rx="3" ry="3" fill="#f0f0f2" stroke="#52525b" stroke-width="1"/>
-    <text x="372.0" y="64.5" class="val">57.0 MS/s</text>
-    <text x="152" y="88.5" text-anchor="end" class="lbl">Rust (-O3)</text>
-    <rect x="162" y="78" width="72.7" height="14" rx="3" ry="3" fill="#fafafa" stroke="#52525b" stroke-width="1"/>
-    <text x="242.7" y="88.5" class="val">20.5 MS/s</text>
-    <text x="152" y="112.5" text-anchor="end" class="lbl">C++20 (-O3)</text>
-    <rect x="162" y="102" width="60.8" height="14" rx="3" ry="3" fill="#f0f0f2" stroke="#52525b" stroke-width="1"/>
-    <text x="230.8" y="112.5" class="val">17.2 MS/s</text>
-    <text x="152" y="136.5" text-anchor="end" class="lbl">Go</text>
-    <rect x="162" y="126" width="56.0" height="14" rx="3" ry="3" fill="#fafafa" stroke="#52525b" stroke-width="1"/>
-    <text x="226.0" y="136.5" class="val">15.8 MS/s</text>
-    <text x="152" y="160.5" text-anchor="end" class="lbl">Java 21 JIT</text>
-    <rect x="162" y="150" width="54.0" height="14" rx="3" ry="3" fill="#f0f0f2" stroke="#52525b" stroke-width="1"/>
-    <text x="224.0" y="160.5" class="val">15.2 MS/s</text>
+  <g transform="translate(499,74)">
+    <rect width="457" height="196" rx="10" fill="#f8f8fa" stroke="#e4e4e7" stroke-width="1"/>
+    <text x="14" y="24" class="panel">64 Tap Linear-Phase FIR (MS/s)</text>
+    <text x="443" y="24" text-anchor="end" class="dir">higher is better</text>
+    <line x1="224.0" y1="36" x2="224.0" y2="168" stroke="#e4e4e7" stroke-width="1"/>
+    <line x1="272.0" y1="36" x2="272.0" y2="168" stroke="#e4e4e7" stroke-width="1"/>
+    <line x1="320.0" y1="36" x2="320.0" y2="168" stroke="#e4e4e7" stroke-width="1"/>
+    <line x1="368.0" y1="36" x2="368.0" y2="168" stroke="#e4e4e7" stroke-width="1"/>
+    <line x1="176" y1="36" x2="176" y2="168" stroke="#09090b" stroke-width="1.2"/>
+    <text x="166" y="54.5" text-anchor="end" class="lbl">Rust (--release)</text>
+    <rect x="176" y="44" width="192.0" height="14" rx="3" ry="3" fill="#d4d4d8" stroke="#71717a" stroke-width="1"/>
+    <text x="375.0" y="54.5" class="val">155.0 MS/s</text>
+    <text x="166" y="86.5" text-anchor="end" class="lbl">SciPy 1.18.1 (convolve)</text>
+    <rect x="176" y="76" width="75.3" height="14" rx="3" ry="3" fill="#e4e4e7" stroke="#71717a" stroke-width="1"/>
+    <text x="258.3" y="86.5" class="val">60.8 MS/s</text>
+    <text x="166" y="118.5" text-anchor="end" class="lbl">C (-O3 native)</text>
+    <rect x="176" y="108" width="68.3" height="14" rx="3" ry="3" fill="#d4d4d8" stroke="#71717a" stroke-width="1"/>
+    <text x="251.3" y="118.5" class="val">55.1 MS/s</text>
+    <text x="166" y="150.5" text-anchor="end" class="lbl-hi">up.audio (-O3)</text>
+    <rect x="176" y="140" width="40.6" height="14" rx="3" ry="3" fill="#09090b" stroke="#09090b" stroke-width="1"/>
+    <text x="223.6" y="150.5" class="val-hi">32.7 MS/s</text>
   </g>
-  <g transform="translate(24,268)">
-    <text x="0" y="14" class="panel">STFT 1024, 512 hop (lower is better)</text>
-    <line x1="212.5" y1="24" x2="212.5" y2="170" stroke="#eaeaea" stroke-width="1"/>
-    <line x1="263.0" y1="24" x2="263.0" y2="170" stroke="#eaeaea" stroke-width="1"/>
-    <line x1="313.5" y1="24" x2="313.5" y2="170" stroke="#eaeaea" stroke-width="1"/>
-    <line x1="364.0" y1="24" x2="364.0" y2="170" stroke="#eaeaea" stroke-width="1"/>
-    <line x1="162" y1="24" x2="162" y2="170" stroke="#101216" stroke-width="1.5"/>
-    <text x="152" y="40.5" text-anchor="end" class="lbl-hi">up.audio (-O3)</text>
-    <rect x="162" y="30" width="77.4" height="14" rx="3" ry="3" fill="#101216" stroke="#101216" stroke-width="1"/>
-    <text x="247.4" y="40.5" class="val-hi">9.15 us</text>
-    <text x="152" y="64.5" text-anchor="end" class="lbl">SciPy 1.18 (FFT)</text>
-    <rect x="162" y="54" width="60.2" height="14" rx="3" ry="3" fill="#f0f0f2" stroke="#52525b" stroke-width="1"/>
-    <text x="230.2" y="64.5" class="val">7.12 us</text>
-    <text x="152" y="88.5" text-anchor="end" class="lbl">C++20 (-O3)</text>
-    <rect x="162" y="78" width="138.6" height="14" rx="3" ry="3" fill="#fafafa" stroke="#52525b" stroke-width="1"/>
-    <text x="308.6" y="88.5" class="val">16.4 us</text>
-    <text x="152" y="112.5" text-anchor="end" class="lbl">Rust (-O3)</text>
-    <rect x="162" y="102" width="168.9" height="14" rx="3" ry="3" fill="#f0f0f2" stroke="#52525b" stroke-width="1"/>
-    <text x="338.9" y="112.5" class="val">20.0 us</text>
-    <text x="152" y="136.5" text-anchor="end" class="lbl">Java 21 JIT</text>
-    <rect x="162" y="126" width="171.4" height="14" rx="3" ry="3" fill="#fafafa" stroke="#52525b" stroke-width="1"/>
-    <text x="341.4" y="136.5" class="val">20.3 us</text>
-    <text x="152" y="160.5" text-anchor="end" class="lbl">Go</text>
-    <rect x="162" y="150" width="202.0" height="14" rx="3" ry="3" fill="#f0f0f2" stroke="#52525b" stroke-width="1"/>
-    <text x="372.0" y="160.5" class="val">23.9 us</text>
+  <g transform="translate(24,288)">
+    <rect width="457" height="196" rx="10" fill="#f8f8fa" stroke="#e4e4e7" stroke-width="1"/>
+    <text x="14" y="24" class="panel">STFT 1024, 256 hop (us/frame)</text>
+    <text x="443" y="24" text-anchor="end" class="dir">lower is better</text>
+    <line x1="224.0" y1="36" x2="224.0" y2="175" stroke="#e4e4e7" stroke-width="1"/>
+    <line x1="272.0" y1="36" x2="272.0" y2="175" stroke="#e4e4e7" stroke-width="1"/>
+    <line x1="320.0" y1="36" x2="320.0" y2="175" stroke="#e4e4e7" stroke-width="1"/>
+    <line x1="368.0" y1="36" x2="368.0" y2="175" stroke="#e4e4e7" stroke-width="1"/>
+    <line x1="176" y1="36" x2="176" y2="175" stroke="#09090b" stroke-width="1.2"/>
+    <text x="166" y="54.5" text-anchor="end" class="lbl">C FFTW3 3.3.10 (-O3)</text>
+    <rect x="176" y="44" width="29.7" height="14" rx="3" ry="3" fill="#d4d4d8" stroke="#71717a" stroke-width="1"/>
+    <text x="212.7" y="54.5" class="val">1.90 us</text>
+    <text x="166" y="81.5" text-anchor="end" class="lbl">Rust (rustfft)</text>
+    <rect x="176" y="71" width="83.9" height="14" rx="3" ry="3" fill="#e4e4e7" stroke="#71717a" stroke-width="1"/>
+    <text x="266.9" y="81.5" class="val">5.36 us</text>
+    <text x="166" y="108.5" text-anchor="end" class="lbl">librosa 1.0.1 (stft)</text>
+    <rect x="176" y="98" width="101.7" height="14" rx="3" ry="3" fill="#d4d4d8" stroke="#71717a" stroke-width="1"/>
+    <text x="284.7" y="108.5" class="val">6.50 us</text>
+    <text x="166" y="135.5" text-anchor="end" class="lbl-hi">up.audio (-O3)</text>
+    <rect x="176" y="125" width="142.4" height="14" rx="3" ry="3" fill="#09090b" stroke="#09090b" stroke-width="1"/>
+    <text x="325.4" y="135.5" class="val-hi">9.10 us</text>
+    <text x="166" y="162.5" text-anchor="end" class="lbl">SciPy 1.18.1 (stft)</text>
+    <rect x="176" y="152" width="192.0" height="14" rx="3" ry="3" fill="#d4d4d8" stroke="#71717a" stroke-width="1"/>
+    <text x="375.0" y="162.5" class="val">12.3 us</text>
   </g>
-  <g transform="translate(498,268)">
-    <text x="0" y="14" class="panel">FM + Karplus Synthesis (higher is better)</text>
-    <line x1="212.5" y1="24" x2="212.5" y2="146" stroke="#eaeaea" stroke-width="1"/>
-    <line x1="263.0" y1="24" x2="263.0" y2="146" stroke="#eaeaea" stroke-width="1"/>
-    <line x1="313.5" y1="24" x2="313.5" y2="146" stroke="#eaeaea" stroke-width="1"/>
-    <line x1="364.0" y1="24" x2="364.0" y2="146" stroke="#eaeaea" stroke-width="1"/>
-    <line x1="162" y1="24" x2="162" y2="146" stroke="#101216" stroke-width="1.5"/>
-    <text x="152" y="40.5" text-anchor="end" class="lbl-hi">up.audio (-O3)</text>
-    <rect x="162" y="30" width="202.0" height="14" rx="3" ry="3" fill="#101216" stroke="#101216" stroke-width="1"/>
-    <text x="372.0" y="40.5" class="val-hi">971x RT</text>
-    <text x="152" y="64.5" text-anchor="end" class="lbl">Rust (-O3)</text>
-    <rect x="162" y="54" width="76.8" height="14" rx="3" ry="3" fill="#f0f0f2" stroke="#52525b" stroke-width="1"/>
-    <text x="246.8" y="64.5" class="val">369x RT</text>
-    <text x="152" y="88.5" text-anchor="end" class="lbl">C++20 (-O3)</text>
-    <rect x="162" y="78" width="62.1" height="14" rx="3" ry="3" fill="#fafafa" stroke="#52525b" stroke-width="1"/>
-    <text x="232.1" y="88.5" class="val">298x RT</text>
-    <text x="152" y="112.5" text-anchor="end" class="lbl">Go</text>
-    <rect x="162" y="102" width="49.3" height="14" rx="3" ry="3" fill="#f0f0f2" stroke="#52525b" stroke-width="1"/>
-    <text x="219.3" y="112.5" class="val">237x RT</text>
-    <text x="152" y="136.5" text-anchor="end" class="lbl">Java 21 JIT</text>
-    <rect x="162" y="126" width="44.1" height="14" rx="3" ry="3" fill="#fafafa" stroke="#52525b" stroke-width="1"/>
-    <text x="214.1" y="136.5" class="val">212x RT</text>
+  <g transform="translate(499,288)">
+    <rect width="457" height="196" rx="10" fill="#f8f8fa" stroke="#e4e4e7" stroke-width="1"/>
+    <text x="14" y="24" class="panel">40 Band Log Mel Spectrogram (us/frame)</text>
+    <text x="443" y="24" text-anchor="end" class="dir">lower is better</text>
+    <line x1="224.0" y1="36" x2="224.0" y2="175" stroke="#e4e4e7" stroke-width="1"/>
+    <line x1="272.0" y1="36" x2="272.0" y2="175" stroke="#e4e4e7" stroke-width="1"/>
+    <line x1="320.0" y1="36" x2="320.0" y2="175" stroke="#e4e4e7" stroke-width="1"/>
+    <line x1="368.0" y1="36" x2="368.0" y2="175" stroke="#e4e4e7" stroke-width="1"/>
+    <line x1="176" y1="36" x2="176" y2="175" stroke="#09090b" stroke-width="1.2"/>
+    <text x="166" y="54.5" text-anchor="end" class="lbl">C FFTW3 3.3.10 (-O3)</text>
+    <rect x="176" y="44" width="23.6" height="14" rx="3" ry="3" fill="#d4d4d8" stroke="#71717a" stroke-width="1"/>
+    <text x="206.6" y="54.5" class="val">2.95 us</text>
+    <text x="166" y="81.5" text-anchor="end" class="lbl">Rust (rustfft)</text>
+    <rect x="176" y="71" width="33.8" height="14" rx="3" ry="3" fill="#e4e4e7" stroke="#71717a" stroke-width="1"/>
+    <text x="216.8" y="81.5" class="val">4.21 us</text>
+    <text x="166" y="108.5" text-anchor="end" class="lbl">librosa 1.0.1 (Mel)</text>
+    <rect x="176" y="98" width="82.1" height="14" rx="3" ry="3" fill="#d4d4d8" stroke="#71717a" stroke-width="1"/>
+    <text x="265.1" y="108.5" class="val">10.2 us</text>
+    <text x="166" y="135.5" text-anchor="end" class="lbl">SciPy 1.18.1 (Mel)</text>
+    <rect x="176" y="125" width="113.6" height="14" rx="3" ry="3" fill="#e4e4e7" stroke="#71717a" stroke-width="1"/>
+    <text x="296.6" y="135.5" class="val">14.2 us</text>
+    <text x="166" y="162.5" text-anchor="end" class="lbl-hi">up.audio (-O3)</text>
+    <rect x="176" y="152" width="192.0" height="14" rx="3" ry="3" fill="#09090b" stroke="#09090b" stroke-width="1"/>
+    <text x="375.0" y="162.5" class="val-hi">23.9 us</text>
   </g>
-  <g transform="translate(24,458)">
-    <text x="0" y="14" class="panel">WAV PCM16 Encode + Decode (higher is better)</text>
-    <line x1="212.5" y1="24" x2="212.5" y2="146" stroke="#eaeaea" stroke-width="1"/>
-    <line x1="263.0" y1="24" x2="263.0" y2="146" stroke="#eaeaea" stroke-width="1"/>
-    <line x1="313.5" y1="24" x2="313.5" y2="146" stroke="#eaeaea" stroke-width="1"/>
-    <line x1="364.0" y1="24" x2="364.0" y2="146" stroke="#eaeaea" stroke-width="1"/>
-    <line x1="162" y1="24" x2="162" y2="146" stroke="#101216" stroke-width="1.5"/>
-    <text x="152" y="40.5" text-anchor="end" class="lbl-hi">up.audio (-O3)</text>
-    <rect x="162" y="30" width="107.1" height="14" rx="3" ry="3" fill="#101216" stroke="#101216" stroke-width="1"/>
-    <text x="277.1" y="40.5" class="val-hi">229.2 MS/s</text>
-    <text x="152" y="64.5" text-anchor="end" class="lbl">Rust (-O3)</text>
-    <rect x="162" y="54" width="202.0" height="14" rx="3" ry="3" fill="#f0f0f2" stroke="#52525b" stroke-width="1"/>
-    <text x="372.0" y="64.5" class="val">432.3 MS/s</text>
-    <text x="152" y="88.5" text-anchor="end" class="lbl">C++20 (-O3)</text>
-    <rect x="162" y="78" width="90.3" height="14" rx="3" ry="3" fill="#fafafa" stroke="#52525b" stroke-width="1"/>
-    <text x="260.3" y="88.5" class="val">193.2 MS/s</text>
-    <text x="152" y="112.5" text-anchor="end" class="lbl">Java 21 JIT</text>
-    <rect x="162" y="102" width="58.0" height="14" rx="3" ry="3" fill="#f0f0f2" stroke="#52525b" stroke-width="1"/>
-    <text x="228.0" y="112.5" class="val">124.1 MS/s</text>
-    <text x="152" y="136.5" text-anchor="end" class="lbl">Go</text>
-    <rect x="162" y="126" width="53.4" height="14" rx="3" ry="3" fill="#fafafa" stroke="#52525b" stroke-width="1"/>
-    <text x="223.4" y="136.5" class="val">114.2 MS/s</text>
+  <g transform="translate(24,502)">
+    <rect width="457" height="196" rx="10" fill="#f8f8fa" stroke="#e4e4e7" stroke-width="1"/>
+    <text x="14" y="24" class="panel">FM Chord + Karplus Synth (x RT)</text>
+    <text x="443" y="24" text-anchor="end" class="dir">higher is better</text>
+    <line x1="224.0" y1="36" x2="224.0" y2="168" stroke="#e4e4e7" stroke-width="1"/>
+    <line x1="272.0" y1="36" x2="272.0" y2="168" stroke="#e4e4e7" stroke-width="1"/>
+    <line x1="320.0" y1="36" x2="320.0" y2="168" stroke="#e4e4e7" stroke-width="1"/>
+    <line x1="368.0" y1="36" x2="368.0" y2="168" stroke="#e4e4e7" stroke-width="1"/>
+    <line x1="176" y1="36" x2="176" y2="168" stroke="#09090b" stroke-width="1.2"/>
+    <text x="166" y="54.5" text-anchor="end" class="lbl">C (-O3 native)</text>
+    <rect x="176" y="44" width="192.0" height="14" rx="3" ry="3" fill="#d4d4d8" stroke="#71717a" stroke-width="1"/>
+    <text x="375.0" y="54.5" class="val">1874x RT</text>
+    <text x="166" y="86.5" text-anchor="end" class="lbl">Rust (--release)</text>
+    <rect x="176" y="76" width="145.4" height="14" rx="3" ry="3" fill="#e4e4e7" stroke="#71717a" stroke-width="1"/>
+    <text x="328.4" y="86.5" class="val">1420x RT</text>
+    <text x="166" y="118.5" text-anchor="end" class="lbl-hi">up.audio (-O3)</text>
+    <rect x="176" y="108" width="104.8" height="14" rx="3" ry="3" fill="#09090b" stroke="#09090b" stroke-width="1"/>
+    <text x="287.8" y="118.5" class="val-hi">1022x RT</text>
+    <text x="166" y="150.5" text-anchor="end" class="lbl">SciPy 1.18.1 (lfilter)</text>
+    <rect x="176" y="140" width="18.3" height="14" rx="3" ry="3" fill="#e4e4e7" stroke="#71717a" stroke-width="1"/>
+    <text x="201.3" y="150.5" class="val">179x RT</text>
+  </g>
+  <g transform="translate(499,502)">
+    <rect width="457" height="196" rx="10" fill="#f8f8fa" stroke="#e4e4e7" stroke-width="1"/>
+    <text x="14" y="24" class="panel">WAV PCM16 Encode + Decode (MS/s)</text>
+    <text x="443" y="24" text-anchor="end" class="dir">higher is better</text>
+    <line x1="224.0" y1="36" x2="224.0" y2="175" stroke="#e4e4e7" stroke-width="1"/>
+    <line x1="272.0" y1="36" x2="272.0" y2="175" stroke="#e4e4e7" stroke-width="1"/>
+    <line x1="320.0" y1="36" x2="320.0" y2="175" stroke="#e4e4e7" stroke-width="1"/>
+    <line x1="368.0" y1="36" x2="368.0" y2="175" stroke="#e4e4e7" stroke-width="1"/>
+    <line x1="176" y1="36" x2="176" y2="175" stroke="#09090b" stroke-width="1.2"/>
+    <text x="166" y="54.5" text-anchor="end" class="lbl">C libsndfile 1.2.2 (-O3)</text>
+    <rect x="176" y="44" width="192.0" height="14" rx="3" ry="3" fill="#d4d4d8" stroke="#71717a" stroke-width="1"/>
+    <text x="375.0" y="54.5" class="val">741.6 MS/s</text>
+    <text x="166" y="81.5" text-anchor="end" class="lbl-hi">up.audio (-O3)</text>
+    <rect x="176" y="71" width="61.0" height="14" rx="3" ry="3" fill="#09090b" stroke="#09090b" stroke-width="1"/>
+    <text x="244.0" y="81.5" class="val-hi">235.7 MS/s</text>
+    <text x="166" y="108.5" text-anchor="end" class="lbl">SciPy 1.18.1 (wavfile)</text>
+    <rect x="176" y="98" width="30.8" height="14" rx="3" ry="3" fill="#d4d4d8" stroke="#71717a" stroke-width="1"/>
+    <text x="213.8" y="108.5" class="val">119.0 MS/s</text>
+    <text x="166" y="135.5" text-anchor="end" class="lbl">librosa 1.0.1 + sf</text>
+    <rect x="176" y="125" width="26.2" height="14" rx="3" ry="3" fill="#e4e4e7" stroke="#71717a" stroke-width="1"/>
+    <text x="209.2" y="135.5" class="val">101.3 MS/s</text>
+    <text x="166" y="162.5" text-anchor="end" class="lbl">Rust (hound)</text>
+    <rect x="176" y="152" width="17.9" height="14" rx="3" ry="3" fill="#d4d4d8" stroke="#71717a" stroke-width="1"/>
+    <text x="200.9" y="162.5" class="val">69.0 MS/s</text>
   </g>
 </svg>

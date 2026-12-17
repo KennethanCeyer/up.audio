@@ -2,197 +2,394 @@
   "environment": {
     "machineType": "n2-standard-8",
     "cpuPlatform": "Intel Ice Lake",
+    "zone": "us-central1-a",
     "cpu": "Intel(R) Xeon(R) CPU @ 2.60GHz",
     "vcpus": 8,
-    "memoryGb": 32,
-    "os": "Ubuntu 24.04 LTS (x86_64)",
-    "methodology": "Isolated ephemeral GCP n2-standard-8 VM, OS page caches dropped before every suite, deterministic checksum verified across all targets, median of timed iterations.",
-    "runUrl": "https://github.com/KennethanCeyer/up/actions/runs/49846533007",
+    "memoryGb": 31.3,
+    "kernel": "7.0.0-1021-gcp",
+    "os": "Ubuntu 24.04.5 LTS (x86_64)",
+    "upVersion": "up 0.2.0",
+    "upCommit": "ff466ad",
+    "runId": "49958118443",
+    "runUrl": "https://github.com/KennethanCeyer/up/actions/runs/49958118443",
+    "timestampUtc": "2026-12-17T02:23:03Z",
+    "warmupRuns": 3,
+    "measuredRuns": 9,
+    "checksumsVerified": true,
+    "methodology": "Isolated ephemeral GCP n2-standard-8 (Intel Ice Lake) VM, OS page caches dropped before timing, single-threaded DSP libraries, 3 warmup + median of 9 measured runs with verified output checksums.",
     "compilers": {
       "up": "up 0.2.0 (-O3, embedded libLLVM 18 + lld 18)",
-      "cpp": "C++20 (-O3 -march=native)",
-      "rust": "Rust (-C opt-level=3 -C target-cpu=native)",
-      "go": "Go (go build)",
-      "java": "OpenJDK 21 (HotSpot C2 JIT, warmed)"
+      "c": "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0 (-O3 -march=native)",
+      "rust": "rustc 1.100.1 (20ddd0171 2026-11-25) (--release, target-cpu=native)"
     },
     "peerLibraries": {
-      "numpy": "NumPy 2.5.5 (OpenBLAS)",
-      "pillow": "Pillow 13.0.0",
-      "scipy": "SciPy 1.18.1",
-      "torch": "PyTorch 2.16.0+cpu (1 thread)"
+      "scipy": "SciPy 1.18.1 + NumPy 2.5.5",
+      "librosa": "librosa 1.0.1 + soundfile 0.14.0",
+      "fftw3": "FFTW3 3.3.10 + libsndfile 1.2.2",
+      "rustDsp": "rustfft 6.4.1 + hound 3.5.1"
     }
   },
   "package": "up.audio",
-  "headline": "Native audio synthesis, filters, and spectral DSP on GCP n2-standard-8",
-  "sourceUrl": "https://github.com/KennethanCeyer/up.audio/tree/main/benchmarks",
+  "headline": "up.audio vs. SciPy, librosa, C FFTW3 + libsndfile, and Rust rustfft + hound on GCP n2-standard-8",
+  "sourceUrl": "https://github.com/KennethanCeyer/up.audio/tree/main/benchmarks/libraries",
   "suites": [
     {
       "id": "biquad_lowpass",
       "label": "Biquad IIR",
+      "chartTitle": "RBJ Biquad Lowpass IIR (MS/s)",
       "title": "RBJ Biquad Lowpass IIR (MSamples/s, higher is better)",
+      "workload": "262,144 mono f64 samples @ 44.1 kHz (cutoff 1200 Hz, Q 0.707, DF2T)",
       "unit": "MS/s",
       "lowerIsBetter": false,
-      "note": "186.85 MSamples/s (0.472 ms for 2s 44.1 kHz audio vs 0.641 ms in SciPy 1.18.1 sosfilt).",
+      "warmupRuns": 3,
+      "measuredRuns": 9,
+      "checksumRef": 82718.3337,
+      "checksumVerified": true,
+      "note": "up.audio relative speed: 0.89x vs C (-O3 native), 0.96x vs Rust (--release), 1.31x vs SciPy 1.18.1 (sosfilt).",
       "rows": [
         {
-          "lang": "C++20 (-O3 native)",
-          "value": 196.92
-        },
-        {
-          "lang": "Rust (-O3 native)",
-          "value": 190.35
-        },
-        {
-          "lang": "up.audio (-O3)",
-          "value": 186.85,
-          "highlight": true
-        },
-        {
-          "lang": "Go",
-          "value": 156.92
-        },
-        {
-          "lang": "SciPy 1.18.1 (sosfilt)",
-          "value": 137.55,
+          "lang": "C (-O3 native)",
+          "category": "native",
+          "value": 210.49,
+          "medianMs": 1.2454,
+          "p95Ms": 1.2599,
+          "checksum": 82718.333731,
+          "relErr": 0,
           "peerLib": true
         },
         {
-          "lang": "Java 21 JIT",
-          "value": 114.48
+          "lang": "Rust (--release native)",
+          "category": "native",
+          "value": 196.22,
+          "medianMs": 1.336,
+          "p95Ms": 1.9441,
+          "checksum": 82718.333731,
+          "relErr": 0,
+          "peerLib": true
+        },
+        {
+          "lang": "up.audio (-O3)",
+          "category": "up",
+          "value": 188.19,
+          "medianMs": 1.393,
+          "p95Ms": 1.402,
+          "checksum": 82718.333731,
+          "highlight": true
+        },
+        {
+          "lang": "SciPy 1.18.1 (scipy.signal.sosfilt)",
+          "category": "python",
+          "value": 143.85,
+          "medianMs": 1.8223,
+          "p95Ms": 1.8303,
+          "checksum": 82718.333731,
+          "relErr": 0,
+          "peerLib": true
         }
       ]
     },
     {
       "id": "fir_64tap",
       "label": "FIR 64 Tap",
+      "chartTitle": "64 Tap Linear-Phase FIR (MS/s)",
       "title": "64 Tap Linear-Phase FIR Filter (MSamples/s, higher is better)",
+      "workload": "65,536 mono f64 samples convolved with 65 tap Hamming sinc kernel (mode=same)",
       "unit": "MS/s",
       "lowerIsBetter": false,
-      "note": "1.90x faster than C++20 and 1.59x faster than Rust.",
+      "warmupRuns": 3,
+      "measuredRuns": 9,
+      "checksumRef": 22331.7264,
+      "checksumVerified": true,
+      "note": "up.audio relative speed: 0.21x vs Rust (--release), 0.54x vs SciPy 1.18.1 (convolve), 0.59x vs C (-O3 native).",
       "rows": [
         {
-          "lang": "SciPy 1.18.1 (C lfilter)",
-          "value": 57.02,
+          "lang": "Rust (--release native)",
+          "category": "native",
+          "value": 155,
+          "medianMs": 0.4228,
+          "p95Ms": 0.4327,
+          "checksum": 22331.726415,
+          "relErr": 0,
+          "peerLib": true
+        },
+        {
+          "lang": "SciPy 1.18.1 (scipy.signal.convolve)",
+          "category": "python",
+          "value": 60.82,
+          "medianMs": 1.0775,
+          "p95Ms": 1.0889,
+          "checksum": 22331.726415,
+          "relErr": 0,
+          "peerLib": true
+        },
+        {
+          "lang": "C (-O3 native)",
+          "category": "native",
+          "value": 55.13,
+          "medianMs": 1.1887,
+          "p95Ms": 1.2041,
+          "checksum": 22331.726415,
+          "relErr": 0,
           "peerLib": true
         },
         {
           "lang": "up.audio (-O3)",
-          "value": 32.67,
+          "category": "up",
+          "value": 32.74,
+          "medianMs": 2.002,
+          "p95Ms": 2.031,
+          "checksum": 22331.726415,
           "highlight": true
-        },
-        {
-          "lang": "Rust (-O3 native)",
-          "value": 20.51
-        },
-        {
-          "lang": "C++20 (-O3 native)",
-          "value": 17.16
-        },
-        {
-          "lang": "Go",
-          "value": 15.8
-        },
-        {
-          "lang": "Java 21 JIT",
-          "value": 15.25
         }
       ]
     },
     {
       "id": "stft_1024",
       "label": "STFT 1024",
-      "title": "1024 Point STFT (512 Hop, us/frame, lower is better)",
+      "chartTitle": "STFT 1024, 256 hop (us/frame)",
+      "title": "1024 Point STFT (256 Hop, us/frame, lower is better)",
+      "workload": "65,536 mono f64 samples, Hann 1024 pt FFT, hop 256 (253 frames x 513 bins)",
       "unit": "us",
       "lowerIsBetter": true,
-      "note": "9.15 us/frame (1.79x faster than C++20, 2.18x faster than Rust, 2.61x faster than Go).",
+      "warmupRuns": 3,
+      "measuredRuns": 9,
+      "checksumRef": 134542.1002,
+      "checksumVerified": true,
+      "note": "up.audio relative speed: 0.21x vs C FFTW3 3.3.10 (-O3), 0.59x vs Rust (rustfft), 0.71x vs librosa 1.0.1 (stft), 1.35x vs SciPy 1.18.1 (stft).",
       "rows": [
         {
-          "lang": "SciPy 1.18.1 (PocketFFT)",
-          "value": 7.12,
+          "lang": "C FFTW3 3.3.10 (-O3)",
+          "category": "native",
+          "value": 1.9,
+          "medianMs": 0.4801,
+          "p95Ms": 0.4873,
+          "checksum": 134542.100226,
+          "relErr": 0,
+          "peerLib": true
+        },
+        {
+          "lang": "Rust rustfft 6.4.1 (--release)",
+          "category": "native",
+          "value": 5.36,
+          "medianMs": 1.3567,
+          "p95Ms": 1.374,
+          "checksum": 134542.100226,
+          "relErr": 0,
+          "peerLib": true
+        },
+        {
+          "lang": "librosa 1.0.1 (librosa.stft)",
+          "category": "python",
+          "value": 6.5,
+          "medianMs": 1.6452,
+          "p95Ms": 1.8809,
+          "checksum": 134542.100226,
+          "relErr": 0,
           "peerLib": true
         },
         {
           "lang": "up.audio (-O3)",
-          "value": 9.15,
+          "category": "up",
+          "value": 9.1,
+          "medianMs": 2.302,
+          "p95Ms": 2.353,
+          "checksum": 134542.100226,
           "highlight": true
         },
         {
-          "lang": "C++20 (-O3 native)",
-          "value": 16.38
+          "lang": "SciPy 1.18.1 (scipy.signal.stft)",
+          "category": "python",
+          "value": 12.27,
+          "medianMs": 3.1035,
+          "p95Ms": 3.2732,
+          "checksum": 134542.100226,
+          "relErr": 0,
+          "peerLib": true
+        }
+      ]
+    },
+    {
+      "id": "mel_spectrogram",
+      "label": "Mel 40 Band",
+      "chartTitle": "40 Band Log Mel Spectrogram (us/frame)",
+      "title": "40 Band Log Mel Spectrogram (256 Hop, us/frame, lower is better)",
+      "workload": "65,536 mono f64 samples, nFft 1024, hop 256, 40 HTK Mel bands (253 frames)",
+      "unit": "us",
+      "lowerIsBetter": true,
+      "warmupRuns": 3,
+      "measuredRuns": 9,
+      "checksumRef": 123787.5622,
+      "checksumVerified": true,
+      "note": "up.audio relative speed: 0.12x vs C FFTW3 3.3.10 (-O3), 0.18x vs Rust (rustfft), 0.43x vs librosa 1.0.1 (Mel), 0.59x vs SciPy 1.18.1 (Mel).",
+      "rows": [
+        {
+          "lang": "C FFTW3 3.3.10 (-O3)",
+          "category": "native",
+          "value": 2.95,
+          "medianMs": 0.7457,
+          "p95Ms": 0.7515,
+          "checksum": 123787.56216,
+          "relErr": 0,
+          "peerLib": true
         },
         {
-          "lang": "Rust (-O3 native)",
-          "value": 19.97
+          "lang": "Rust rustfft 6.4.1 (--release)",
+          "category": "native",
+          "value": 4.21,
+          "medianMs": 1.0658,
+          "p95Ms": 1.0853,
+          "checksum": 123787.56216,
+          "relErr": 0,
+          "peerLib": true
         },
         {
-          "lang": "Java 21 JIT",
-          "value": 20.26
+          "lang": "librosa 1.0.1 (melspectrogram)",
+          "category": "python",
+          "value": 10.24,
+          "medianMs": 2.5912,
+          "p95Ms": 3.0767,
+          "checksum": 123177.903806,
+          "relErr": 0.00493,
+          "peerLib": true
         },
         {
-          "lang": "Go",
-          "value": 23.88
+          "lang": "SciPy 1.18.1 (stft + Mel)",
+          "category": "python",
+          "value": 14.17,
+          "medianMs": 3.5858,
+          "p95Ms": 5.1205,
+          "checksum": 123787.56216,
+          "relErr": 0,
+          "peerLib": true
+        },
+        {
+          "lang": "up.audio (-O3)",
+          "category": "up",
+          "value": 23.95,
+          "medianMs": 6.06,
+          "p95Ms": 6.566,
+          "checksum": 123787.56216,
+          "highlight": true
         }
       ]
     },
     {
       "id": "synth_fm_ks",
       "label": "FM + Karplus",
+      "chartTitle": "FM Chord + Karplus Synth (x RT)",
       "title": "FM Chords + Karplus-Strong Synthesis (x Real-Time, higher is better)",
+      "workload": "4 voice FM chord (1.0 s) + Karplus-Strong pluck (1.0 s) @ 44.1 kHz",
       "unit": "x RT",
       "lowerIsBetter": false,
-      "note": "970.9x faster than real-time playback (3.25x faster than C++20, 2.63x faster than Rust).",
+      "warmupRuns": 3,
+      "measuredRuns": 9,
+      "checksumRef": 10386.7936,
+      "checksumVerified": true,
+      "note": "up.audio relative speed: 0.55x vs C (-O3 native), 0.72x vs Rust (--release), 5.72x vs SciPy 1.18.1 (lfilter).",
       "rows": [
         {
+          "lang": "C (-O3 native)",
+          "category": "native",
+          "value": 1874.06,
+          "medianMs": 1.0672,
+          "p95Ms": 1.1499,
+          "checksum": 10386.793645,
+          "relErr": 0,
+          "peerLib": true
+        },
+        {
+          "lang": "Rust (--release native)",
+          "category": "native",
+          "value": 1419.55,
+          "medianMs": 1.4089,
+          "p95Ms": 1.6733,
+          "checksum": 10386.793645,
+          "relErr": 0,
+          "peerLib": true
+        },
+        {
           "lang": "up.audio (-O3)",
-          "value": 970.87,
+          "category": "up",
+          "value": 1022.49,
+          "medianMs": 1.956,
+          "p95Ms": 2.113,
+          "checksum": 10386.793645,
           "highlight": true
         },
         {
-          "lang": "Rust (-O3 native)",
-          "value": 369.25
-        },
-        {
-          "lang": "C++20 (-O3 native)",
-          "value": 298.36
-        },
-        {
-          "lang": "Go",
-          "value": 236.8
-        },
-        {
-          "lang": "Java 21 JIT",
-          "value": 211.91
+          "lang": "SciPy 1.18.1 (lfilter + NumPy)",
+          "category": "python",
+          "value": 178.72,
+          "medianMs": 11.191,
+          "p95Ms": 11.276,
+          "checksum": 10386.794825,
+          "relErr": 1.14e-7,
+          "peerLib": true
         }
       ]
     },
     {
       "id": "wav_16bit_io",
       "label": "WAV PCM16 I/O",
-      "title": "16 Bit Stereo WAV Encode + Decode (MSamples/s, higher is better)",
+      "chartTitle": "WAV PCM16 Encode + Decode (MS/s)",
+      "title": "16 Bit PCM WAV Encode + Decode (MSamples/s, higher is better)",
+      "workload": "262,144 f64 samples RIFF WAV 16 bit PCM in-memory encode + decode",
       "unit": "MS/s",
       "lowerIsBetter": false,
-      "note": "229.15 MSamples/s pure up RIFF WAV serializer and parser.",
+      "warmupRuns": 3,
+      "measuredRuns": 9,
+      "checksumRef": 95219.3979,
+      "checksumVerified": true,
+      "note": "up.audio relative speed: 0.32x vs C libsndfile 1.2.2 (-O3), 1.98x vs SciPy 1.18.1 (wavfile), 2.33x vs librosa 1.0.1 + sf, 3.42x vs Rust (hound).",
       "rows": [
         {
-          "lang": "Rust (-O3 native)",
-          "value": 432.3
+          "lang": "C libsndfile 1.2.2 (-O3)",
+          "category": "native",
+          "value": 741.57,
+          "medianMs": 0.3535,
+          "p95Ms": 0.3601,
+          "checksum": 95219.397888,
+          "relErr": 0,
+          "peerLib": true
         },
         {
           "lang": "up.audio (-O3)",
-          "value": 229.15,
+          "category": "up",
+          "value": 235.74,
+          "medianMs": 1.112,
+          "p95Ms": 1.117,
+          "checksum": 95219.397888,
           "highlight": true
         },
         {
-          "lang": "C++20 (-O3 native)",
-          "value": 193.18
+          "lang": "SciPy 1.18.1 (scipy.io.wavfile)",
+          "category": "python",
+          "value": 119.03,
+          "medianMs": 2.2024,
+          "p95Ms": 2.2712,
+          "checksum": 95219.397888,
+          "relErr": 0,
+          "peerLib": true
         },
         {
-          "lang": "Java 21 JIT",
-          "value": 124.09
+          "lang": "librosa 1.0.1 + soundfile",
+          "category": "python",
+          "value": 101.35,
+          "medianMs": 2.5866,
+          "p95Ms": 2.6138,
+          "checksum": 95222.506714,
+          "relErr": 0.0000326,
+          "peerLib": true
         },
         {
-          "lang": "Go",
-          "value": 114.19
+          "lang": "Rust hound 3.5.1 (--release)",
+          "category": "native",
+          "value": 68.97,
+          "medianMs": 3.8008,
+          "p95Ms": 3.8397,
+          "checksum": 95219.397888,
+          "relErr": 0,
+          "peerLib": true
         }
       ]
     }
