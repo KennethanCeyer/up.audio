@@ -11,7 +11,7 @@ import AudioBuffer, audioNew, AUDIO_TAU, dbToLinear, linearToDb from buffer
 ## @param mix Dry/wet blend clamped to [0.0, 1.0].
 ## @return Processed AudioBuffer.
 ## @example
-## import up.audio
+## import { fxDelay, oscSine } from up.audio
 ## func main() {
 ##     buf = oscSine(440.0, 0.25, 44100, 0.6).toStereo(0.0)
 ##     echoed = fxDelay(buf, 0.25, 0.4, 0.3)
@@ -328,7 +328,7 @@ class AudioMixer {
     ##
     ## @return Rendered stereo AudioBuffer.
     ## @example
-    ## import mod
+    ## import { AudioMixer, oscSine } from up.audio
     ## func main() {
     ##     lead = oscSine(440.0, 0.25, 44100, 0.7)
     ##     mix = AudioMixer(44100)

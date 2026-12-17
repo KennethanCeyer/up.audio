@@ -3,7 +3,7 @@
 
 import bytes
 import file
-import up.audio
+import { melSpectrogram, mfcc, oscSine, pitchEstimateYin, renderSpectrogramSvg, stft, synthChordFm } from up.audio
 
 func main() {
     sr = 44100

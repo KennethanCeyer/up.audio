@@ -37,7 +37,7 @@ func clampI(x: int, lo: int, hi: int) -> int {
 ## @param db Level in decibels (0.0 maps to 1.0).
 ## @return Linear amplitude factor.
 ## @example
-## import up.audio
+## import { dbToLinear } from up.audio
 ## func main() {
 ##     gain = dbToLinear(-6.0)
 ##     print(formatFloat(gain, 4))
@@ -654,7 +654,7 @@ func measureTruePeakLinear(buf: AudioBuffer) -> float {
 ## @param buf Input AudioBuffer.
 ## @return LoudnessReport containing integrated, short-term, momentary, LRA, and true-peak values.
 ## @example
-## import up.audio
+## import { measureLoudness, oscSine } from up.audio
 ## func main() {
 ##     tone = oscSine(1000.0, 1.0, 48000, 0.5).toStereo(0.0)
 ##     rep = measureLoudness(tone)
@@ -977,7 +977,7 @@ func crossCorrelate(a: AudioBuffer, b: AudioBuffer, maxLag: int = 0) -> List<flo
 ## @param sampleRate Sampling rate in Hz.
 ## @return Zero initialized AudioBuffer.
 ## @example
-## import up.audio
+## import { audioNew } from up.audio
 ## func main() {
 ##     buf = audioNew(44100, 2, 44100)
 ##     print(buf.frames, buf.channels)
@@ -1038,7 +1038,7 @@ func resample(buf: AudioBuffer, targetSr: int) -> AudioBuffer {
 ## @param channels Number of interleaved channels (default 1).
 ## @return AudioBuffer wrapping the cloned samples.
 ## @example
-## import up.audio
+## import { toAudio } from up.audio
 ## func main() {
 ##     buf = [0.0, 0.5, 1.0, 0.5, 0.0, -0.5].toAudio(sampleRate = 48000)
 ##     print(buf.frames, buf.sampleRate)

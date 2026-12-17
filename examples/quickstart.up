@@ -1,4 +1,4 @@
-import up.audio
+import { biquadLowpass, fxLimiter, fxReverb, saveWav, synthChordFm } from up.audio
 
 func main() {
     sr = 44100

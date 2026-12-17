@@ -46,7 +46,7 @@ up = "0.3.0"
 Chain receiver extensions, fuse a mastering pass with `.lazy()`, run complex STFT to COLA-verified ISTFT, and save a 16 bit stereo WAV in `main.up`:
 
 ```up
-import up.audio
+import { oscSine, synthChordFm } from up.audio
 
 func main() {
     sr = 44100

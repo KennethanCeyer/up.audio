@@ -4,7 +4,7 @@
 import bytes
 import file
 import math
-import up.audio
+import { audioNew, biquadLowpass, eqThreeBand, fxFlanger, fxReverb, fxSoftLimiter, renderWaveformSvg, saveWav, synthChordPoly } from up.audio
 
 func main() {
     sr = 44100

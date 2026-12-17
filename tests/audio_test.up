@@ -3,7 +3,7 @@
 import file
 import os
 import math
-import mod
+import { AdsrEnvelope, AudioMixer, applyFir, applyLfoTremolo, applyLfoVibrato, audioFftInPlace, audioFromMono, audioNew, biquadBandpass, biquadHighpass, biquadLowpass, biquadNotch, biquadPeaking, dbToLinear, dcBlock, detectOnsets, detectPitchAutocorr, eqThreeBand, firLowpassKernel, freqToMidi, fxBitcrush, fxChorus, fxCompressor, fxDelay, fxDistortion, fxFlanger, fxLimiter, fxReverb, fxSoftLimiter, karplusStrong, linearToDb, loadAu, loadUpaud, loadWav, melSpectrogram, mfcc, midiToFreq, monoToStereo, moogLadderLowpass, noisePink, noiseWhite, normalizePeak, onsetStrength, oscFm, oscSaw, oscSine, oscSquare, oscTriangle, oscWavetable, pitchEstimateYin, preEmphasis, renderSpectrogramSvg, renderWaveformSvg, resample, saveAu, saveUpaud, saveWav, saveWavFloat, spectralCentroid, spectralFlux, spectralRolloff, stereoToMono, stft, synthChordFm, synthChordPoly, upAudioVersion, wavDecode, wavEncode16, windowBlackman, windowHamming, windowHann, zeroCrossingRate } from mod
 
 test "up.audio: AudioBuffer operations, panning, mixing, resampling, and loudness" {
     assertEq(upAudioVersion(), "0.1.0")

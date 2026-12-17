@@ -3,7 +3,7 @@
 
 import bytes
 import file
-import up.audio
+import { fxChorus, fxReverb, fxSoftLimiter, renderWaveformSvg, saveWav, synthChordFm } from up.audio
 
 func main() {
     sr = 44100

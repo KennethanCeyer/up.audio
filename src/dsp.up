@@ -55,7 +55,7 @@ func windowBlackman(n: int) -> List<float> {
 ## @param inverse Set true for inverse FFT (scaled by 1 / n), false for forward FFT.
 ## @return nil
 ## @example
-## import up.audio
+## import { audioFftInPlace } from up.audio
 ## func main() {
 ##     re = [1.0, 0.0, -1.0, 0.0]
 ##     im = [0.0, 0.0, 0.0, 0.0]
@@ -225,7 +225,7 @@ class Spectrogram {
 ## @param hopSize Hop advance between frames in samples.
 ## @return Spectrogram containing linear FFT magnitudes.
 ## @example
-## import up.audio
+## import { oscSine, stft } from up.audio
 ## func main() {
 ##     buf = oscSine(440.0, 0.25, 44100, 0.8)
 ##     spec = stft(buf, 1024, 256)
@@ -415,7 +415,7 @@ func melSpectrogram(buf: AudioBuffer, nFft: int, hopSize: int, nMels: int) -> Sp
 ## @param nMfcc Number of cepstral coefficients to return per frame.
 ## @return List of frames, each containing nMfcc float coefficients.
 ## @example
-## import up.audio
+## import { mfcc, oscFm } from up.audio
 ## func main() {
 ##     buf = oscFm(440.0, 2.0, 2.0, 0.25, 44100, 0.7)
 ##     coeffs = mfcc(buf, 1024, 512, 40, 13)
@@ -1043,7 +1043,7 @@ func onsetStrength(buf: AudioBuffer, nFft: int, hopSize: int) -> List<float> {
 ## @param threshold Relative peak threshold in (0.0, 1.0), for example 0.35.
 ## @return List of detected onset timestamps in seconds.
 ## @example
-## import up.audio
+## import { detectOnsets, karplusStrong } from up.audio
 ## func main() {
 ##     buf = karplusStrong(220.0, 0.5, 44100, 0.996, 42)
 ##     onsets = detectOnsets(buf, 1024, 256, 0.35)
@@ -1072,7 +1072,7 @@ func detectOnsets(buf: AudioBuffer, nFft: int, hopSize: int, threshold: float) -
 ## @param threshold Aperiodicity threshold in (0.0, 1.0), typically 0.15.
 ## @return Estimated fundamental frequency in Hz, or 0.0 if no periodic lag is found.
 ## @example
-## import up.audio
+## import { oscSine, pitchEstimateYin } from up.audio
 ## func main() {
 ##     buf = oscSine(440.0, 0.25, 44100, 0.8)
 ##     hz = pitchEstimateYin(buf, 80.0, 1200.0, 0.15)

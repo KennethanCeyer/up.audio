@@ -107,7 +107,7 @@ function extractReferenceExamples() {
 function extractBiquadExplorerRecipes() {
   const relPath = "website/src/components/BiquadExplorer.upx";
   const text = fs.readFileSync(path.join(ROOT, relPath), "utf8");
-  const returnMatch = text.match(/return ("import mod[\s\S]*?)\n\s*\}, \[filterType/);
+  const returnMatch = text.match(/return ("import \{ "[\s\S]*?)\n\s*\}, \[filterType/);
   if (!returnMatch) {
     throw new Error("Could not locate upCode return expression in BiquadExplorer.upx");
   }
@@ -121,12 +121,19 @@ function extractBiquadExplorerRecipes() {
     notch: `biquadNotch(${cutoffHz}.0, ${qVal}, 44100)`,
     peaking: `biquadPeaking(${cutoffHz}.0, ${qVal}, 6.0, 44100)`,
   };
+  const fnSymMap = {
+    lowpass: "biquadLowpass",
+    highpass: "biquadHighpass",
+    bandpass: "biquadBandpass",
+    notch: "biquadNotch",
+    peaking: "biquadPeaking",
+  };
   const expr = returnMatch[1];
-  const fn = new Function("fnMap", "filterType", "wetMix", "selectedDemo", `return (${expr});`);
+  const fn = new Function("fnMap", "fnSym", "filterType", "wetMix", "selectedDemo", `return (${expr});`);
   return Object.keys(fnMap).map((kind) => ({
     id: `${relPath}:${kind}`,
     source: relPath,
-    code: fn(fnMap, kind, wetMix, { id: "fm_chords" }).trim(),
+    code: fn(fnMap, fnSymMap[kind], kind, wetMix, { id: "fm_chords" }).trim(),
   }));
 }
 
@@ -154,7 +161,9 @@ function main() {
     const runDir = path.join(tmpDir, `run_${i}`);
     fs.mkdirSync(runDir, { recursive: true });
     const filePath = path.join(runDir, "snippet.up");
-    const rewritten = s.code.replace(/^import\s+up\.audio\b/gm, "import mod");
+    const rewritten = s.code
+      .replace(/^import\s+up\.audio\b/gm, "import mod")
+      .replace(/\bfrom\s+up\.audio\b/gm, "from mod");
     fs.writeFileSync(filePath, rewritten + "\n", "utf8");
 
     try {

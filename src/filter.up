@@ -36,7 +36,7 @@ class BiquadFilter {
     ## @param buf Input AudioBuffer.
     ## @return Newly allocated filtered AudioBuffer.
     ## @example
-    ## import mod
+    ## import { biquadLowpass, oscSaw } from up.audio
     ## func main() {
     ##     buf = oscSaw(220.0, 0.25, 44100, 0.7)
     ##     lp = biquadLowpass(1200.0, 0.707, 44100)
@@ -252,7 +252,7 @@ func biquadHighShelf(cutoffHz: float, gainDb: float, sr: int) -> BiquadFilter {
 ## @param highFreq High shelf crossover frequency in Hz (for example 4000.0).
 ## @return Equalized AudioBuffer.
 ## @example
-## import up.audio
+## import { eqThreeBand, oscSaw } from up.audio
 ## func main() {
 ##     buf = oscSaw(110.0, 0.25, 44100, 0.6)
 ##     eqed = eqThreeBand(buf, 2.5, -1.5, 3.0, 200.0, 4000.0)

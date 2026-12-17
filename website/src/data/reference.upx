@@ -26,7 +26,7 @@ export const REFERENCE_MODULES = [
         "details": "",
         "params": [],
         "returns": "Semantic version string such as \"0.1.0\".",
-        "example": "import up.audio\nfunc main() {\n    print(upAudioVersion())\n}"
+        "example": "import { upAudioVersion } from up.audio\nfunc main() {\n    print(upAudioVersion())\n}"
       }
     ]
   },
@@ -135,7 +135,7 @@ export const REFERENCE_MODULES = [
           }
         ],
         "returns": "Linear amplitude factor.",
-        "example": "import up.audio\nfunc main() {\n    gain = dbToLinear(-6.0)\n    print(formatFloat(gain, 4))\n}"
+        "example": "import { dbToLinear } from up.audio\nfunc main() {\n    gain = dbToLinear(-6.0)\n    print(formatFloat(gain, 4))\n}"
       },
       {
         "id": "buffer.linearToDb",
@@ -827,7 +827,7 @@ export const REFERENCE_MODULES = [
           }
         ],
         "returns": "LoudnessReport containing integrated, short-term, momentary, LRA, and true-peak values.",
-        "example": "import up.audio\nfunc main() {\n    tone = oscSine(1000.0, 1.0, 48000, 0.5).toStereo(0.0)\n    rep = measureLoudness(tone)\n    print(formatFloat(rep.integratedLufs, 2), formatFloat(rep.truePeakDbfs, 2))\n}"
+        "example": "import { measureLoudness, oscSine } from up.audio\nfunc main() {\n    tone = oscSine(1000.0, 1.0, 48000, 0.5).toStereo(0.0)\n    rep = measureLoudness(tone)\n    print(formatFloat(rep.integratedLufs, 2), formatFloat(rep.truePeakDbfs, 2))\n}"
       },
       {
         "id": "buffer.snrDb",
@@ -977,7 +977,7 @@ export const REFERENCE_MODULES = [
           }
         ],
         "returns": "Zero initialized AudioBuffer.",
-        "example": "import up.audio\nfunc main() {\n    buf = audioNew(44100, 2, 44100)\n    print(buf.frames, buf.channels)\n}"
+        "example": "import { audioNew } from up.audio\nfunc main() {\n    buf = audioNew(44100, 2, 44100)\n    print(buf.frames, buf.channels)\n}"
       },
       {
         "id": "buffer.audioFromMono",
@@ -1111,7 +1111,7 @@ export const REFERENCE_MODULES = [
           }
         ],
         "returns": "AudioBuffer wrapping the cloned samples.",
-        "example": "import up.audio\nfunc main() {\n    buf = [0.0, 0.5, 1.0, 0.5, 0.0, -0.5].toAudio(sampleRate = 48000)\n    print(buf.frames, buf.sampleRate)\n}"
+        "example": "import { toAudio } from up.audio\nfunc main() {\n    buf = [0.0, 0.5, 1.0, 0.5, 0.0, -0.5].toAudio(sampleRate = 48000)\n    print(buf.frames, buf.sampleRate)\n}"
       },
       {
         "id": "buffer.AudioBuffer.toNdArray",
@@ -2702,7 +2702,7 @@ export const REFERENCE_MODULES = [
           }
         ],
         "returns": "Mono AudioBuffer containing the FM voice.",
-        "example": "import up.audio\nfunc main() {\n    ep = oscFm(261.63, 2.0, 3.5, 0.25, 44100, 0.7)\n    print(ep.frames, formatFloat(ep.peak(), 3))\n}"
+        "example": "import { oscFm } from up.audio\nfunc main() {\n    ep = oscFm(261.63, 2.0, 3.5, 0.25, 44100, 0.7)\n    print(ep.frames, formatFloat(ep.peak(), 3))\n}"
       },
       {
         "id": "synth.noiseWhite",
@@ -2838,7 +2838,7 @@ export const REFERENCE_MODULES = [
           }
         ],
         "returns": "Mono AudioBuffer containing the summed polyphonic chord.",
-        "example": "import up.audio\nfunc main() {\n    chord = synthChordFm([60.0, 64.0, 67.0, 71.0], 0.25, 44100, 2.0, 2.5)\n    print(chord.frames, formatFloat(chord.peak(), 3))\n}"
+        "example": "import { synthChordFm } from up.audio\nfunc main() {\n    chord = synthChordFm([60.0, 64.0, 67.0, 71.0], 0.25, 44100, 2.0, 2.5)\n    print(chord.frames, formatFloat(chord.peak(), 3))\n}"
       },
       {
         "id": "synth.bpmToMs",
@@ -3678,7 +3678,7 @@ export const REFERENCE_MODULES = [
           }
         ],
         "returns": "Newly allocated filtered AudioBuffer.",
-        "example": "import mod\nfunc main() {\n    buf = oscSaw(220.0, 0.25, 44100, 0.7)\n    lp = biquadLowpass(1200.0, 0.707, 44100)\n    filtered = lp.process(buf)\n    print(filtered.frames, formatFloat(filtered.rmsDb(), 2))\n}"
+        "example": "import { biquadLowpass, oscSaw } from up.audio\nfunc main() {\n    buf = oscSaw(220.0, 0.25, 44100, 0.7)\n    lp = biquadLowpass(1200.0, 0.707, 44100)\n    filtered = lp.process(buf)\n    print(filtered.frames, formatFloat(filtered.rmsDb(), 2))\n}"
       },
       {
         "id": "filter.biquadLowpass",
@@ -3910,7 +3910,7 @@ export const REFERENCE_MODULES = [
           }
         ],
         "returns": "Equalized AudioBuffer.",
-        "example": "import up.audio\nfunc main() {\n    buf = oscSaw(110.0, 0.25, 44100, 0.6)\n    eqed = eqThreeBand(buf, 2.5, -1.5, 3.0, 200.0, 4000.0)\n    print(eqed.frames, formatFloat(eqed.rmsDb(), 2))\n}"
+        "example": "import { eqThreeBand, oscSaw } from up.audio\nfunc main() {\n    buf = oscSaw(110.0, 0.25, 44100, 0.6)\n    eqed = eqThreeBand(buf, 2.5, -1.5, 3.0, 200.0, 4000.0)\n    print(eqed.frames, formatFloat(eqed.rmsDb(), 2))\n}"
       },
       {
         "id": "filter.moogLadderLowpass",
@@ -5249,7 +5249,7 @@ export const REFERENCE_MODULES = [
           }
         ],
         "returns": "nil",
-        "example": "import up.audio\nfunc main() {\n    re = [1.0, 0.0, -1.0, 0.0]\n    im = [0.0, 0.0, 0.0, 0.0]\n    audioFftInPlace(re, im, false)\n    print(formatFloat(re[1], 2), formatFloat(im[1], 2))\n}"
+        "example": "import { audioFftInPlace } from up.audio\nfunc main() {\n    re = [1.0, 0.0, -1.0, 0.0]\n    im = [0.0, 0.0, 0.0, 0.0]\n    audioFftInPlace(re, im, false)\n    print(formatFloat(re[1], 2), formatFloat(im[1], 2))\n}"
       },
       {
         "id": "dsp.Spectrogram",
@@ -5412,7 +5412,7 @@ export const REFERENCE_MODULES = [
           }
         ],
         "returns": "Spectrogram containing linear FFT magnitudes.",
-        "example": "import up.audio\nfunc main() {\n    buf = oscSine(440.0, 0.25, 44100, 0.8)\n    spec = stft(buf, 1024, 256)\n    print(spec.frames, spec.bins)\n}"
+        "example": "import { oscSine, stft } from up.audio\nfunc main() {\n    buf = oscSine(440.0, 0.25, 44100, 0.8)\n    spec = stft(buf, 1024, 256)\n    print(spec.frames, spec.bins)\n}"
       },
       {
         "id": "dsp.hzToMel",
@@ -6015,7 +6015,7 @@ export const REFERENCE_MODULES = [
           }
         ],
         "returns": "Estimated fundamental frequency in Hz, or 0.0 if no periodic lag is found.",
-        "example": "import up.audio\nfunc main() {\n    buf = oscSine(440.0, 0.25, 44100, 0.8)\n    hz = pitchEstimateYin(buf, 80.0, 1200.0, 0.15)\n    print(formatFloat(hz, 2))\n}"
+        "example": "import { oscSine, pitchEstimateYin } from up.audio\nfunc main() {\n    buf = oscSine(440.0, 0.25, 44100, 0.8)\n    hz = pitchEstimateYin(buf, 80.0, 1200.0, 0.15)\n    print(formatFloat(hz, 2))\n}"
       },
       {
         "id": "dsp.renderSpectrogramSvg",
@@ -6830,7 +6830,7 @@ export const REFERENCE_MODULES = [
           }
         ],
         "returns": "Processed AudioBuffer.",
-        "example": "import up.audio\nfunc main() {\n    buf = oscSine(440.0, 0.25, 44100, 0.6).toStereo(0.0)\n    echoed = fxDelay(buf, 0.25, 0.4, 0.3)\n    print(echoed.frames, echoed.channels)\n}"
+        "example": "import { fxDelay, oscSine } from up.audio\nfunc main() {\n    buf = oscSine(440.0, 0.25, 44100, 0.6).toStereo(0.0)\n    echoed = fxDelay(buf, 0.25, 0.4, 0.3)\n    print(echoed.frames, echoed.channels)\n}"
       },
       {
         "id": "fx.fxReverb",
@@ -7148,7 +7148,7 @@ export const REFERENCE_MODULES = [
         "details": "",
         "params": [],
         "returns": "Rendered stereo AudioBuffer.",
-        "example": "import mod\nfunc main() {\n    lead = oscSine(440.0, 0.25, 44100, 0.7)\n    mix = AudioMixer(44100)\n    mix.addTrack(lead, 0.8, -0.3, 0.0)\n    master = mix.render()\n    print(master.frames, master.channels)\n}"
+        "example": "import { AudioMixer, oscSine } from up.audio\nfunc main() {\n    lead = oscSine(440.0, 0.25, 44100, 0.7)\n    mix = AudioMixer(44100)\n    mix.addTrack(lead, 0.8, -0.3, 0.0)\n    master = mix.render()\n    print(master.frames, master.channels)\n}"
       }
     ]
   },

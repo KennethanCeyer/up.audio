@@ -3,7 +3,7 @@
 
 import bytes
 import file
-import up.audio
+import { AdsrEnvelope, applyLfoVibrato, audioNew, eqThreeBand, fxReverb, fxSoftLimiter, midiToFreq, moogLadderLowpass, oscSaw, renderWaveformSvg, saveWav } from up.audio
 
 func main() {
     sr = 44100

@@ -27,7 +27,7 @@ up = "0.3.0"
 Requires `up` 0.3.0 or newer (see [uplang.dev](https://uplang.dev)). Compile DSP chains with `-O3` (`up run -O3` / `up build -O3`).
 
 ```up
-import up.audio
+import { upAudioVersion } from up.audio
 
 func main() {
     print("up.audio", upAudioVersion())
@@ -56,7 +56,7 @@ Every sound you generate or load in `up.audio` lives in an `AudioBuffer`. You ca
 - **Resampling**: `resampleSinc(targetRate, taps)` applies a Kaiser/Hann-windowed sinc anti-aliasing filter before rate conversion to prevent fold-back aliasing when downsampling.
 
 ```up
-import up.audio
+import { oscSine } from up.audio
 
 func main() {
     sr = 44100
@@ -77,7 +77,7 @@ Generate musical tones, polyphonic chords, plucked strings, and noise directly i
 - **Envelopes and LFOs**: Shape note dynamics with `AdsrEnvelope` and add pitch or amplitude motion with `applyLfoVibrato` and `applyLfoTremolo`.
 
 ```up
-import up.audio
+import { applyLfoVibrato, saveWav, synthChordPoly } from up.audio
 
 func main() {
     sr = 44100
@@ -92,7 +92,7 @@ func main() {
 Cut low-end rumble, boost bass, tame harsh highs, or sweep resonant synth lines using `eqThreeBand`, individual biquad sections, a ladder lowpass, or linear-phase FIR filters. Internally, biquads follow the Robert Bristow-Johnson (RBJ) Audio EQ Cookbook in Direct Form II Transposed (`y[n] = b0*x[n] + z1`), preserving 64 bit float precision even at low cutoff frequencies (`< 80 Hz`). For analog character, `moogLadderLowpass` cascades 4 `tanh`-saturated 1 pole stages with resonance feedback. When phase linearity matters (mastering crossovers or measurement), compute a symmetric windowed-sinc kernel via `firLowpassKernel` and convolve with `applyFir`.
 
 ```up
-import up.audio
+import { eqThreeBand, moogLadderLowpass, oscSaw, spectralCentroid } from up.audio
 
 func main() {
     sr = 44100
@@ -112,7 +112,7 @@ Measure pitch in Hz, detect note attacks, extract speech or audio features, and 
 - **Visualization**: `renderWaveformSvg` and `renderSpectrogramSvg` export monochrome SVGs directly from `AudioBuffer` or Mel matrices.
 
 ```up
-import up.audio
+import { melSpectrogram, oscSine, pitchEstimateYin, renderSpectrogramSvg, spectralRolloff } from up.audio
 
 func main() {
     sr = 44100
@@ -130,7 +130,7 @@ func main() {
 Chain `fxDelay`, `fxReverb` (Schroeder comb + allpass network), `fxChorus`, `fxFlanger`, `fxCompressor`, `fxDistortion`, `fxBitcrush`, `fxLimiter`, and `fxSoftLimiter`. Schedule multiple stems at independent sample offsets, gains, and stereo pan positions using `AudioMixer`:
 
 ```up
-import up.audio
+import { AudioMixer, fxReverb, fxSoftLimiter, karplusStrong, saveWav } from up.audio
 
 func main() {
     sr = 44100

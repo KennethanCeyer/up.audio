@@ -3,7 +3,7 @@
 import file
 import os
 import math
-import mod
+import { AUDIO_TAU, AdditiveSynth, Compressor, FmSynth, GranularSynth, KarplusStrong, Lfo, Spectrogram, SvfFilter, WavetableSynth, aiffDecode, aiffEncode16, amplitudeToDb, audioFromMono, audioNew, autocorrelate, bessel, bpmToMs, butterworth, chebyshev1, chebyshev2, chordNotes, convolve, crossCorrelate, dbToAmplitude, dbToLinear, dbToPower, decimate, detrend, elliptic, firwin, flacDecode, flacEncode, melFilterbank, mfccDelta, mfccDeltaDelta, noiseWhite, noteDurationSec, onsetDetect, oscSaw, oscSine, powerToDb, resamplePoly, scaleNotes, snrDb, spectralBandwidth, spectralContrast, spectralFlatness, thdPercent, toAudio, vad, wavDecode, wavEncode24, wavEncode8, windowKaiser } from mod
 
 test "parity librosa/torchaudio: STFT->ISTFT COLA precision, Griffin-Lim, Mel, MFCC deltas, CQT, Chroma, MIR" {
     sr = 16000

@@ -18,7 +18,7 @@ import reactive
 ##
 ## @return Semantic version string such as "0.1.0".
 ## @example
-## import up.audio
+## import { upAudioVersion } from up.audio
 ## func main() {
 ##     print(upAudioVersion())
 ## }

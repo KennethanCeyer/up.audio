@@ -3,8 +3,8 @@
 # Run from repo root: up run -O3 examples/06_codecs_and_mixer/main.up
 
 import math
-import up.audio
-import up.plot
+import { AudioMixer, fxSoftLimiter, loadUpaud, oscSine, oscTriangle, saveAu, saveUpaud, saveWav, saveWavFloat } from up.audio
+import { Figure, PlotTheme, figureSize, saveSvg, themeDark, themeLight } from up.plot
 
 func kbRounded(bytesCount: int) -> float {
     return math.round(float(bytesCount) * 10.0 / 1024.0) / 10.0

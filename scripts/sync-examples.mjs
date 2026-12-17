@@ -117,7 +117,7 @@ for (const upFile of collectUpFiles(examplesDir)) {
 for (const ex of EXAMPLES) {
   const srcPath = path.join(examplesDir, ex.id, "main.up");
   const code = fs.readFileSync(srcPath, "utf8");
-  if (ex.usesPlot && !code.includes("import up.plot")) {
+  if (ex.usesPlot && !/\b(?:import|from)\s+up\.plot\b/.test(code)) {
     console.error(`[sync-examples] FAIL: ${ex.id}/main.up must import up.plot for chart rendering.`);
     process.exit(1);
   }

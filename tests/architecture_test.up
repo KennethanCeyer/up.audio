@@ -8,7 +8,7 @@
 import file
 import os
 import math
-import mod
+import { AudioFlowGroup, AudioFlowPool, AudioMeter, ParamSmoother, ParametricEq, ReactiveDspProcessor, audioGraph, audioNew, butterworth, cqtParallel, dbToLinear, decodeAudio, istft, istftParallel, loadAudio, oscSaw, oscSine, stft, stftParallel, streamProcessFile, toAudio, watchParam } from mod
 
 test "pillar 1: receiver extensions, fluent mastering chain, NdArray & Bytes interop" {
     # List<float>.toAudio + AudioBuffer.toNdArray + AudioArray.toAudio

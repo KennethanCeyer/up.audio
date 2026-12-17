@@ -2,7 +2,7 @@
 
 import math
 import time
-import mod
+import { AUDIO_TAU, AudioBuffer, applyFir, audioFromMono, biquadLowpass, firLowpassKernel, karplusStrong, stft, synthChordFm, wavDecode, wavEncode16 } from mod
 
 func makeSignal(n: int, sr: int) -> AudioBuffer {
     samples = listFill(n, 0.0)

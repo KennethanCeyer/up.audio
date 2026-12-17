@@ -21,7 +21,7 @@ const SRC_DIR = path.join(ROOT, "src");
 const UP_BIN = process.env.UP_BIN || "up";
 
 const HARNESS = `import math
-import mod
+import { KarplusStrong, biquadLowpass, butterworth, firwin, flacDecode, flacEncode, lfilter, mfcc, oscFm, sosfilt, sosfiltfilt, wavDecode, wavEncode16 } from mod
 
 func f64Checksum(xs: [float]) -> str {
     acc = 0.0

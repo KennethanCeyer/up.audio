@@ -27,7 +27,7 @@ export const AUDIO_DOC_CHAPTERS = [
         body: "Create main.up to synthesize a polyphonic FM chord, apply 3 band EQ and Schroeder reverb, estimate pitch with YIN, and write a 16 bit stereo WAV file. Run it with up run -O2 main.up.",
         codeTitle: "main.up",
         codeLang: "up",
-        code: `import up.audio
+        code: `import { eqThreeBand, fxReverb, fxSoftLimiter, oscSine, pitchEstimateYin, saveWav, synthChordFm } from up.audio
 
 func main() {
     sr = 44100
@@ -91,7 +91,7 @@ func main() {
         body: "Pan audio in stereo, add smooth fades, and normalize loudness to streaming targets like -14 LUFS. AudioBuffer stores interleaved 64 bit floating point samples and returns a new buffer on every transform.",
         codeTitle: "buffers.up",
         codeLang: "up",
-        code: `import up.audio
+        code: `import { oscSine } from up.audio
 
 func main() {
     sr = 44100
@@ -111,7 +111,7 @@ func main() {
         body: "Combine clips with concat or overlay them at sample offsets with mixAt. Use resampleSinc for anti-aliased sample rate conversion and trimSilence to strip quiet margins.",
         codeTitle: "mix_resample.up",
         codeLang: "up",
-        code: `import up.audio
+        code: `import { oscSine } from up.audio
 
 func main() {
     a = oscSine(261.63, 0.5, 44100, 0.5)
@@ -156,7 +156,7 @@ func main() {
         body: "Generate clean sawtooth and square synth chords without harsh digital aliasing. Internally, oscSaw and oscSquare apply polynomial band-limited step (PolyBLEP) correction around waveform edges, and AdsrEnvelope shapes attack, decay, sustain, and release.",
         codeTitle: "polyblep_adsr.up",
         codeLang: "up",
-        code: `import up.audio
+        code: `import { AdsrEnvelope, applyLfoVibrato, synthChordPoly } from up.audio
 
 func main() {
     sr = 44100
@@ -174,7 +174,7 @@ func main() {
         body: "Build electric piano chords with oscFm, custom waveforms from float tables with oscWavetable, or warm background textures with noisePink. Internally, oscFm applies an exponentially decaying modulation index, oscWavetable interpolates any single-cycle table, and noisePink shapes white noise with Paul Kellet's 7 stage filter.",
         codeTitle: "fm_wavetable.up",
         codeLang: "up",
-        code: `import up.audio
+        code: `import { noisePink, oscWavetable, synthChordFm } from up.audio
 
 func main() {
     sr = 44100
@@ -192,7 +192,7 @@ func main() {
         body: "Simulate plucked guitar and harp notes with karplusStrong. Internally, it excites a pitch-tuned ring buffer with deterministic white noise and applies a 2 point averaging lowpass in the feedback loop for acoustic string decay.",
         codeTitle: "karplus.up",
         codeLang: "up",
-        code: `import up.audio
+        code: `import { applyLfoTremolo, karplusStrong } from up.audio
 
 func main() {
     sr = 44100
@@ -236,7 +236,7 @@ func main() {
         body: "Boost bass, tame midrange mud, or add treble brightness with eqThreeBand and individual BiquadFilter sections. Each filter runs Transposed Direct Form II processing independently per channel.",
         codeTitle: "biquad_eq.up",
         codeLang: "up",
-        code: `import up.audio
+        code: `import { biquadLowpass, eqThreeBand, oscSaw, spectralCentroid } from up.audio
 
 func main() {
     sr = 44100
@@ -273,7 +273,7 @@ func main() {
         body: "Filter audio without phase shift for crossovers, resampling, or speech preprocessing. Build a symmetric odd-length Hamming windowed-sinc kernel with firLowpassKernel, convolve it with applyFir, and pair with dcBlock and preEmphasis.",
         codeTitle: "fir.up",
         codeLang: "up",
-        code: `import up.audio
+        code: `import { applyFir, dcBlock, firLowpassKernel, noiseWhite, preEmphasis } from up.audio
 
 func main() {
     sr = 44100
@@ -311,7 +311,7 @@ func main() {
         body: "Extract time-frequency spectra and machine-learning audio features directly in up. stft slices mono audio with a Hann window, melSpectrogram projects power spectra onto HTK Mel bands, and mfcc applies a Type II DCT per frame.",
         codeTitle: "mfcc.up",
         codeLang: "up",
-        code: `import up.audio
+        code: `import { melSpectrogram, mfcc, oscFm } from up.audio
 
 func main() {
     sr = 44100
@@ -329,7 +329,7 @@ func main() {
         body: "Track fundamental pitch in Hz, measure spectral brightness, and locate note attacks. pitchEstimateYin uses cumulative mean normalized difference with parabolic interpolation for sub-sample accuracy, while detectOnsets picks transient peaks from normalized spectral flux.",
         codeTitle: "mir_analysis.up",
         codeLang: "up",
-        code: `import up.audio
+        code: `import { oscSine, pitchEstimateYin, spectralRolloff, zeroCrossingRate } from up.audio
 
 func main() {
     sr = 44100
@@ -357,7 +357,7 @@ func main() {
         body: "Every studio effect accepts an AudioBuffer and returns a processed buffer. Combine flanger, Schroeder reverb, linked stereo compression, and tanh soft limiting in sequence.",
         codeTitle: "fx_chain.up",
         codeLang: "up",
-        code: `import up.audio
+        code: `import { fxCompressor, fxFlanger, fxReverb, fxSoftLimiter, synthChordFm } from up.audio
 
 func main() {
     sr = 44100
@@ -395,7 +395,7 @@ func main() {
         body: "AudioMixer schedules arbitrary stems with per-track linear gain, constant-power pan, and start time in seconds, then renders a stereo master protected by a -0.5 dBFS limiter.",
         codeTitle: "mixer.up",
         codeLang: "up",
-        code: `import up.audio
+        code: `import { AudioMixer, karplusStrong } from up.audio
 
 func main() {
     sr = 44100
@@ -437,7 +437,7 @@ func main() {
         body: "Use saveWav and loadWav for standard 16 bit signed PCM files, or saveWavFloat to preserve full floating point headroom without quantization.",
         codeTitle: "wav_io.up",
         codeLang: "up",
-        code: `import up.audio
+        code: `import { loadWav, oscSine, saveWav, saveWavFloat } from up.audio
 
 func main() {
     sr = 44100
@@ -456,7 +456,7 @@ func main() {
         body: "up.audio provides pure-up encoders and decoders for WAV (8/16/24 bit PCM and 32 bit IEEE float), AIFF, Sun/NeXT AU, RFC 9639 lossless FLAC, and delta plus zlib .upaud containers, plus streaming AudioReader and AudioWriter.",
         codeTitle: "codecs_roundtrip.up",
         codeLang: "up",
-        code: `import up.audio
+        code: `import { decodeAudio, flacEncode, oscFm, upaudEncode, wavEncode16 } from up.audio
 
 func main() {
     sr = 44100
@@ -483,7 +483,7 @@ func main() {
         body: "Call .lazy(blockSize = 512) on any AudioBuffer to fuse chained gain, pan, biquad or SOS filters, waveshapers, dynamics, delay, and reverb into 1 cache-resident block pass with 0 intermediate full-buffer allocations. On a 7 stage 10 s 48 kHz mastering chain, lazy fusion runs 3.34x faster than eager multi-pass calls (83 ms vs 277 ms).",
         codeTitle: "lazy_chain.up",
         codeLang: "up",
-        code: `import up.audio
+        code: `import { oscSaw } from up.audio
 
 func main() {
     sr = 48000
@@ -507,7 +507,7 @@ func main() {
         body: "Build Web Audio and JUCE style node graphs with audioGraph(), summing multiple oscillators or samplers into Biquad, Cytomic TPT SvfFilter, ParametricEq, Delay, Reverb, Compressor, Limiter, and Analyzer nodes.",
         codeTitle: "audio_graph.up",
         codeLang: "up",
-        code: `import up.audio
+        code: `import { audioGraph } from up.audio
 
 func main() {
     g = audioGraph(48000, 2, (gr: AudioGraph) => {
@@ -528,7 +528,7 @@ func main() {
         body: "AudioFlowPool and AudioFlowGroup dispatch parallel OS-thread workers via up/down over scope-owned CMem pointers (4.25x faster on 60 bin CQT with 0.0 bit error). For large files, buf.chunks(512) and streamProcessFile() combine cooperative side routines with bounded Pipes and AudioReader/AudioWriter.",
         codeTitle: "upflow_parallel.up",
         codeLang: "up",
-        code: `import up.audio
+        code: `import { oscSaw } from up.audio
 
 func main() {
     sig = oscSaw(220.0, 0.25, 16000, 0.7)
@@ -545,7 +545,7 @@ func main() {
         body: "Bind watched DSP parameters with watchParam() and smooth transitions sample-by-sample using ParamSmoother or ReactiveDspProcessor. Subscribe to peakStream(), rmsStream(), lufsStream(), and onsetStream() on AudioMeter for composable real-time monitoring.",
         codeTitle: "reactive_meter.up",
         codeLang: "up",
-        code: `import up.audio
+        code: `import { AudioMeter, oscSine, watchParam } from up.audio
 
 func main() {
     cutoff = watchParam("cutoffHz", 1200.0, 40.0, 18000.0)
@@ -574,7 +574,7 @@ func main() {
         body: "Full complex STFT to COLA-verified overlap-add ISTFT (< 1e-10 interior RMSE), Fast Griffin-Lim phase reconstruction, Constant-Q Transform, 12 class chromaStft, Slaney and HTK Mel filterbanks, MFCC plus delta and delta-delta, HPSS source separation, phase-vocoder timeStretch and pitchShift, YIN and pYIN pitch contours, tempo and Ellis beat tracking, VAD, and splitSilence.",
         codeTitle: "mir_parity.up",
         codeLang: "up",
-        code: `import up.audio
+        code: `import { oscSine } from up.audio
 
 func main() {
     sig = oscSine(440.0, 0.25, 16000, 0.75)
@@ -592,7 +592,7 @@ func main() {
         body: "Design Butterworth, Chebyshev Type I, Chebyshev Type II, Bessel-Thomson, and Elliptic IIR filters in lowpass, highpass, bandpass, and bandstop second-order sections (SOS). Run forward sosfilt, zero-phase reflected sosfiltfilt, general lfilter, windowed-sinc firwin (Hann, Hamming, Blackman, Kaiser), Hilbert analytic envelope and instantaneous frequency, and partitioned FFT convolution.",
         codeTitle: "scipy_parity.up",
         codeLang: "up",
-        code: `import up.audio
+        code: `import { butterworth, firwin, oscSaw, oscSine } from up.audio
 
 func main() {
     sr = 16000
@@ -611,7 +611,7 @@ func main() {
         body: "Master mixes with sidechain and lookahead Compressor, 3 band MultibandCompressor, true-peak lookahead Limiter, NoiseGate, DeEsser, M/S StereoWidener, FdnReverb, ConvolutionReverb, and ITU-R BS.1770-4 / EBU R128 integrated, short-term, momentary LUFS, loudness range, and 4x oversampled true-peak metering.",
         codeTitle: "mastering_lufs.up",
         codeLang: "up",
-        code: `import up.audio
+        code: `import { oscSine } from up.audio
 
 func main() {
     sr = 48000

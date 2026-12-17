@@ -2,7 +2,7 @@
 
 import bytes
 import file
-import mod
+import { AdsrEnvelope, AudioMixer, applyLfoVibrato, audioNew, biquadLowpass, eqThreeBand, fxChorus, fxDelay, fxFlanger, fxReverb, fxSoftLimiter, karplusStrong, melSpectrogram, midiToFreq, moogLadderLowpass, oscSaw, renderSpectrogramSvg, renderWaveformSvg, saveWav, synthChordFm, synthChordPoly } from mod
 
 func writeSvg(path: str, svg: str) -> nil {
     _ = file.writeBytes(path, bytes.fromStr(svg))

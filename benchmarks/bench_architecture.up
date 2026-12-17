@@ -3,7 +3,7 @@
 
 import time
 import math
-import mod
+import { cqt, cqtParallel, istft, istftParallel, oscSaw, stft, stftParallel } from mod
 
 func medianFloatList(xs: List<float>) -> float {
     n = len(xs)

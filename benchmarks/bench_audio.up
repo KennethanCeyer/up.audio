@@ -1,6 +1,6 @@
 import time
 import os
-import mod
+import { applyFir, auDecode, auEncode16, audioFftInPlace, biquadLowpass, eqThreeBand, firLowpassKernel, fxCompressor, fxDelay, fxLimiter, fxReverb, karplusStrong, mfcc, oscFm, pitchEstimateYin, stft, synthChordFm, wavDecode, wavEncode16 } from mod
 
 func benchLine(id: str, iters: int, totalUs: int, samples: int, frames: int, audioSec: float) {
     avgUs = float(totalUs) / float(iters)

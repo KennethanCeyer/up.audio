@@ -38,7 +38,7 @@ Return the current semantic version string of the up.audio package.
 Returns: Semantic version string such as "0.1.0".
 
 ```up
-import up.audio
+import { upAudioVersion } from up.audio
 func main() {
     print(upAudioVersion())
 }
@@ -110,7 +110,7 @@ Parameters:
 Returns: Linear amplitude factor.
 
 ```up
-import up.audio
+import { dbToLinear } from up.audio
 func main() {
     gain = dbToLinear(-6.0)
     print(formatFloat(gain, 4))
@@ -575,7 +575,7 @@ Parameters:
 Returns: LoudnessReport containing integrated, short-term, momentary, LRA, and true-peak values.
 
 ```up
-import up.audio
+import { measureLoudness, oscSine } from up.audio
 func main() {
     tone = oscSine(1000.0, 1.0, 48000, 0.5).toStereo(0.0)
     rep = measureLoudness(tone)
@@ -673,7 +673,7 @@ Parameters:
 Returns: Zero initialized AudioBuffer.
 
 ```up
-import up.audio
+import { audioNew } from up.audio
 func main() {
     buf = audioNew(44100, 2, 44100)
     print(buf.frames, buf.channels)
@@ -764,7 +764,7 @@ Parameters:
 Returns: AudioBuffer wrapping the cloned samples.
 
 ```up
-import up.audio
+import { toAudio } from up.audio
 func main() {
     buf = [0.0, 0.5, 1.0, 0.5, 0.0, -0.5].toAudio(sampleRate = 48000)
     print(buf.frames, buf.sampleRate)
@@ -1779,7 +1779,7 @@ Parameters:
 Returns: Mono AudioBuffer containing the FM voice.
 
 ```up
-import up.audio
+import { oscFm } from up.audio
 func main() {
     ep = oscFm(261.63, 2.0, 3.5, 0.25, 44100, 0.7)
     print(ep.frames, formatFloat(ep.peak(), 3))
@@ -1856,7 +1856,7 @@ Parameters:
 Returns: Mono AudioBuffer containing the summed polyphonic chord.
 
 ```up
-import up.audio
+import { synthChordFm } from up.audio
 func main() {
     chord = synthChordFm([60.0, 64.0, 67.0, 71.0], 0.25, 44100, 2.0, 2.5)
     print(chord.frames, formatFloat(chord.peak(), 3))
@@ -2319,7 +2319,7 @@ Parameters:
 Returns: Newly allocated filtered AudioBuffer.
 
 ```up
-import mod
+import { biquadLowpass, oscSaw } from up.audio
 func main() {
     buf = oscSaw(220.0, 0.25, 44100, 0.7)
     lp = biquadLowpass(1200.0, 0.707, 44100)
@@ -2453,7 +2453,7 @@ Parameters:
 Returns: Equalized AudioBuffer.
 
 ```up
-import up.audio
+import { eqThreeBand, oscSaw } from up.audio
 func main() {
     buf = oscSaw(110.0, 0.25, 44100, 0.6)
     eqed = eqThreeBand(buf, 2.5, -1.5, 3.0, 200.0, 4000.0)
@@ -3266,7 +3266,7 @@ Parameters:
 Returns: nil
 
 ```up
-import up.audio
+import { audioFftInPlace } from up.audio
 func main() {
     re = [1.0, 0.0, -1.0, 0.0]
     im = [0.0, 0.0, 0.0, 0.0]
@@ -3369,7 +3369,7 @@ Parameters:
 Returns: Spectrogram containing linear FFT magnitudes.
 
 ```up
-import up.audio
+import { oscSine, stft } from up.audio
 func main() {
     buf = oscSine(440.0, 0.25, 44100, 0.8)
     spec = stft(buf, 1024, 256)
@@ -3739,7 +3739,7 @@ Parameters:
 Returns: Estimated fundamental frequency in Hz, or 0.0 if no periodic lag is found.
 
 ```up
-import up.audio
+import { oscSine, pitchEstimateYin } from up.audio
 func main() {
     buf = oscSine(440.0, 0.25, 44100, 0.8)
     hz = pitchEstimateYin(buf, 80.0, 1200.0, 0.15)
@@ -4195,7 +4195,7 @@ Parameters:
 Returns: Processed AudioBuffer.
 
 ```up
-import up.audio
+import { fxDelay, oscSine } from up.audio
 func main() {
     buf = oscSine(440.0, 0.25, 44100, 0.6).toStereo(0.0)
     echoed = fxDelay(buf, 0.25, 0.4, 0.3)
@@ -4379,7 +4379,7 @@ Mix all scheduled tracks into a stereo master bus and apply a -0.5 dBFS limiter.
 Returns: Rendered stereo AudioBuffer.
 
 ```up
-import mod
+import { AudioMixer, oscSine } from up.audio
 func main() {
     lead = oscSine(440.0, 0.25, 44100, 0.7)
     mix = AudioMixer(44100)
