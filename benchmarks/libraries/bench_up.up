@@ -1,0 +1,149 @@
+# Fair DSP Peer-Library Benchmark: up.audio (-O3)
+# Warmup: 3 runs, Measured: 9 runs (median reported by runner), deterministic checksums.
+
+import math
+import time
+import mod
+
+func makeSignal(n: int, sr: int) -> AudioBuffer {
+    samples = listFill(n, 0.0)
+    fsr = float(sr)
+    for i in range(n) {
+        t = float(i) / fsr
+        samples[i] = 0.5 * math.sin(AUDIO_TAU * 440.0 * t) + 0.3 * math.sin(AUDIO_TAU * 1760.0 * t) + 0.2 * math.cos(AUDIO_TAU * 3520.0 * t)
+    }
+    return audioFromMono(samples, sr)
+}
+
+func sumAbs(xs: List<float>) -> float {
+    acc = 0.0
+    for i in range(len(xs)) {
+        v = xs[i]
+        if v < 0.0 { acc -= v } else { acc += v }
+    }
+    return acc
+}
+
+func printRun(name: str, timesMs: List<float>, checksum: float) -> nil {
+    sb = StrBuf()
+    sb.append("BENCH|" + name + "|" + formatFloat(checksum, 6) + "|")
+    for i in range(len(timesMs)) {
+        if i > 0 { sb.append(",") }
+        sb.append(formatFloat(timesMs[i], 4))
+    }
+    print(sb.str())
+}
+
+func main() {
+    sr = 44100
+    warmup = 3
+    runs = 9
+
+    print("VERSION|up.audio (-O3)")
+
+    sig262k = makeSignal(262144, sr)
+    sig65k = makeSignal(65536, sr)
+
+    # 1. RBJ Biquad Lowpass IIR (262,144 mono f64 samples, 1200 Hz, Q=0.707)
+    lp = biquadLowpass(1200.0, 0.707, sr)
+    chk1 = 0.0
+    for w in range(warmup) {
+        out = lp.process(sig262k)
+        chk1 = sumAbs(out.samples)
+    }
+    t1 = List<float>()
+    for r in range(runs) {
+        s0 = time.nowUs()
+        out = lp.process(sig262k)
+        s1 = time.nowUs()
+        chk1 = sumAbs(out.samples)
+        t1.push(float(s1 - s0) / 1000.0)
+    }
+    printRun("biquad_lowpass", t1, chk1)
+
+    # 2. 64th-order (65-tap) Linear-Phase Hamming Windowed-Sinc FIR (65,536 samples)
+    kern = firLowpassKernel(2400.0, sr, 65)
+    chk2 = 0.0
+    for w in range(warmup) {
+        out = applyFir(sig65k, kern)
+        chk2 = sumAbs(out.samples)
+    }
+    t2 = List<float>()
+    for r in range(runs) {
+        s0 = time.nowUs()
+        out = applyFir(sig65k, kern)
+        s1 = time.nowUs()
+        chk2 = sumAbs(out.samples)
+        t2.push(float(s1 - s0) / 1000.0)
+    }
+    printRun("fir_64tap", t2, chk2)
+
+    # 3. STFT 1024-pt Hann (65,536 samples, hop 256 -> 253 frames x 513 bins)
+    chk3 = 0.0
+    for w in range(warmup) {
+        sp = stft(sig65k, 1024, 256)
+        chk3 = sumAbs(sp.mag)
+    }
+    t3 = List<float>()
+    for r in range(runs) {
+        s0 = time.nowUs()
+        sp = stft(sig65k, 1024, 256)
+        s1 = time.nowUs()
+        chk3 = sumAbs(sp.mag)
+        t3.push(float(s1 - s0) / 1000.0)
+    }
+    printRun("stft_1024", t3, chk3)
+
+    # 4. 40-band Log Mel Spectrogram (65,536 samples, nFft=1024, hop=256 -> 253 frames x 40 mels)
+    chk4 = 0.0
+    for w in range(warmup) {
+        mel = melSpectrogram(sig65k, 1024, 256, 40)
+        chk4 = sumAbs(mel.mag)
+    }
+    t4 = List<float>()
+    for r in range(runs) {
+        s0 = time.nowUs()
+        mel = melSpectrogram(sig65k, 1024, 256, 40)
+        s1 = time.nowUs()
+        chk4 = sumAbs(mel.mag)
+        t4.push(float(s1 - s0) / 1000.0)
+    }
+    printRun("mel_spectrogram", t4, chk4)
+
+    # 5. Polyphonic 4-voice FM Chord + Karplus-Strong Pluck (2.0 s @ 44.1 kHz)
+    notes = [60.0, 64.0, 67.0, 71.0]
+    chk5 = 0.0
+    for w in range(warmup) {
+        fm = synthChordFm(notes, 1.0, sr, 2.0, 2.5)
+        ks = karplusStrong(220.0, 1.0, sr, 0.996, 42)
+        chk5 = sumAbs(fm.samples) + sumAbs(ks.samples)
+    }
+    t5 = List<float>()
+    for r in range(runs) {
+        s0 = time.nowUs()
+        fm = synthChordFm(notes, 1.0, sr, 2.0, 2.5)
+        ks = karplusStrong(220.0, 1.0, sr, 0.996, 42)
+        s1 = time.nowUs()
+        chk5 = sumAbs(fm.samples) + sumAbs(ks.samples)
+        t5.push(float(s1 - s0) / 1000.0)
+    }
+    printRun("synth_fm_ks", t5, chk5)
+
+    # 6. RIFF WAV 16-bit PCM Encode + Decode Roundtrip (262,144 samples)
+    chk6 = 0.0
+    for w in range(warmup) {
+        raw = wavEncode16(sig262k)
+        dec = wavDecode(raw)
+        chk6 = sumAbs(dec.samples)
+    }
+    t6 = List<float>()
+    for r in range(runs) {
+        s0 = time.nowUs()
+        raw = wavEncode16(sig262k)
+        dec = wavDecode(raw)
+        s1 = time.nowUs()
+        chk6 = sumAbs(dec.samples)
+        t6.push(float(s1 - s0) / 1000.0)
+    }
+    printRun("wav_16bit_io", t6, chk6)
+}

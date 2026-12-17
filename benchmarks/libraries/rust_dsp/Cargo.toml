@@ -1,0 +1,13 @@
+[package]
+name = "bench_rust_dsp"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+rustfft = "6.2"
+hound = "3.5"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

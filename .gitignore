@@ -3,6 +3,8 @@
 *.exe
 *.bin
 benchmarks/compare/.bin/
+benchmarks/libraries/.bin/
+benchmarks/libraries/rust_dsp/target/
 website/dist/
 website/.ssr/
 website/.cache/
