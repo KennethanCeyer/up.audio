@@ -40,6 +40,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: KennethanCeyer/up
+          ref: ff466ad
           path: up
 
       - name: Install up v0.2.0+ toolchain (Unix)
@@ -243,6 +244,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: KennethanCeyer/up
+          ref: ff466ad
           path: up
 
       - name: Download musl up compiler (Alpine)
