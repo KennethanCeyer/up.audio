@@ -127,16 +127,14 @@ func wavEncode16(buf: AudioBuffer) -> Bytes {
     _ = out.writeU32Be(36, 0x64617461) # "data"
     _ = out.writeU32Le(40, dataBytes)
     inS = buf.samples
-    srcP = c.listPtr(inS)
     dstP = out.ptr().offset(44)
     n4 = n - (n & 3)
     i = 0
     while i < n4 {
-        so = i << 3
-        s0 = max(-1.0, min(1.0, srcP.readF64(so)))
-        s1 = max(-1.0, min(1.0, srcP.readF64(so + 8)))
-        s2 = max(-1.0, min(1.0, srcP.readF64(so + 16)))
-        s3 = max(-1.0, min(1.0, srcP.readF64(so + 24)))
+        s0 = max(-1.0, min(1.0, inS[i]))
+        s1 = max(-1.0, min(1.0, inS[i + 1]))
+        s2 = max(-1.0, min(1.0, inS[i + 2]))
+        s3 = max(-1.0, min(1.0, inS[i + 3]))
         v0 = (int(s0 * 32767.0 + 32768.5) - 32768) & 65535
         v1 = (int(s1 * 32767.0 + 32768.5) - 32768) & 65535
         v2 = (int(s2 * 32767.0 + 32768.5) - 32768) & 65535
@@ -145,7 +143,7 @@ func wavEncode16(buf: AudioBuffer) -> Bytes {
         i += 4
     }
     while i < n {
-        s = max(-1.0, min(1.0, srcP.readF64(i << 3)))
+        s = max(-1.0, min(1.0, inS[i]))
         dstP.writeI16(i << 1, int(s * 32767.0 + 32768.5) - 32768)
         i += 1
     }
@@ -245,21 +243,19 @@ func wavDecode(data: Bytes) -> AudioBuffer {
                 n = csz / 2
                 samples = listFill(n, 0.0)
                 srcP = data.ptr().offset(body)
-                dstP = c.listPtr(samples)
                 inv = 1.0 / 32768.0
                 n4 = n - (n & 3)
                 i = 0
                 while i < n4 {
                     w = srcP.readI64(i << 1)
-                    dstOff = i << 3
-                    dstP.writeF64(dstOff, float((w << 48) >> 48) * inv)
-                    dstP.writeF64(dstOff + 8, float((w << 32) >> 48) * inv)
-                    dstP.writeF64(dstOff + 16, float((w << 16) >> 48) * inv)
-                    dstP.writeF64(dstOff + 24, float(w >> 48) * inv)
+                    samples[i] = float((w << 48) >> 48) * inv
+                    samples[i + 1] = float((w << 32) >> 48) * inv
+                    samples[i + 2] = float((w << 16) >> 48) * inv
+                    samples[i + 3] = float(w >> 48) * inv
                     i += 4
                 }
                 while i < n {
-                    dstP.writeF64(i << 3, float(srcP.readI16(i << 1)) * inv)
+                    samples[i] = float(srcP.readI16(i << 1)) * inv
                     i += 1
                 }
                 return AudioBuffer(n / channels, channels, sr, samples)

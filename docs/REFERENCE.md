@@ -1,6 +1,6 @@
 # API Reference
 
-Complete API reference for up.audio across 15 modules and 502 exported symbols.
+Complete API reference for up.audio across 15 modules and 501 exported symbols.
 
 ## Modules
 
@@ -13,7 +13,7 @@ Complete API reference for up.audio across 15 modules and 502 exported symbols.
 | [Synthesis & Music Theory](#synth) | `src/synth.up` | 44 | PolyBLEP oscillators, FM/Wavetable/Additive/Granular/Karplus-Strong synths, ADSR/AHDSR envelopes, LFO modulation, and scale/chord/tempo helpers. |
 | [Filters & Parametric EQ](#filter) | `src/filter.up` | 51 | RBJ Biquad IIR sections, SosSection/SosFilter cascades, Cytomic TPT SvfFilter, multi-band ParametricEq, 4 pole Moog ladder, FIR, DC block, and pre/de-emphasis. |
 | [Scientific Filter Design & Convolution](#filter_design) | `src/filter_design.up` | 18 | Butterworth, Chebyshev1/2, Bessel, and Elliptic SOS design, sosfilt/sosfiltfilt, lfilter, firwin (Hann/Hamming/Blackman/Kaiser), Hilbert analytic signal, and partitioned FFT convolution. |
-| [Real-FFT Planner & Ring Buffer](#rfft) | `src/rfft.up` | 17 | Reusable Stockham Radix-8/Radix-4 Real-to-Complex FFT planner (RfftPlan) and fixed-capacity zero-allocation AudioRingBuffer for streaming DSP. |
+| [Real-FFT Planner & Ring Buffer](#rfft) | `src/rfft.up` | 16 | Reusable Stockham Radix-8/Radix-4 Real-to-Complex FFT planner (RfftPlan) and fixed-capacity zero-allocation AudioRingBuffer for streaming DSP. |
 | [Spectral DSP & Reconstruction](#dsp) | `src/dsp.up` | 53 | Hann/Hamming/Blackman/Kaiser windows, radix 2 FFT/IFFT, complex STFT and COLA-verified ISTFT, Fast Griffin-Lim, Slaney/HTK Mel filterbanks, MFCC plus deltas, and SVG renderers. |
 | [MIR & Pitch Analysis](#mir) | `src/mir.up` | 29 | Constant-Q Transform, chromaStft, spectral descriptors, onset detection, tempo and beat tracking, HPSS source separation, phase-vocoder timeStretch/pitchShift, YIN/pYIN, VAD, and splitSilence. |
 | [Core Studio Effects](#fx) | `src/fx.up` | 13 | Delay, Schroeder reverb, LFO chorus, flanger, compressor, limiter, distortion, bitcrusher, and multi-track AudioMixer. |
@@ -3406,27 +3406,13 @@ Parameters:
 
 Returns: nil
 
-### `RfftPlan.runSingleFrame512`
-
-```up
-func RfftPlan.runSingleFrame512(sig: List<float>, st: int) -> nil
-```
-
-Execute the internal single-frame 512-point Stockham Radix-8/Radix-4 half-FFT into (cRe, cIm).
-
-Parameters:
-- `sig`: Input mono signal samples.
-- `st`: Starting sample index in sig (requires st + 1024 <= len(sig)).
-
-Returns: nil
-
 ### `RfftPlan.batchMagnitude`
 
 ```up
 func RfftPlan.batchMagnitude(sig: List<float>, totalFrames: int, hopSize: int, nFrames: int, mag: List<float>) -> nil
 ```
 
-Execute batched magnitude-only RFFT across nFrames into mag (uses 4-frame vertical Stockham for nFft=1024).
+Execute batched magnitude-only RFFT across nFrames into mag (uses inlined Stockham Radix-8/Radix-4 for nFft=1024).
 
 Parameters:
 - `sig`: Input mono signal samples.
