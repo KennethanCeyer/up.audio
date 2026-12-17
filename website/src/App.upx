@@ -261,7 +261,7 @@ export func App({ initialPath }) {
                 { label: "Sponsor", href: "https://github.com/sponsors/KennethanCeyer", external: true },
                 { label: "GitHub", href: "https://github.com/KennethanCeyer/up.audio", external: true }
             ]}
-            ecosystemSites={ECOSYSTEM_SITES}
+            ecosystemCurrent="up.audio"
             navigate={navigate}
         />
         <ScrollToTop />

@@ -1,10 +1,14 @@
-import { useMemo, useState } from 'react'
-import { CodeBlock, SegmentedControl, highlightCode } from 'wrapup'
+import { useEffect, useMemo, useState } from 'react'
+import { CodeBlock, HeadingAnchor, SegmentedControl, highlightCode, scrollToCurrentHash } from 'wrapup'
 import { REFERENCE_MODULES, REFERENCE_STATS } from '../data/reference.upx'
 
 export func ReferencePage() {
     const [activeMod, setActiveMod] = useState("all")
     const [query, setQuery] = useState("")
+
+    useEffect(() => {
+        setTimeout(() => { scrollToCurrentHash(88) }, 40)
+    }, [])
 
     const modOptions = useMemo(() => [
         { value: "all", label: "All (" + String(REFERENCE_STATS.totalSymbols) + ")" },
@@ -79,10 +83,10 @@ export func ReferencePage() {
             ) : (
                 <div className="ref-module-list">
                     {filteredModules.map((mod) => (
-                        <section key={mod.id} id={"mod-" + mod.id} className="ref-module-section">
+                        <section key={mod.id} className="ref-module-section">
                             <div className="ref-module-head">
                                 <div>
-                                    <h2 className="audio-section-title">{mod.title}</h2>
+                                    <HeadingAnchor id={"mod-" + mod.id} as="h2" title={mod.title} className="audio-section-title">{mod.title}</HeadingAnchor>
                                     <p className="audio-section-sub">{mod.description}</p>
                                 </div>
                                 <span className="ref-source-tag">src/{mod.file}</span>
@@ -90,11 +94,11 @@ export func ReferencePage() {
 
                             <div className="ref-symbol-list">
                                 {mod.symbols.map((sym) => (
-                                    <article key={sym.id} id={sym.id} className="ref-symbol-card">
+                                    <article key={sym.id} className="ref-symbol-card">
                                         <div className="ref-symbol-top">
                                             <div className="ref-symbol-name-row">
                                                 <span className="ref-kind-tag">{sym.kind}</span>
-                                                <h3 className="ref-symbol-name">{sym.name}</h3>
+                                                <HeadingAnchor id={sym.id} as="h3" title={sym.name} className="ref-symbol-name">{sym.name}</HeadingAnchor>
                                             </div>
                                             <span className="ref-line-tag">L{String(sym.line)}</span>
                                         </div>
