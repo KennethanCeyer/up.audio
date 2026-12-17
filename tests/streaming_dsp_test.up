@@ -1,0 +1,321 @@
+# Tests for reusable RfftPlan, StftProcessor, MelStreamProcessor, AudioRingBuffer,
+# StreamingOverlapAdd, studio FX (tremolo, ringMod, autoWah, tapeDelay), G.711 codecs,
+# and numerical parity of optimized DSP kernels.
+
+import math
+import { AUDIO_TAU, AudioRingBuffer, BiquadFilter, MelStreamProcessor, RfftPlan, StftProcessor, StreamingOverlapAdd, aLawDecode, aLawEncode, applyFir, audioFromMono, biquadLowpass, firLowpassKernel, fxAutoWah, fxRingMod, fxTapeDelay, fxTremolo, karplusStrong, melSpectrogram, muLawDecode, muLawEncode, oscSaw, oscSine, snrDb, stft, stftMagnitude, synthChordFm, wavDecode, wavEncode16, wavEncodeALaw, wavEncodeMuLaw } from mod
+
+test "RfftPlan and StftProcessor: 1024 Stockham + general power-of-2 + ISTFT exactness" {
+    sr = 44100
+    sig = oscSine(440.0, 0.12, sr, 0.75)
+
+    # 1024-pt Stockham fast path: complex STFT -> ISTFT roundtrip + magnitude parity
+    proc1024 = StftProcessor(1024, 256)
+    spC = proc1024.process(sig)
+    spM = proc1024.processMagnitude(sig)
+    spM2 = stftMagnitude(sig, 1024, 256)
+    spM3 = sig.stftMagnitude(1024, 256)
+    assertEq(spC.frames, spM.frames)
+    assertEq(spC.bins, 513)
+    assertEq(spM2.bins, 513)
+    assertEq(spM3.frames, spM.frames)
+    assertTrue(spC.hasComplex())
+
+    maxDiff = 0.0
+    for i in range(len(spC.mag)) {
+        d = abs(spC.mag[i] - spM.mag[i])
+        if d > maxDiff { maxDiff = d }
+    }
+    assertTrue(maxDiff < 1e-11)
+
+    rec = spC.istft(hop = 256)
+    sqErr = 0.0
+    cnt = 0
+    for i in range(1024, sig.frames - 1024) {
+        d = sig.samples[i] - rec.samples[i]
+        sqErr += d * d
+        cnt += 1
+    }
+    assertTrue(math.sqrt(sqErr / float(max(1, cnt))) < 1e-10)
+
+    # Single-frame zero-alloc processFrame parity against batch frame 0
+    fRe = listFill(513, 0.0)
+    fIm = listFill(513, 0.0)
+    fMag = listFill(513, 0.0)
+    proc1024.processFrame(sig.samples, 0, fRe, fIm, fMag)
+    for b in range(513) {
+        assertTrue(abs(fMag[b] - spC.mag[b]) < 1e-11)
+        assertTrue(abs(fRe[b] - spC.re[b]) < 1e-11)
+        assertTrue(abs(fIm[b] - spC.im[b]) < 1e-11)
+    }
+
+    # General power-of-2 sizes (256, 512) + stereo downmix + short-buffer padding
+    proc256 = StftProcessor(256, 64)
+    stBuf = sig.toStereo()
+    sp256 = proc256.process(stBuf)
+    sp256M = proc256.processMagnitude(stBuf)
+    assertEq(sp256.bins, 129)
+    assertTrue(abs(sp256.mag[10] - sp256M.mag[10]) < 1e-11)
+
+    shortSig = audioFromMono(listFill(100, 0.25), sr)
+    spShort = stft(shortSig, 256, 64)
+    assertEq(spShort.frames, 1)
+    assertTrue(spShort.mag[0] > 0.0)
+
+    # RfftPlan direct power helper
+    plan512 = RfftPlan(512)
+    powBuf = listFill(plan512.bins, 0.0)
+    plan512.forwardPowerInto(sig.samples, 0, sig.frames, powBuf)
+    assertTrue(powBuf[5] > 0.0)
+}
+
+test "AudioRingBuffer and MelStreamProcessor: zero-alloc streaming matches offline batch" {
+    ring = AudioRingBuffer(24)
+    assertEq(ring.cap, 32)
+    assertEq(ring.available(), 0)
+    assertEq(ring.freeSpace(), 32)
+
+    blk1 = listFill(20, 0.0)
+    for i in range(20) { blk1[i] = float(i + 1) }
+    w1 = ring.pushBlock(blk1)
+    assertEq(w1, 20)
+    assertEq(ring.available(), 20)
+    assertEq(ring.freeSpace(), 12)
+
+    out1 = listFill(15, 0.0)
+    p1 = ring.popBlock(out1, 0, 15)
+    assertEq(p1, 15)
+    assertTrue(abs(out1[0] - 1.0) < 1e-12)
+    assertTrue(abs(out1[14] - 15.0) < 1e-12)
+    assertEq(ring.available(), 5)
+
+    # Wraparound push + peek + drop + pop
+    w2 = ring.pushBlock(blk1, 0, 20)
+    assertEq(w2, 20)
+    assertEq(ring.available(), 25)
+    peeked = listFill(25, 0.0)
+    gotPeek = ring.peekBlock(peeked, 0, 25)
+    assertEq(gotPeek, 25)
+    assertTrue(abs(peeked[0] - 16.0) < 1e-12)
+    assertTrue(abs(peeked[5] - 1.0) < 1e-12)
+    assertEq(ring.dropSamples(5), 5)
+    ring.clear()
+    assertEq(ring.available(), 0)
+
+    # Streaming MelStreamProcessor vs batch melSpectrogram (both nFft=1024 and nFft=512)
+    sr = 44100
+    sig = oscSaw(220.0, 0.12, sr, 0.6)
+    melBatch = melSpectrogram(sig, 1024, 256, 40)
+    melProc = MelStreamProcessor(sr, 1024, 256, 40)
+    melBatch2 = melProc.process(sig.toStereo())
+    assertEq(melBatch.frames, melBatch2.frames)
+    assertEq(melBatch.bins, 40)
+
+    # Single-frame processFrame parity
+    oneFrame = listFill(40, 0.0)
+    melProc.processFrame(sig.samples, 0, oneFrame)
+    for m in range(40) {
+        assertTrue(abs(oneFrame[m] - melBatch.at(0, m)) < 1e-11)
+    }
+
+    # Chunked streaming pushChunk with irregular 173-sample blocks
+    melProc.reset()
+    streamOut = listFill(melBatch.frames * 40, 0.0)
+    emittedTotal = 0
+    pos = 0
+    chunkScratch = listFill(173, 0.0)
+    tmpFrameOut = listFill(400, 0.0)
+    while pos < sig.frames {
+        rem = min(173, sig.frames - pos)
+        em = 0
+        if rem == 173 {
+            for i in range(173) { chunkScratch[i] = sig.samples[pos + i] }
+            em = melProc.pushChunk(chunkScratch, tmpFrameOut)
+        } else {
+            tail = listFill(rem, 0.0)
+            for i in range(rem) { tail[i] = sig.samples[pos + i] }
+            em = melProc.pushChunk(tail, tmpFrameOut)
+        }
+        for fi in range(em) {
+            for m in range(40) {
+                streamOut[(emittedTotal + fi) * 40 + m] = tmpFrameOut[fi * 40 + m]
+            }
+        }
+        emittedTotal += em
+        pos += rem
+    }
+    assertEq(emittedTotal, melBatch.frames)
+    maxMelDiff = 0.0
+    for i in range(emittedTotal * 40) {
+        d = abs(streamOut[i] - melBatch.mag[i])
+        if d > maxMelDiff { maxMelDiff = d }
+    }
+    assertTrue(maxMelDiff < 1e-10)
+
+    # General nFft=512 MelStreamProcessor path
+    mel512 = melSpectrogram(sig, 512, 128, 24)
+    assertEq(mel512.bins, 24)
+    assertTrue(mel512.frames > 10)
+}
+
+test "StreamingOverlapAdd: unity COLA reconstruction and spectral lowpass masking" {
+    sr = 16000
+    sig = oscSine(440.0, 0.25, sr, 0.7)
+    ola = StreamingOverlapAdd(256, 64)
+    emptyGain = List<float>()
+    outAll = List<float>()
+    popBuf = listFill(256, 0.0)
+
+    pos = 0
+    blk = listFill(100, 0.0)
+    while pos + 100 <= sig.frames {
+        for i in range(100) { blk[i] = sig.samples[pos + i] }
+        _ = ola.pushSamples(blk, emptyGain)
+        while ola.available() > 0 {
+            got = ola.popSamples(popBuf, 256)
+            for k in range(got) { outAll.push(popBuf[k]) }
+        }
+        pos += 100
+    }
+    assertTrue(len(outAll) > 2000)
+    sqErr = 0.0
+    cnt = 0
+    for i in range(512, len(outAll) - 256) {
+        d = sig.samples[i] - outAll[i]
+        sqErr += d * d
+        cnt += 1
+    }
+    assertTrue(math.sqrt(sqErr / float(max(1, cnt))) < 1e-10)
+
+    # Spectral lowpass mask attenuating high frequency tone
+    ola.reset()
+    assertEq(ola.available(), 0)
+    hiTone = oscSine(4000.0, 0.15, sr, 0.8)
+    mask = listFill(ola.bins, 0.0)
+    for b in range(20) { mask[b] = 1.0 }
+    _ = ola.pushSamples(hiTone.samples, mask)
+    filtOut = listFill(ola.available(), 0.0)
+    gotF = ola.popSamples(filtOut)
+    assertTrue(gotF > 1000)
+    rmsF = 0.0
+    for i in range(512, gotF) { rmsF += filtOut[i] * filtOut[i] }
+    assertTrue(math.sqrt(rmsF / float(gotF - 512)) < 0.05)
+}
+
+test "Studio FX additions: fxTremolo, fxRingMod, fxAutoWah, fxTapeDelay + fluent receivers" {
+    sr = 44100
+    sig = oscSaw(220.0, 0.25, sr, 0.6).toStereo()
+
+    tr1 = fxTremolo(sig, 6.0, 0.7, 90.0)
+    tr2 = sig.tremolo(6.0, 0.7, 90.0)
+    assertEq(tr1.frames, sig.frames)
+    assertEq(tr1.channels, 2)
+    assertTrue(abs(tr1.peak() - tr2.peak()) < 1e-12)
+    assertTrue(tr1.rms() < sig.rms())
+
+    rm1 = fxRingMod(sig, 330.0, 0.9)
+    rm2 = sig.ringMod(330.0, 0.9)
+    assertEq(rm1.frames, sig.frames)
+    assertTrue(abs(rm1.rms() - rm2.rms()) < 1e-12)
+
+    aw1 = fxAutoWah(sig, 300.0, 2600.0, 3.0, 2.5, 0.9)
+    aw2 = sig.autoWah(300.0, 2600.0, 3.0, 2.5, 0.9)
+    assertEq(aw1.frames, sig.frames)
+    assertTrue(aw1.rms() > 0.01)
+    assertTrue(abs(aw1.rms() - aw2.rms()) < 1e-12)
+
+    td1 = fxTapeDelay(sig, 45.0, 0.5, 2800.0, 1.5, 0.4)
+    td2 = sig.tapeDelay(45.0, 0.5, 2800.0, 1.5, 0.4)
+    assertEq(td1.frames, sig.frames)
+    assertTrue(td1.rms() > 0.05)
+    assertTrue(abs(td1.rms() - td2.rms()) < 1e-12)
+}
+
+test "ITU-T G.711 codecs: mu-law and A-law raw & WAV container roundtrip" {
+    sr = 8000
+    sig = oscSine(440.0, 0.1, sr, 0.65)
+
+    muRaw = muLawEncode(sig)
+    assertEq(muRaw.len(), sig.frames)
+    muDec = muLawDecode(muRaw, sr, 1)
+    assertEq(muDec.frames, sig.frames)
+    assertTrue(snrDb(sig, muDec) > 32.0)
+
+    aRaw = aLawEncode(sig)
+    assertEq(aRaw.len(), sig.frames)
+    aDec = aLawDecode(aRaw, sr, 1)
+    assertEq(aDec.frames, sig.frames)
+    assertTrue(snrDb(sig, aDec) > 32.0)
+
+    # WAV format 7 (mu-law) & format 6 (A-law) roundtrip via wavDecode
+    wavMu = wavEncodeMuLaw(sig)
+    wavMuDec = wavDecode(wavMu)
+    assertEq(wavMuDec.sampleRate, sr)
+    assertEq(wavMuDec.frames, sig.frames)
+    assertTrue(snrDb(sig, wavMuDec) > 32.0)
+
+    wavA = wavEncodeALaw(sig)
+    wavADec = wavDecode(wavA)
+    assertEq(wavADec.sampleRate, sr)
+    assertEq(wavADec.frames, sig.frames)
+    assertTrue(snrDb(sig, wavADec) > 32.0)
+}
+
+test "Optimized kernels exactness: 4-step Biquad, tiled symmetric/asymmetric FIR, FM chord, Karplus, WAV16" {
+    sr = 44100
+    # Odd frame count (1027) tests vector + scalar tail paths across all optimized kernels
+    samples = listFill(1027, 0.0)
+    for i in range(1027) {
+        t = float(i) / float(sr)
+        samples[i] = 0.5 * math.sin(AUDIO_TAU * 440.0 * t) + 0.3 * math.cos(AUDIO_TAU * 2200.0 * t)
+    }
+    sig = audioFromMono(samples, sr)
+
+    # Biquad 4-step state-space vs reference DF2T
+    lp = biquadLowpass(1200.0, 0.707, sr)
+    outBq = lp.process(sig)
+    z1 = 0.0; z2 = 0.0
+    maxBqErr = 0.0
+    for i in range(sig.frames) {
+        x = sig.samples[i]
+        y = lp.b0 * x + z1
+        z1 = lp.b1 * x - lp.a1 * y + z2
+        z2 = lp.b2 * x - lp.a2 * y
+        d = abs(outBq.samples[i] - y)
+        if d > maxBqErr { maxBqErr = d }
+    }
+    assertTrue(maxBqErr < 1e-12)
+
+    # Tiny buffer fallback (< 8 frames) on BiquadFilter
+    tiny = audioFromMono([0.5, -0.25, 0.1, 0.0], sr)
+    tinyOut = lp.process(tiny)
+    assertEq(tinyOut.frames, 4)
+
+    # Symmetric odd-half FIR (35 taps -> half=17, tests odd tail) & asymmetric FIR (7 taps)
+    kSym = firLowpassKernel(2400.0, sr, 35)
+    firSym = applyFir(sig, kSym)
+    assertEq(firSym.frames, sig.frames)
+
+    kAsym = [0.05, 0.1, 0.2, 0.3, 0.2, 0.1, 0.05]
+    kAsym[0] = 0.02; kAsym[6] = 0.08
+    firAsym = applyFir(sig, kAsym)
+    assertEq(firAsym.frames, sig.frames)
+    # Check interior sample 500 against direct convolution
+    ref500 = 0.0
+    for j in range(7) { ref500 += sig.samples[500 + j - 3] * kAsym[j] }
+    assertTrue(abs(firAsym.samples[500] - ref500) < 1e-12)
+
+    # 3-voice (general path) & 4-voice (fast path) FM chord + Karplus-Strong
+    fm3 = synthChordFm([60.0, 64.0, 67.0], 0.1, sr, 2.0, 2.0)
+    fm4 = synthChordFm([60.0, 64.0, 67.0, 71.0], 0.1, sr, 2.0, 2.5)
+    assertTrue(fm3.peak() > 0.1)
+    assertTrue(fm4.peak() > 0.1)
+    ks = karplusStrong(220.0, 0.1, sr, 0.996, 42)
+    assertTrue(ks.peak() > 0.1)
+
+    # WAV16 odd sample count (1027 samples -> tests tail after 4-wide loop)
+    wavOdd = wavEncode16(sig)
+    decOdd = wavDecode(wavOdd)
+    assertEq(decOdd.frames, 1027)
+    assertTrue(snrDb(sig, decOdd) > 85.0)
+}

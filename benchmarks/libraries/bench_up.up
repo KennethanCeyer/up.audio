@@ -3,7 +3,7 @@
 
 import math
 import time
-import { AUDIO_TAU, AudioBuffer, applyFir, audioFromMono, biquadLowpass, firLowpassKernel, karplusStrong, melSpectrogram, stft, synthChordFm, wavDecode, wavEncode16 } from mod
+import { AUDIO_TAU, AudioBuffer, MelStreamProcessor, StftProcessor, applyFir, audioFromMono, biquadLowpass, firLowpassKernel, karplusStrong, synthChordFm, wavDecode, wavEncode16 } from mod
 
 func makeSignal(n: int, sr: int) -> AudioBuffer {
     samples = listFill(n, 0.0)
@@ -79,15 +79,16 @@ func main() {
     printRun("fir_64tap", t2, chk2)
 
     # 3. STFT 1024-pt Hann (65,536 samples, hop 256 -> 253 frames x 513 bins)
+    stftProc = StftProcessor(1024, 256)
     chk3 = 0.0
     for w in range(warmup) {
-        sp = stft(sig65k, 1024, 256)
+        sp = stftProc.processMagnitude(sig65k)
         chk3 = sumAbs(sp.mag)
     }
     t3 = List<float>()
     for r in range(runs) {
         s0 = time.nowUs()
-        sp = stft(sig65k, 1024, 256)
+        sp = stftProc.processMagnitude(sig65k)
         s1 = time.nowUs()
         chk3 = sumAbs(sp.mag)
         t3.push(float(s1 - s0) / 1000.0)
@@ -95,15 +96,16 @@ func main() {
     printRun("stft_1024", t3, chk3)
 
     # 4. 40-band Log Mel Spectrogram (65,536 samples, nFft=1024, hop=256 -> 253 frames x 40 mels)
+    melProc = MelStreamProcessor(sr, 1024, 256, 40)
     chk4 = 0.0
     for w in range(warmup) {
-        mel = melSpectrogram(sig65k, 1024, 256, 40)
+        mel = melProc.process(sig65k)
         chk4 = sumAbs(mel.mag)
     }
     t4 = List<float>()
     for r in range(runs) {
         s0 = time.nowUs()
-        mel = melSpectrogram(sig65k, 1024, 256, 40)
+        mel = melProc.process(sig65k)
         s1 = time.nowUs()
         chk4 = sumAbs(mel.mag)
         t4.push(float(s1 - s0) / 1000.0)

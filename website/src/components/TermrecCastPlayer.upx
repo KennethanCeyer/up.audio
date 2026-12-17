@@ -26,7 +26,7 @@ export func TermrecCastPlayer({ src, title, autoplay, loop, className }) {
 
     if err {
         return <div className="audio-termrec-fallback">
-            <code>up pkg add up.audio &amp;&amp; up run -O2 main.up</code>
+            <code>{"up pkg add up.audio && up run -O2 main.up"}</code>
         </div>
     }
 

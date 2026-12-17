@@ -1,6 +1,7 @@
 # up.audio: Multi-format audio codecs (WAV PCM 8/16/24-bit & IEEE Float32, AIFF, FLAC, AU, .upaud), streaming AudioReader/AudioWriter, and receiver extensions
 
 import bytes
+import c
 import compress
 import file
 import math
@@ -112,10 +113,10 @@ func wavEncode16(buf: AudioBuffer) -> Bytes {
     n = buf.frames * buf.channels
     dataBytes = n * 2
     out = bytes.alloc(44 + dataBytes)
-    _ = out.copyFrom(0, bytes.fromStr("RIFF"), 0, 4)
+    _ = out.writeU32Be(0, 0x52494646)  # "RIFF"
     _ = out.writeU32Le(4, 36 + dataBytes)
-    _ = out.copyFrom(8, bytes.fromStr("WAVE"), 0, 4)
-    _ = out.copyFrom(12, bytes.fromStr("fmt "), 0, 4)
+    _ = out.writeU32Be(8, 0x57415645)  # "WAVE"
+    _ = out.writeU32Be(12, 0x666D7420) # "fmt "
     _ = out.writeU32Le(16, 16)
     _ = out.writeU16Le(20, 1) # PCM
     _ = out.writeU16Le(22, buf.channels)
@@ -123,29 +124,30 @@ func wavEncode16(buf: AudioBuffer) -> Bytes {
     _ = out.writeU32Le(28, buf.sampleRate * buf.channels * 2)
     _ = out.writeU16Le(32, buf.channels * 2)
     _ = out.writeU16Le(34, 16)
-    _ = out.copyFrom(36, bytes.fromStr("data"), 0, 4)
+    _ = out.writeU32Be(36, 0x64617461) # "data"
     _ = out.writeU32Le(40, dataBytes)
     inS = buf.samples
-    p = out.ptr().offset(44)
+    srcP = c.listPtr(inS)
+    dstP = out.ptr().offset(44)
+    n4 = n - (n & 3)
     i = 0
-    n2 = n - (n & 1)
-    while i < n2 {
-        s0 = inS[i]
-        if s0 > 1.0 { s0 = 1.0 } else if s0 < -1.0 { s0 = -1.0 }
-        iv0 = int(s0 * 32767.0 + 32768.5) - 32768
-
-        s1 = inS[i + 1]
-        if s1 > 1.0 { s1 = 1.0 } else if s1 < -1.0 { s1 = -1.0 }
-        iv1 = int(s1 * 32767.0 + 32768.5) - 32768
-
-        p.writeU32(i << 1, (iv0 & 65535) | ((iv1 & 65535) << 16))
-        i += 2
+    while i < n4 {
+        so = i << 3
+        s0 = max(-1.0, min(1.0, srcP.readF64(so)))
+        s1 = max(-1.0, min(1.0, srcP.readF64(so + 8)))
+        s2 = max(-1.0, min(1.0, srcP.readF64(so + 16)))
+        s3 = max(-1.0, min(1.0, srcP.readF64(so + 24)))
+        v0 = (int(s0 * 32767.0 + 32768.5) - 32768) & 65535
+        v1 = (int(s1 * 32767.0 + 32768.5) - 32768) & 65535
+        v2 = (int(s2 * 32767.0 + 32768.5) - 32768) & 65535
+        v3 = (int(s3 * 32767.0 + 32768.5) - 32768) & 65535
+        dstP.writeI64(i << 1, v0 | (v1 << 16) | (v2 << 32) | (v3 << 48))
+        i += 4
     }
-    if i < n {
-        s = inS[i]
-        if s > 1.0 { s = 1.0 } else if s < -1.0 { s = -1.0 }
-        iv = int(s * 32767.0 + 32768.5) - 32768
-        p.writeI16(i << 1, iv)
+    while i < n {
+        s = max(-1.0, min(1.0, srcP.readF64(i << 3)))
+        dstP.writeI16(i << 1, int(s * 32767.0 + 32768.5) - 32768)
+        i += 1
     }
     return out
 }
@@ -214,7 +216,7 @@ func wavEncodeF32(buf: AudioBuffer) -> Bytes {
 ## @param data Raw WAV file bytes.
 ## @return Decoded AudioBuffer.
 func wavDecode(data: Bytes) -> AudioBuffer {
-    if data.len() < 44 || data.slice(0, 4).toStr() != "RIFF" || data.slice(8, 12).toStr() != "WAVE" {
+    if data.len() < 44 || data.readU32Be(0) != 0x52494646 || data.readU32Be(8) != 0x57415645 {
         throw Error("wavDecode: invalid RIFF/WAVE header")
     }
     audioFmt = 1
@@ -242,20 +244,23 @@ func wavDecode(data: Bytes) -> AudioBuffer {
             } else if audioFmt == 1 && bits == 16 {
                 n = csz / 2
                 samples = listFill(n, 0.0)
-                p = data.ptr().offset(body)
+                srcP = data.ptr().offset(body)
+                dstP = c.listPtr(samples)
                 inv = 1.0 / 32768.0
+                n4 = n - (n & 3)
                 i = 0
-                n2 = n - (n & 1)
-                while i < n2 {
-                    w = p.readU32(i << 1)
-                    v0 = (w << 48) >> 48
-                    v1 = (w << 32) >> 48
-                    samples[i] = float(v0) * inv
-                    samples[i + 1] = float(v1) * inv
-                    i += 2
+                while i < n4 {
+                    w = srcP.readI64(i << 1)
+                    dstOff = i << 3
+                    dstP.writeF64(dstOff, float((w << 48) >> 48) * inv)
+                    dstP.writeF64(dstOff + 8, float((w << 32) >> 48) * inv)
+                    dstP.writeF64(dstOff + 16, float((w << 16) >> 48) * inv)
+                    dstP.writeF64(dstOff + 24, float(w >> 48) * inv)
+                    i += 4
                 }
-                if i < n {
-                    samples[i] = float(p.readI16(i << 1)) * inv
+                while i < n {
+                    dstP.writeF64(i << 3, float(srcP.readI16(i << 1)) * inv)
+                    i += 1
                 }
                 return AudioBuffer(n / channels, channels, sr, samples)
             } else if audioFmt == 1 && bits == 24 {
@@ -274,6 +279,10 @@ func wavDecode(data: Bytes) -> AudioBuffer {
                     samples[i] = p.readF32(i * 4)
                 }
                 return AudioBuffer(n / channels, channels, sr, samples)
+            } else if audioFmt == 7 && bits == 8 {
+                return muLawDecode(data, sr, channels, body, csz)
+            } else if audioFmt == 6 && bits == 8 {
+                return aLawDecode(data, sr, channels, body, csz)
             } else {
                 throw Error("wavDecode: unsupported WAV format")
             }
@@ -781,6 +790,190 @@ func saveUpaud(path: str, buf: AudioBuffer) -> int { return file.writeBytes(path
 ## @param path Source .upaud file path.
 ## @return Decoded AudioBuffer.
 func loadUpaud(path: str) -> AudioBuffer { return upaudDecode(file.readBytes(path)) }
+
+# ==================== ITU-T G.711 Companded Codecs (mu-law / A-law) ====================
+
+## Encode an AudioBuffer into raw 8-bit ITU-T G.711 mu-law companded bytes.
+##
+## @param buf Input AudioBuffer with samples in [-1.0, 1.0].
+## @return Raw mu-law encoded byte stream (1 byte per sample).
+func muLawEncode(buf: AudioBuffer) -> Bytes {
+    n = buf.frames * buf.channels
+    out = bytes.alloc(n)
+    dstP = out.ptr()
+    srcP = c.listPtr(buf.samples)
+    for i in range(n) {
+        s = max(-1.0, min(1.0, srcP.readF64(i << 3)))
+        pcm = int(round(s * 32767.0))
+        sign = 0
+        if pcm < 0 {
+            sign = 0x80
+            pcm = -pcm
+        }
+        if pcm > 32635 { pcm = 32635 }
+        pcm += 132
+        exp = 7
+        mask = 0x4000
+        while exp > 0 && (pcm & mask) == 0 {
+            exp -= 1
+            mask = mask >> 1
+        }
+        mant = (pcm >> (exp + 3)) & 0x0F
+        code = (~(sign | (exp << 4) | mant)) & 0xFF
+        dstP.writeU8(i, code)
+    }
+    return out
+}
+
+## Decode raw 8-bit ITU-T G.711 mu-law bytes into an AudioBuffer.
+##
+## @param data Raw mu-law encoded byte stream.
+## @param sr Sample rate in Hz (default 8000).
+## @param channels Channel count (default 1).
+## @param offset Starting byte offset inside data (default 0).
+## @param length Number of bytes to decode (default -1 decodes to end).
+## @return Decoded AudioBuffer normalized to [-1.0, 1.0].
+func muLawDecode(data: Bytes, sr: int = 8000, channels: int = 1, offset: int = 0, length: int = -1) -> AudioBuffer {
+    avail = max(0, data.len() - offset)
+    n = avail
+    if length >= 0 && length < n { n = length }
+    ch = max(1, channels)
+    samples = listFill(n, 0.0)
+    srcP = data.ptr().offset(offset)
+    dstP = c.listPtr(samples)
+    inv = 1.0 / 32768.0
+    for i in range(n) {
+        u = (~srcP.readU8(i)) & 0xFF
+        sign = u & 0x80
+        exp = (u >> 4) & 0x07
+        mant = u & 0x0F
+        mag = (((mant << 3) + 132) << exp) - 132
+        val = mag
+        if sign != 0 { val = -mag }
+        dstP.writeF64(i << 3, float(val) * inv)
+    }
+    return AudioBuffer(n / ch, ch, sr, samples)
+}
+
+## Encode an AudioBuffer into raw 8-bit ITU-T G.711 A-law companded bytes.
+##
+## @param buf Input AudioBuffer with samples in [-1.0, 1.0].
+## @return Raw A-law encoded byte stream (1 byte per sample).
+func aLawEncode(buf: AudioBuffer) -> Bytes {
+    n = buf.frames * buf.channels
+    out = bytes.alloc(n)
+    dstP = out.ptr()
+    srcP = c.listPtr(buf.samples)
+    for i in range(n) {
+        s = max(-1.0, min(1.0, srcP.readF64(i << 3)))
+        pcm = int(round(s * 32767.0))
+        sign = 0x80
+        if pcm < 0 {
+            sign = 0
+            pcm = -pcm - 1
+            if pcm < 0 { pcm = 0 }
+        }
+        if pcm > 32767 { pcm = 32767 }
+        code = 0
+        if pcm < 256 {
+            code = sign | (pcm >> 4)
+        } else {
+            exp = 7
+            mask = 0x4000
+            while exp > 1 && (pcm & mask) == 0 {
+                exp -= 1
+                mask = mask >> 1
+            }
+            mant = (pcm >> (exp + 3)) & 0x0F
+            code = sign | (exp << 4) | mant
+        }
+        dstP.writeU8(i, (code ^ 0x55) & 0xFF)
+    }
+    return out
+}
+
+## Decode raw 8-bit ITU-T G.711 A-law bytes into an AudioBuffer.
+##
+## @param data Raw A-law encoded byte stream.
+## @param sr Sample rate in Hz (default 8000).
+## @param channels Channel count (default 1).
+## @param offset Starting byte offset inside data (default 0).
+## @param length Number of bytes to decode (default -1 decodes to end).
+## @return Decoded AudioBuffer normalized to [-1.0, 1.0].
+func aLawDecode(data: Bytes, sr: int = 8000, channels: int = 1, offset: int = 0, length: int = -1) -> AudioBuffer {
+    avail = max(0, data.len() - offset)
+    n = avail
+    if length >= 0 && length < n { n = length }
+    ch = max(1, channels)
+    samples = listFill(n, 0.0)
+    srcP = data.ptr().offset(offset)
+    dstP = c.listPtr(samples)
+    inv = 1.0 / 32768.0
+    for i in range(n) {
+        u = (srcP.readU8(i) ^ 0x55) & 0xFF
+        sign = u & 0x80
+        exp = (u >> 4) & 0x07
+        mant = u & 0x0F
+        mag = (mant << 4) + 8
+        if exp != 0 {
+            mag = ((mant << 4) + 0x108) << (exp - 1)
+        }
+        val = mag
+        if sign == 0 { val = -mag }
+        dstP.writeF64(i << 3, float(val) * inv)
+    }
+    return AudioBuffer(n / ch, ch, sr, samples)
+}
+
+## Encode an AudioBuffer into a RIFF WAVE container using 8-bit G.711 mu-law (format 7).
+##
+## @param buf Input AudioBuffer.
+## @return Complete RIFF WAV mu-law file payload as Bytes.
+func wavEncodeMuLaw(buf: AudioBuffer) -> Bytes {
+    payload = muLawEncode(buf)
+    dataBytes = payload.len()
+    out = bytes.alloc(44 + dataBytes)
+    _ = out.writeU32Be(0, 0x52494646)
+    _ = out.writeU32Le(4, 36 + dataBytes)
+    _ = out.writeU32Be(8, 0x57415645)
+    _ = out.writeU32Be(12, 0x666D7420)
+    _ = out.writeU32Le(16, 16)
+    _ = out.writeU16Le(20, 7) # IEEE/ITU G.711 mu-law
+    _ = out.writeU16Le(22, buf.channels)
+    _ = out.writeU32Le(24, buf.sampleRate)
+    _ = out.writeU32Le(28, buf.sampleRate * buf.channels)
+    _ = out.writeU16Le(32, buf.channels)
+    _ = out.writeU16Le(34, 8)
+    _ = out.writeU32Be(36, 0x64617461)
+    _ = out.writeU32Le(40, dataBytes)
+    _ = out.copyFrom(44, payload, 0, dataBytes)
+    return out
+}
+
+## Encode an AudioBuffer into a RIFF WAVE container using 8-bit G.711 A-law (format 6).
+##
+## @param buf Input AudioBuffer.
+## @return Complete RIFF WAV A-law file payload as Bytes.
+func wavEncodeALaw(buf: AudioBuffer) -> Bytes {
+    payload = aLawEncode(buf)
+    dataBytes = payload.len()
+    out = bytes.alloc(44 + dataBytes)
+    _ = out.writeU32Be(0, 0x52494646)
+    _ = out.writeU32Le(4, 36 + dataBytes)
+    _ = out.writeU32Be(8, 0x57415645)
+    _ = out.writeU32Be(12, 0x666D7420)
+    _ = out.writeU32Le(16, 16)
+    _ = out.writeU16Le(20, 6) # IEEE/ITU G.711 A-law
+    _ = out.writeU16Le(22, buf.channels)
+    _ = out.writeU32Le(24, buf.sampleRate)
+    _ = out.writeU32Le(28, buf.sampleRate * buf.channels)
+    _ = out.writeU16Le(32, buf.channels)
+    _ = out.writeU16Le(34, 8)
+    _ = out.writeU32Be(36, 0x64617461)
+    _ = out.writeU32Le(40, dataBytes)
+    _ = out.copyFrom(44, payload, 0, dataBytes)
+    return out
+}
 
 # ==================== Codec Receiver Extensions ====================
 

@@ -1,0 +1,952 @@
+# up.audio: High-performance Real-to-Complex Stockham/Radix-4 FFT planner (RfftPlan) and zero-alloc AudioRingBuffer
+
+import math
+import AudioBuffer, AUDIO_TAU from buffer
+
+## Reusable Real-to-Complex Fast Fourier Transform (RFFT) plan with cached Hann window,
+## Stockham Radix-8/Radix-4 twiddle tables, unpack twiddles, and pre-allocated scratch buffers.
+##
+## Computes real-input N-point FFTs via a half-size (N/2) complex FFT followed by a symmetric
+## O(N/2) unpack pass, halving butterfly count and keeping working sets L1-cache resident.
+class RfftPlan {
+    nFft: int
+    halfN: int
+    bins: int
+    quarterN: int
+    win: List<float>
+    rev: List<int>
+    twRe: List<float>
+    twIm: List<float>
+    w8R1: List<float>
+    w8I1: List<float>
+    w8R2: List<float>
+    w8I2: List<float>
+    w8R3: List<float>
+    w8I3: List<float>
+    w32R1: List<float>
+    w32I1: List<float>
+    w32R2: List<float>
+    w32I2: List<float>
+    w32R3: List<float>
+    w32I3: List<float>
+    w128R1: List<float>
+    w128I1: List<float>
+    w128R2: List<float>
+    w128I2: List<float>
+    w128R3: List<float>
+    w128I3: List<float>
+    uwr: List<float>
+    uwi: List<float>
+    bRe: List<float>
+    bIm: List<float>
+    cRe: List<float>
+    cIm: List<float>
+    revRe: List<float>
+    revIm: List<float>
+    hiBuf: List<float>
+
+    ## Construct a reusable RfftPlan for a power-of-2 transform length nFft >= 4.
+    ##
+    ## @param nFft Power-of-2 FFT window size in samples (e.g. 256, 512, 1024, 2048).
+    func init(nFft: int) {
+        n = max(4, nFft)
+        m = n >> 1
+        qN = m >> 1
+        this.nFft = n
+        this.halfN = m
+        this.bins = m + 1
+        this.quarterN = qN
+
+        win = listFill(n, 0.0)
+        denom = float(n - 1)
+        for i in range(n) {
+            win[i] = 0.5 * (1.0 - math.cos(AUDIO_TAU * float(i) / denom))
+        }
+        this.win = win
+
+        rev = listFill(m, 0)
+        j = 0
+        for i in range(1, m) {
+            bit = m >> 1
+            while (j & bit) != 0 { j = j ^ bit; bit = bit >> 1 }
+            j = j ^ bit
+            rev[i] = j
+        }
+        this.rev = rev
+
+        twRe = listFill(m, 0.0)
+        twIm = listFill(m, 0.0)
+        sz = 8
+        while sz <= m {
+            half = sz >> 1
+            ang = -AUDIO_TAU / float(sz)
+            for k in range(half) {
+                a = ang * float(k)
+                twRe[half + k] = math.cos(a)
+                twIm[half + k] = math.sin(a)
+            }
+            sz = sz << 1
+        }
+        this.twRe = twRe
+        this.twIm = twIm
+
+        w8R1 = listFill(8, 0.0); w8I1 = listFill(8, 0.0)
+        w8R2 = listFill(8, 0.0); w8I2 = listFill(8, 0.0)
+        w8R3 = listFill(8, 0.0); w8I3 = listFill(8, 0.0)
+        for k in range(8) {
+            a = -AUDIO_TAU * float(k) / 32.0
+            w8R1[k] = math.cos(a); w8I1[k] = math.sin(a)
+            w8R2[k] = math.cos(2.0 * a); w8I2[k] = math.sin(2.0 * a)
+            w8R3[k] = math.cos(3.0 * a); w8I3[k] = math.sin(3.0 * a)
+        }
+        this.w8R1 = w8R1; this.w8I1 = w8I1
+        this.w8R2 = w8R2; this.w8I2 = w8I2
+        this.w8R3 = w8R3; this.w8I3 = w8I3
+
+        w32R1 = listFill(32, 0.0); w32I1 = listFill(32, 0.0)
+        w32R2 = listFill(32, 0.0); w32I2 = listFill(32, 0.0)
+        w32R3 = listFill(32, 0.0); w32I3 = listFill(32, 0.0)
+        for k in range(32) {
+            a = -AUDIO_TAU * float(k) / 128.0
+            w32R1[k] = math.cos(a); w32I1[k] = math.sin(a)
+            w32R2[k] = math.cos(2.0 * a); w32I2[k] = math.sin(2.0 * a)
+            w32R3[k] = math.cos(3.0 * a); w32I3[k] = math.sin(3.0 * a)
+        }
+        this.w32R1 = w32R1; this.w32I1 = w32I1
+        this.w32R2 = w32R2; this.w32I2 = w32I2
+        this.w32R3 = w32R3; this.w32I3 = w32I3
+
+        w128R1 = listFill(128, 0.0); w128I1 = listFill(128, 0.0)
+        w128R2 = listFill(128, 0.0); w128I2 = listFill(128, 0.0)
+        w128R3 = listFill(128, 0.0); w128I3 = listFill(128, 0.0)
+        for k in range(128) {
+            a = -AUDIO_TAU * float(k) / 512.0
+            w128R1[k] = math.cos(a); w128I1[k] = math.sin(a)
+            w128R2[k] = math.cos(2.0 * a); w128I2[k] = math.sin(2.0 * a)
+            w128R3[k] = math.cos(3.0 * a); w128I3[k] = math.sin(3.0 * a)
+        }
+        this.w128R1 = w128R1; this.w128I1 = w128I1
+        this.w128R2 = w128R2; this.w128I2 = w128I2
+        this.w128R3 = w128R3; this.w128I3 = w128I3
+
+        uwr = listFill(qN + 1, 0.0)
+        uwi = listFill(qN + 1, 0.0)
+        for k in range(qN + 1) {
+            a = -AUDIO_TAU * float(k) / float(n)
+            uwr[k] = math.cos(a)
+            uwi[k] = math.sin(a)
+        }
+        this.uwr = uwr
+        this.uwi = uwi
+
+        this.bRe = listFill(m, 0.0)
+        this.bIm = listFill(m, 0.0)
+        this.cRe = listFill(m, 0.0)
+        this.cIm = listFill(m, 0.0)
+        this.revRe = listFill(qN + 1, 0.0)
+        this.revIm = listFill(qN + 1, 0.0)
+        this.hiBuf = listFill(qN + 1, 0.0)
+    }
+
+    ## Execute the internal general half-size complex FFT on scratch buffers (bRe, bIm).
+    ##
+    ## @param sig Input mono signal samples.
+    ## @param start Start sample offset into sig.
+    ## @param totalFrames Total available samples in sig.
+    ## @return nil
+    func runGeneralHalfFft(sig: List<float>, start: int, totalFrames: int) -> nil {
+        nFft = this.nFft
+        m = this.halfN
+        win = this.win
+        rev = this.rev
+        twRe = this.twRe
+        twIm = this.twIm
+        re = this.bRe
+        im = this.bIm
+
+        if start + nFft <= totalFrames {
+            for k in range(m) {
+                k2 = k << 1
+                rk = rev[k]
+                re[rk] = sig[start + k2] * win[k2]
+                im[rk] = sig[start + k2 + 1] * win[k2 + 1]
+            }
+        } else {
+            for k in range(m) {
+                k2 = k << 1
+                rk = rev[k]
+                if start + k2 < totalFrames {
+                    re[rk] = sig[start + k2] * win[k2]
+                } else {
+                    re[rk] = 0.0
+                }
+                if start + k2 + 1 < totalFrames {
+                    im[rk] = sig[start + k2 + 1] * win[k2 + 1]
+                } else {
+                    im[rk] = 0.0
+                }
+            }
+        }
+
+        i = 0
+        while i < m {
+            ur = re[i]; ui = im[i]
+            vr = re[i + 1]; vi = im[i + 1]
+            re[i] = ur + vr; im[i] = ui + vi
+            re[i + 1] = ur - vr; im[i + 1] = ui - vi
+            i += 2
+        }
+        if m >= 4 {
+            i = 0
+            while i < m {
+                u0r = re[i]; u0i = im[i]
+                v0r = re[i + 2]; v0i = im[i + 2]
+                u1r = re[i + 1]; u1i = im[i + 1]
+                v1r = re[i + 3]; v1i = im[i + 3]
+                re[i] = u0r + v0r; im[i] = u0i + v0i
+                re[i + 2] = u0r - v0r; im[i + 2] = u0i - v0i
+                re[i + 1] = u1r + v1i; im[i + 1] = u1i - v1r
+                re[i + 3] = u1r - v1i; im[i + 3] = u1i + v1r
+                i += 4
+            }
+        }
+        sz = 8
+        while sz <= m {
+            half = sz >> 1
+            i = 0
+            while i < m {
+                b1 = i + half
+                for k in range(half) {
+                    wRe = twRe[half + k]; wIm = twIm[half + k]
+                    ur = re[i + k]; ui = im[i + k]
+                    vr = re[b1 + k]; vi = im[b1 + k]
+                    tr = wRe * vr - wIm * vi
+                    ti = wRe * vi + wIm * vr
+                    re[i + k] = ur + tr; im[i + k] = ui + ti
+                    re[b1 + k] = ur - tr; im[b1 + k] = ui - ti
+                }
+                i += sz
+            }
+            sz = sz << 1
+        }
+    }
+
+    ## Compute a single windowed RFFT frame into caller-supplied complex and magnitude buffers (zero allocations).
+    ##
+    ## @param sig Input mono signal samples.
+    ## @param start Start sample offset in sig.
+    ## @param totalFrames Total available samples in sig.
+    ## @param outRe Destination real component buffer (at least outOff + bins).
+    ## @param outIm Destination imaginary component buffer (at least outOff + bins).
+    ## @param outMag Destination magnitude buffer (at least outOff + bins).
+    ## @param outOff Starting bin offset in output buffers.
+    ## @return nil
+    func forwardFrameInto(sig: List<float>, start: int, totalFrames: int, outRe: List<float>, outIm: List<float>, outMag: List<float>, outOff: int) -> nil {
+        this.runGeneralHalfFft(sig, start, totalFrames)
+        m = this.halfN
+        qN = this.quarterN
+        re = this.bRe
+        im = this.bIm
+        uwr = this.uwr
+        uwi = this.uwi
+        baseM = outOff + m
+        z0r = re[0]; z0i = im[0]
+        dc = z0r + z0i; nyq = z0r - z0i
+        outRe[outOff] = dc; outIm[outOff] = 0.0; outMag[outOff] = abs(dc)
+        outRe[baseM] = nyq; outIm[baseM] = 0.0; outMag[baseM] = abs(nyq)
+        for k in range(1, qN) {
+            zkr = re[k]; zki = im[k]
+            zmr = re[m - k]; zmi = im[m - k]
+            er = 0.5 * (zkr + zmr); ei = 0.5 * (zki - zmi)
+            or0 = 0.5 * (zki + zmi); oi0 = 0.5 * (zmr - zkr)
+            wr = uwr[k]; wi = uwi[k]
+            tr = wr * or0 - wi * oi0
+            ti = wr * oi0 + wi * or0
+            xr = er + tr; xi = ei + ti
+            yr = er - tr; yi = ti - ei
+            outRe[outOff + k] = xr; outIm[outOff + k] = xi; outMag[outOff + k] = sqrt(xr * xr + xi * xi)
+            outRe[baseM - k] = yr; outIm[baseM - k] = yi; outMag[baseM - k] = sqrt(yr * yr + yi * yi)
+        }
+        if qN > 0 {
+            hr = re[qN]; hi = -im[qN]
+            outRe[outOff + qN] = hr; outIm[outOff + qN] = hi
+            outMag[outOff + qN] = sqrt(hr * hr + hi * hi)
+        }
+    }
+
+    ## Compute a single windowed RFFT power spectrum (re^2 + im^2) into outPower (zero allocations).
+    ##
+    ## @param sig Input mono signal samples.
+    ## @param start Start sample offset in sig.
+    ## @param totalFrames Total available samples in sig.
+    ## @param outPower Destination power spectrum buffer of length at least bins.
+    ## @return nil
+    func forwardPowerInto(sig: List<float>, start: int, totalFrames: int, outPower: List<float>) -> nil {
+        this.runGeneralHalfFft(sig, start, totalFrames)
+        m = this.halfN
+        qN = this.quarterN
+        re = this.bRe
+        im = this.bIm
+        uwr = this.uwr
+        uwi = this.uwi
+        z0r = re[0]; z0i = im[0]
+        dc = z0r + z0i; nyq = z0r - z0i
+        outPower[0] = dc * dc
+        outPower[m] = nyq * nyq
+        for k in range(1, qN) {
+            zkr = re[k]; zki = im[k]
+            zmr = re[m - k]; zmi = im[m - k]
+            er = 0.5 * (zkr + zmr); ei = 0.5 * (zki - zmi)
+            or0 = 0.5 * (zki + zmi); oi0 = 0.5 * (zmr - zkr)
+            wr = uwr[k]; wi = uwi[k]
+            tr = wr * or0 - wi * oi0
+            ti = wr * oi0 + wi * or0
+            xr = er + tr; xi = ei + ti
+            yr = er - tr; yi = ti - ei
+            outPower[k] = xr * xr + xi * xi
+            outPower[m - k] = yr * yr + yi * yi
+        }
+        if qN > 0 {
+            hr = re[qN]; hi = im[qN]
+            outPower[qN] = hr * hr + hi * hi
+        }
+    }
+
+    ## Execute batched magnitude-only RFFT across nFrames into mag (uses inlined Stockham Radix-8/Radix-4 for nFft=1024).
+    ##
+    ## @param sig Input mono signal samples.
+    ## @param totalFrames Total available samples in sig.
+    ## @param hopSize Hop stride between consecutive frames.
+    ## @param nFrames Number of frames to transform.
+    ## @param mag Flattened output magnitude array of length nFrames * bins.
+    ## @return nil
+    func batchMagnitude(sig: List<float>, totalFrames: int, hopSize: int, nFrames: int, mag: List<float>) -> nil {
+        if this.nFft == 1024 && (nFrames - 1) * hopSize + 1024 <= totalFrames {
+            win = this.win
+            w8R1 = this.w8R1; w8I1 = this.w8I1
+            w8R2 = this.w8R2; w8I2 = this.w8I2
+            w8R3 = this.w8R3; w8I3 = this.w8I3
+            w32R1 = this.w32R1; w32I1 = this.w32I1
+            w32R2 = this.w32R2; w32I2 = this.w32I2
+            w32R3 = this.w32R3; w32I3 = this.w32I3
+            w128R1 = this.w128R1; w128I1 = this.w128I1
+            w128R2 = this.w128R2; w128I2 = this.w128I2
+            w128R3 = this.w128R3; w128I3 = this.w128I3
+            uwr = this.uwr; uwi = this.uwi
+            bRe = this.bRe; bIm = this.bIm
+            cRe = this.cRe; cIm = this.cIm
+            revRe = this.revRe; revIm = this.revIm; hiBuf = this.hiBuf
+            c45 = 0.70710678118654752440
+            mVal = 512
+            halfM = 256
+            bins = 513
+            for fi in range(nFrames) {
+                st = fi * hopSize
+                for j in range(64) {
+                    p0 = j << 1
+                    p1 = p0 + 128; p2 = p0 + 256; p3 = p0 + 384
+                    p4 = p0 + 512; p5 = p0 + 640; p6 = p0 + 768; p7 = p0 + 896
+                    r0 = sig[st + p0] * win[p0]; i0 = sig[st + p0 + 1] * win[p0 + 1]
+                    r1 = sig[st + p1] * win[p1]; i1 = sig[st + p1 + 1] * win[p1 + 1]
+                    r2 = sig[st + p2] * win[p2]; i2 = sig[st + p2 + 1] * win[p2 + 1]
+                    r3 = sig[st + p3] * win[p3]; i3 = sig[st + p3 + 1] * win[p3 + 1]
+                    r4 = sig[st + p4] * win[p4]; i4 = sig[st + p4 + 1] * win[p4 + 1]
+                    r5 = sig[st + p5] * win[p5]; i5 = sig[st + p5 + 1] * win[p5 + 1]
+                    r6 = sig[st + p6] * win[p6]; i6 = sig[st + p6 + 1] * win[p6 + 1]
+                    r7 = sig[st + p7] * win[p7]; i7 = sig[st + p7 + 1] * win[p7 + 1]
+
+                    e0r = r0 + r4; e0i = i0 + i4; e1r = r0 - r4; e1i = i0 - i4
+                    e2r = r2 + r6; e2i = i2 + i6; e3r = r2 - r6; e3i = i2 - i6
+                    b0r = e0r + e2r; b0i = e0i + e2i; b2r = e0r - e2r; b2i = e0i - e2i
+                    b1r = e1r + e3i; b1i = e1i - e3r; b3r = e1r - e3i; b3i = e1i + e3r
+
+                    o0r = r1 + r5; o0i = i1 + i5; o1r = r1 - r5; o1i = i1 - i5
+                    o2r = r3 + r7; o2i = i3 + i7; o3r = r3 - r7; o3i = i3 - i7
+                    b4r = o0r + o2r; b4i = o0i + o2i; b6r = o0r - o2r; b6i = o0i - o2i
+                    b5r = o1r + o3i; b5i = o1i - o3r; b7r = o1r - o3i; b7i = o1i + o3r
+
+                    o = j << 3
+                    bRe[o] = b0r + b4r; bIm[o] = b0i + b4i
+                    bRe[o + 4] = b0r - b4r; bIm[o + 4] = b0i - b4i
+                    t1r = (b5r + b5i) * c45; t1i = (b5i - b5r) * c45
+                    bRe[o + 1] = b1r + t1r; bIm[o + 1] = b1i + t1i
+                    bRe[o + 5] = b1r - t1r; bIm[o + 5] = b1i - t1i
+                    bRe[o + 2] = b2r + b6i; bIm[o + 2] = b2i - b6r
+                    bRe[o + 6] = b2r - b6i; bIm[o + 6] = b2i + b6r
+                    t3r = (b7i - b7r) * c45; t3i = (-b7r - b7i) * c45
+                    bRe[o + 3] = b3r + t3r; bIm[o + 3] = b3i + t3i
+                    bRe[o + 7] = b3r - t3r; bIm[o + 7] = b3i - t3i
+                }
+                for j in range(16) {
+                    in0 = j << 3; in1 = in0 + 128; in2 = in0 + 256; in3 = in0 + 384
+                    out0 = j << 5; out1 = out0 + 8; out2 = out0 + 16; out3 = out0 + 24
+                    for k in range(8) {
+                        w1rk = w8R1[k]; w1ik = w8I1[k]; w2rk = w8R2[k]; w2ik = w8I2[k]; w3rk = w8R3[k]; w3ik = w8I3[k]
+                        x0r = bRe[in0 + k]; x0i = bIm[in0 + k]; x1r = bRe[in1 + k]; x1i = bIm[in1 + k]
+                        x2r = bRe[in2 + k]; x2i = bIm[in2 + k]; x3r = bRe[in3 + k]; x3i = bIm[in3 + k]
+                        b1r = w1rk * x1r - w1ik * x1i; b1i = w1rk * x1i + w1ik * x1r
+                        b2r = w2rk * x2r - w2ik * x2i; b2i = w2rk * x2i + w2ik * x2r
+                        b3r = w3rk * x3r - w3ik * x3i; b3i = w3rk * x3i + w3ik * x3r
+                        t0r = x0r + b2r; t0i = x0i + b2i; t1r = x0r - b2r; t1i = x0i - b2i
+                        t2r = b1r + b3r; t2i = b1i + b3i; t3r = b1r - b3r; t3i = b1i - b3i
+                        cRe[out0 + k] = t0r + t2r; cIm[out0 + k] = t0i + t2i
+                        cRe[out1 + k] = t1r + t3i; cIm[out1 + k] = t1i - t3r
+                        cRe[out2 + k] = t0r - t2r; cIm[out2 + k] = t0i - t2i
+                        cRe[out3 + k] = t1r - t3i; cIm[out3 + k] = t1i + t3r
+                    }
+                }
+                for j in range(4) {
+                    in0 = j << 5; in1 = in0 + 128; in2 = in0 + 256; in3 = in0 + 384
+                    out0 = j << 7; out1 = out0 + 32; out2 = out0 + 64; out3 = out0 + 96
+                    for k in range(32) {
+                        w1rk = w32R1[k]; w1ik = w32I1[k]; w2rk = w32R2[k]; w2ik = w32I2[k]; w3rk = w32R3[k]; w3ik = w32I3[k]
+                        x0r = cRe[in0 + k]; x0i = cIm[in0 + k]; x1r = cRe[in1 + k]; x1i = cIm[in1 + k]
+                        x2r = cRe[in2 + k]; x2i = cIm[in2 + k]; x3r = cRe[in3 + k]; x3i = cIm[in3 + k]
+                        b1r = w1rk * x1r - w1ik * x1i; b1i = w1rk * x1i + w1ik * x1r
+                        b2r = w2rk * x2r - w2ik * x2i; b2i = w2rk * x2i + w2ik * x2r
+                        b3r = w3rk * x3r - w3ik * x3i; b3i = w3rk * x3i + w3ik * x3r
+                        t0r = x0r + b2r; t0i = x0i + b2i; t1r = x0r - b2r; t1i = x0i - b2i
+                        t2r = b1r + b3r; t2i = b1i + b3i; t3r = b1r - b3r; t3i = b1i - b3i
+                        bRe[out0 + k] = t0r + t2r; bIm[out0 + k] = t0i + t2i
+                        bRe[out1 + k] = t1r + t3i; bIm[out1 + k] = t1i - t3r
+                        bRe[out2 + k] = t0r - t2r; bIm[out2 + k] = t0i - t2i
+                        bRe[out3 + k] = t1r - t3i; bIm[out3 + k] = t1i + t3r
+                    }
+                }
+                s1 = 128; s2 = 256; s3 = 384
+                for k in range(128) {
+                    w1rk = w128R1[k]; w1ik = w128I1[k]; w2rk = w128R2[k]; w2ik = w128I2[k]; w3rk = w128R3[k]; w3ik = w128I3[k]
+                    x0r = bRe[k]; x0i = bIm[k]; x1r = bRe[s1 + k]; x1i = bIm[s1 + k]
+                    x2r = bRe[s2 + k]; x2i = bIm[s2 + k]; x3r = bRe[s3 + k]; x3i = bIm[s3 + k]
+                    b1r = w1rk * x1r - w1ik * x1i; b1i = w1rk * x1i + w1ik * x1r
+                    b2r = w2rk * x2r - w2ik * x2i; b2i = w2rk * x2i + w2ik * x2r
+                    b3r = w3rk * x3r - w3ik * x3i; b3i = w3rk * x3i + w3ik * x3r
+                    t0r = x0r + b2r; t0i = x0i + b2i; t1r = x0r - b2r; t1i = x0i - b2i
+                    t2r = b1r + b3r; t2i = b1i + b3i; t3r = b1r - b3r; t3i = b1i - b3i
+                    cRe[k] = t0r + t2r; cIm[k] = t0i + t2i
+                    cRe[s1 + k] = t1r + t3i; cIm[s1 + k] = t1i - t3r
+                    cRe[s2 + k] = t0r - t2r; cIm[s2 + k] = t0i - t2i
+                    cRe[s3 + k] = t1r - t3i; cIm[s3 + k] = t1i + t3r
+                }
+                base = fi * bins
+                base256 = base + halfM
+                z0r = cRe[0]; z0i = cIm[0]
+                mag[base] = abs(z0r + z0i)
+                mag[base + mVal] = abs(z0r - z0i)
+                for k in range(1, halfM) {
+                    revRe[k] = cRe[mVal - k]
+                    revIm[k] = cIm[mVal - k]
+                }
+                for k in range(1, halfM) {
+                    zkr = cRe[k]; zki = cIm[k]
+                    zmr = revRe[k]; zmi = revIm[k]
+                    er = 0.5 * (zkr + zmr); ei = 0.5 * (zki - zmi)
+                    or0 = 0.5 * (zki + zmi); oi0 = 0.5 * (zmr - zkr)
+                    wr = uwr[k]; wi = uwi[k]
+                    tr = wr * or0 - wi * oi0
+                    ti = wr * oi0 + wi * or0
+                    xr = er + tr; xi = ei + ti
+                    yr = er - tr; yi = ti - ei
+                    mag[base + k] = sqrt(xr * xr + xi * xi)
+                    hiBuf[k] = sqrt(yr * yr + yi * yi)
+                }
+                hr = cRe[halfM]; hi = cIm[halfM]
+                mag[base256] = sqrt(hr * hr + hi * hi)
+                for k in range(1, halfM) {
+                    mag[base256 + k] = hiBuf[halfM - k]
+                }
+            }
+            return
+        }
+
+        m = this.halfN
+        qN = this.quarterN
+        bins = this.bins
+        re = this.bRe; im = this.bIm
+        uwr = this.uwr; uwi = this.uwi
+        for fi in range(nFrames) {
+            this.runGeneralHalfFft(sig, fi * hopSize, totalFrames)
+            base = fi * bins
+            baseM = base + m
+            z0r = re[0]; z0i = im[0]
+            mag[base] = abs(z0r + z0i)
+            mag[baseM] = abs(z0r - z0i)
+            for k in range(1, qN) {
+                zkr = re[k]; zki = im[k]
+                zmr = re[m - k]; zmi = im[m - k]
+                er = 0.5 * (zkr + zmr); ei = 0.5 * (zki - zmi)
+                or0 = 0.5 * (zki + zmi); oi0 = 0.5 * (zmr - zkr)
+                wr = uwr[k]; wi = uwi[k]
+                tr = wr * or0 - wi * oi0
+                ti = wr * oi0 + wi * or0
+                xr = er + tr; xi = ei + ti
+                yr = er - tr; yi = ti - ei
+                mag[base + k] = sqrt(xr * xr + xi * xi)
+                mag[baseM - k] = sqrt(yr * yr + yi * yi)
+            }
+            if qN > 0 {
+                hr = re[qN]; hi = im[qN]
+                mag[base + qN] = sqrt(hr * hr + hi * hi)
+            }
+        }
+    }
+
+    ## Execute batched complex + magnitude RFFT across nFrames into outRe, outIm, and mag.
+    ##
+    ## @param sig Input mono signal samples.
+    ## @param totalFrames Total available samples in sig.
+    ## @param hopSize Hop stride between consecutive frames.
+    ## @param nFrames Number of frames to transform.
+    ## @param outRe Flattened output real array of length nFrames * bins.
+    ## @param outIm Flattened output imaginary array of length nFrames * bins.
+    ## @param mag Flattened output magnitude array of length nFrames * bins.
+    ## @return nil
+    func batchComplex(sig: List<float>, totalFrames: int, hopSize: int, nFrames: int, outRe: List<float>, outIm: List<float>, mag: List<float>) -> nil {
+        bins = this.bins
+        if this.nFft == 1024 && (nFrames - 1) * hopSize + 1024 <= totalFrames {
+            win = this.win
+            w8R1 = this.w8R1; w8I1 = this.w8I1
+            w8R2 = this.w8R2; w8I2 = this.w8I2
+            w8R3 = this.w8R3; w8I3 = this.w8I3
+            w32R1 = this.w32R1; w32I1 = this.w32I1
+            w32R2 = this.w32R2; w32I2 = this.w32I2
+            w32R3 = this.w32R3; w32I3 = this.w32I3
+            w128R1 = this.w128R1; w128I1 = this.w128I1
+            w128R2 = this.w128R2; w128I2 = this.w128I2
+            w128R3 = this.w128R3; w128I3 = this.w128I3
+            uwr = this.uwr; uwi = this.uwi
+            bRe = this.bRe; bIm = this.bIm
+            cRe = this.cRe; cIm = this.cIm
+            c45 = 0.70710678118654752440
+            mVal = 512
+            halfM = 256
+            for fi in range(nFrames) {
+                st = fi * hopSize
+                for j in range(64) {
+                    p0 = j << 1
+                    p1 = p0 + 128; p2 = p0 + 256; p3 = p0 + 384
+                    p4 = p0 + 512; p5 = p0 + 640; p6 = p0 + 768; p7 = p0 + 896
+                    r0 = sig[st + p0] * win[p0]; i0 = sig[st + p0 + 1] * win[p0 + 1]
+                    r1 = sig[st + p1] * win[p1]; i1 = sig[st + p1 + 1] * win[p1 + 1]
+                    r2 = sig[st + p2] * win[p2]; i2 = sig[st + p2 + 1] * win[p2 + 1]
+                    r3 = sig[st + p3] * win[p3]; i3 = sig[st + p3 + 1] * win[p3 + 1]
+                    r4 = sig[st + p4] * win[p4]; i4 = sig[st + p4 + 1] * win[p4 + 1]
+                    r5 = sig[st + p5] * win[p5]; i5 = sig[st + p5 + 1] * win[p5 + 1]
+                    r6 = sig[st + p6] * win[p6]; i6 = sig[st + p6 + 1] * win[p6 + 1]
+                    r7 = sig[st + p7] * win[p7]; i7 = sig[st + p7 + 1] * win[p7 + 1]
+
+                    e0r = r0 + r4; e0i = i0 + i4; e1r = r0 - r4; e1i = i0 - i4
+                    e2r = r2 + r6; e2i = i2 + i6; e3r = r2 - r6; e3i = i2 - i6
+                    b0r = e0r + e2r; b0i = e0i + e2i; b2r = e0r - e2r; b2i = e0i - e2i
+                    b1r = e1r + e3i; b1i = e1i - e3r; b3r = e1r - e3i; b3i = e1i + e3r
+
+                    o0r = r1 + r5; o0i = i1 + i5; o1r = r1 - r5; o1i = i1 - i5
+                    o2r = r3 + r7; o2i = i3 + i7; o3r = r3 - r7; o3i = i3 - i7
+                    b4r = o0r + o2r; b4i = o0i + o2i; b6r = o0r - o2r; b6i = o0i - o2i
+                    b5r = o1r + o3i; b5i = o1i - o3r; b7r = o1r - o3i; b7i = o1i + o3r
+
+                    o = j << 3
+                    bRe[o] = b0r + b4r; bIm[o] = b0i + b4i
+                    bRe[o + 4] = b0r - b4r; bIm[o + 4] = b0i - b4i
+                    t1r = (b5r + b5i) * c45; t1i = (b5i - b5r) * c45
+                    bRe[o + 1] = b1r + t1r; bIm[o + 1] = b1i + t1i
+                    bRe[o + 5] = b1r - t1r; bIm[o + 5] = b1i - t1i
+                    bRe[o + 2] = b2r + b6i; bIm[o + 2] = b2i - b6r
+                    bRe[o + 6] = b2r - b6i; bIm[o + 6] = b2i + b6r
+                    t3r = (b7i - b7r) * c45; t3i = (-b7r - b7i) * c45
+                    bRe[o + 3] = b3r + t3r; bIm[o + 3] = b3i + t3i
+                    bRe[o + 7] = b3r - t3r; bIm[o + 7] = b3i - t3i
+                }
+                for j in range(16) {
+                    in0 = j << 3; in1 = in0 + 128; in2 = in0 + 256; in3 = in0 + 384
+                    out0 = j << 5; out1 = out0 + 8; out2 = out0 + 16; out3 = out0 + 24
+                    for k in range(8) {
+                        w1rk = w8R1[k]; w1ik = w8I1[k]; w2rk = w8R2[k]; w2ik = w8I2[k]; w3rk = w8R3[k]; w3ik = w8I3[k]
+                        x0r = bRe[in0 + k]; x0i = bIm[in0 + k]; x1r = bRe[in1 + k]; x1i = bIm[in1 + k]
+                        x2r = bRe[in2 + k]; x2i = bIm[in2 + k]; x3r = bRe[in3 + k]; x3i = bIm[in3 + k]
+                        b1r = w1rk * x1r - w1ik * x1i; b1i = w1rk * x1i + w1ik * x1r
+                        b2r = w2rk * x2r - w2ik * x2i; b2i = w2rk * x2i + w2ik * x2r
+                        b3r = w3rk * x3r - w3ik * x3i; b3i = w3rk * x3i + w3ik * x3r
+                        t0r = x0r + b2r; t0i = x0i + b2i; t1r = x0r - b2r; t1i = x0i - b2i
+                        t2r = b1r + b3r; t2i = b1i + b3i; t3r = b1r - b3r; t3i = b1i - b3i
+                        cRe[out0 + k] = t0r + t2r; cIm[out0 + k] = t0i + t2i
+                        cRe[out1 + k] = t1r + t3i; cIm[out1 + k] = t1i - t3r
+                        cRe[out2 + k] = t0r - t2r; cIm[out2 + k] = t0i - t2i
+                        cRe[out3 + k] = t1r - t3i; cIm[out3 + k] = t1i + t3r
+                    }
+                }
+                for j in range(4) {
+                    in0 = j << 5; in1 = in0 + 128; in2 = in0 + 256; in3 = in0 + 384
+                    out0 = j << 7; out1 = out0 + 32; out2 = out0 + 64; out3 = out0 + 96
+                    for k in range(32) {
+                        w1rk = w32R1[k]; w1ik = w32I1[k]; w2rk = w32R2[k]; w2ik = w32I2[k]; w3rk = w32R3[k]; w3ik = w32I3[k]
+                        x0r = cRe[in0 + k]; x0i = cIm[in0 + k]; x1r = cRe[in1 + k]; x1i = cIm[in1 + k]
+                        x2r = cRe[in2 + k]; x2i = cIm[in2 + k]; x3r = cRe[in3 + k]; x3i = cIm[in3 + k]
+                        b1r = w1rk * x1r - w1ik * x1i; b1i = w1rk * x1i + w1ik * x1r
+                        b2r = w2rk * x2r - w2ik * x2i; b2i = w2rk * x2i + w2ik * x2r
+                        b3r = w3rk * x3r - w3ik * x3i; b3i = w3rk * x3i + w3ik * x3r
+                        t0r = x0r + b2r; t0i = x0i + b2i; t1r = x0r - b2r; t1i = x0i - b2i
+                        t2r = b1r + b3r; t2i = b1i + b3i; t3r = b1r - b3r; t3i = b1i - b3i
+                        bRe[out0 + k] = t0r + t2r; bIm[out0 + k] = t0i + t2i
+                        bRe[out1 + k] = t1r + t3i; bIm[out1 + k] = t1i - t3r
+                        bRe[out2 + k] = t0r - t2r; bIm[out2 + k] = t0i - t2i
+                        bRe[out3 + k] = t1r - t3i; bIm[out3 + k] = t1i + t3r
+                    }
+                }
+                s1 = 128; s2 = 256; s3 = 384
+                for k in range(128) {
+                    w1rk = w128R1[k]; w1ik = w128I1[k]; w2rk = w128R2[k]; w2ik = w128I2[k]; w3rk = w128R3[k]; w3ik = w128I3[k]
+                    x0r = bRe[k]; x0i = bIm[k]; x1r = bRe[s1 + k]; x1i = bIm[s1 + k]
+                    x2r = bRe[s2 + k]; x2i = bIm[s2 + k]; x3r = bRe[s3 + k]; x3i = bIm[s3 + k]
+                    b1r = w1rk * x1r - w1ik * x1i; b1i = w1rk * x1i + w1ik * x1r
+                    b2r = w2rk * x2r - w2ik * x2i; b2i = w2rk * x2i + w2ik * x2r
+                    b3r = w3rk * x3r - w3ik * x3i; b3i = w3rk * x3i + w3ik * x3r
+                    t0r = x0r + b2r; t0i = x0i + b2i; t1r = x0r - b2r; t1i = x0i - b2i
+                    t2r = b1r + b3r; t2i = b1i + b3i; t3r = b1r - b3r; t3i = b1i - b3i
+                    cRe[k] = t0r + t2r; cIm[k] = t0i + t2i
+                    cRe[s1 + k] = t1r + t3i; cIm[s1 + k] = t1i - t3r
+                    cRe[s2 + k] = t0r - t2r; cIm[s2 + k] = t0i - t2i
+                    cRe[s3 + k] = t1r - t3i; cIm[s3 + k] = t1i + t3r
+                }
+                base = fi * bins
+                baseM = base + mVal
+                z0r = cRe[0]; z0i = cIm[0]
+                dc = z0r + z0i; nyq = z0r - z0i
+                outRe[base] = dc; outIm[base] = 0.0
+                outRe[baseM] = nyq; outIm[baseM] = 0.0
+                for k in range(1, halfM) {
+                    zkr = cRe[k]; zki = cIm[k]
+                    zmr = cRe[mVal - k]; zmi = cIm[mVal - k]
+                    er = 0.5 * (zkr + zmr); ei = 0.5 * (zki - zmi)
+                    or0 = 0.5 * (zki + zmi); oi0 = 0.5 * (zmr - zkr)
+                    wr = uwr[k]; wi = uwi[k]
+                    tr = wr * or0 - wi * oi0
+                    ti = wr * oi0 + wi * or0
+                    outRe[base + k] = er + tr; outIm[base + k] = ei + ti
+                    outRe[baseM - k] = er - tr; outIm[baseM - k] = ti - ei
+                }
+                outRe[base + halfM] = cRe[halfM]
+                outIm[base + halfM] = -cIm[halfM]
+            }
+            tot = nFrames * bins
+            for i in range(tot) {
+                r = outRe[i]; imv = outIm[i]
+                mag[i] = sqrt(r * r + imv * imv)
+            }
+            return
+        }
+
+        for fi in range(nFrames) {
+            this.forwardFrameInto(sig, fi * hopSize, totalFrames, outRe, outIm, mag, fi * bins)
+        }
+    }
+
+    ## Execute fused RFFT + sparse Mel filterbank log-energy projection across nFrames.
+    ##
+    ## Avoids allocating intermediate complex or magnitude spectrograms and skips sqrt().
+    ##
+    ## @param sig Input mono signal samples.
+    ## @param totalFrames Total available samples in sig.
+    ## @param hopSize Hop stride between consecutive frames.
+    ## @param nFrames Number of frames to process.
+    ## @param nMels Number of Mel filterbank channels.
+    ## @param bandStart Per-band starting FFT bin index.
+    ## @param bandLen Per-band non-zero bin count.
+    ## @param bandOff Per-band offset into flattened weights array.
+    ## @param weights Flattened triangular Mel filterbank weights.
+    ## @param power Reusable scratch buffer of length at least bins.
+    ## @param melOut Flattened output log-Mel array of length nFrames * nMels.
+    ## @return nil
+    func batchLogMel(
+        sig: List<float>, totalFrames: int, hopSize: int, nFrames: int,
+        nMels: int, bandStart: List<int>, bandLen: List<int>, bandOff: List<int>,
+        weights: List<float>, power: List<float>, melOut: List<float>
+    ) -> nil {
+        if this.nFft == 1024 && (nFrames - 1) * hopSize + 1024 <= totalFrames {
+            win = this.win
+            w8R1 = this.w8R1; w8I1 = this.w8I1
+            w8R2 = this.w8R2; w8I2 = this.w8I2
+            w8R3 = this.w8R3; w8I3 = this.w8I3
+            w32R1 = this.w32R1; w32I1 = this.w32I1
+            w32R2 = this.w32R2; w32I2 = this.w32I2
+            w32R3 = this.w32R3; w32I3 = this.w32I3
+            w128R1 = this.w128R1; w128I1 = this.w128I1
+            w128R2 = this.w128R2; w128I2 = this.w128I2
+            w128R3 = this.w128R3; w128I3 = this.w128I3
+            uwr = this.uwr; uwi = this.uwi
+            bRe = this.bRe; bIm = this.bIm
+            cRe = this.cRe; cIm = this.cIm
+            revRe = this.revRe; revIm = this.revIm; hiBuf = this.hiBuf
+            c45 = 0.70710678118654752440
+            mVal = 512
+            halfM = 256
+            for fi in range(nFrames) {
+                st = fi * hopSize
+                for j in range(64) {
+                    p0 = j << 1
+                    p1 = p0 + 128; p2 = p0 + 256; p3 = p0 + 384
+                    p4 = p0 + 512; p5 = p0 + 640; p6 = p0 + 768; p7 = p0 + 896
+                    r0 = sig[st + p0] * win[p0]; i0 = sig[st + p0 + 1] * win[p0 + 1]
+                    r1 = sig[st + p1] * win[p1]; i1 = sig[st + p1 + 1] * win[p1 + 1]
+                    r2 = sig[st + p2] * win[p2]; i2 = sig[st + p2 + 1] * win[p2 + 1]
+                    r3 = sig[st + p3] * win[p3]; i3 = sig[st + p3 + 1] * win[p3 + 1]
+                    r4 = sig[st + p4] * win[p4]; i4 = sig[st + p4 + 1] * win[p4 + 1]
+                    r5 = sig[st + p5] * win[p5]; i5 = sig[st + p5 + 1] * win[p5 + 1]
+                    r6 = sig[st + p6] * win[p6]; i6 = sig[st + p6 + 1] * win[p6 + 1]
+                    r7 = sig[st + p7] * win[p7]; i7 = sig[st + p7 + 1] * win[p7 + 1]
+
+                    e0r = r0 + r4; e0i = i0 + i4; e1r = r0 - r4; e1i = i0 - i4
+                    e2r = r2 + r6; e2i = i2 + i6; e3r = r2 - r6; e3i = i2 - i6
+                    b0r = e0r + e2r; b0i = e0i + e2i; b2r = e0r - e2r; b2i = e0i - e2i
+                    b1r = e1r + e3i; b1i = e1i - e3r; b3r = e1r - e3i; b3i = e1i + e3r
+
+                    o0r = r1 + r5; o0i = i1 + i5; o1r = r1 - r5; o1i = i1 - i5
+                    o2r = r3 + r7; o2i = i3 + i7; o3r = r3 - r7; o3i = i3 - i7
+                    b4r = o0r + o2r; b4i = o0i + o2i; b6r = o0r - o2r; b6i = o0i - o2i
+                    b5r = o1r + o3i; b5i = o1i - o3r; b7r = o1r - o3i; b7i = o1i + o3r
+
+                    o = j << 3
+                    bRe[o] = b0r + b4r; bIm[o] = b0i + b4i
+                    bRe[o + 4] = b0r - b4r; bIm[o + 4] = b0i - b4i
+                    t1r = (b5r + b5i) * c45; t1i = (b5i - b5r) * c45
+                    bRe[o + 1] = b1r + t1r; bIm[o + 1] = b1i + t1i
+                    bRe[o + 5] = b1r - t1r; bIm[o + 5] = b1i - t1i
+                    bRe[o + 2] = b2r + b6i; bIm[o + 2] = b2i - b6r
+                    bRe[o + 6] = b2r - b6i; bIm[o + 6] = b2i + b6r
+                    t3r = (b7i - b7r) * c45; t3i = (-b7r - b7i) * c45
+                    bRe[o + 3] = b3r + t3r; bIm[o + 3] = b3i + t3i
+                    bRe[o + 7] = b3r - t3r; bIm[o + 7] = b3i - t3i
+                }
+                for j in range(16) {
+                    in0 = j << 3; in1 = in0 + 128; in2 = in0 + 256; in3 = in0 + 384
+                    out0 = j << 5; out1 = out0 + 8; out2 = out0 + 16; out3 = out0 + 24
+                    for k in range(8) {
+                        w1rk = w8R1[k]; w1ik = w8I1[k]; w2rk = w8R2[k]; w2ik = w8I2[k]; w3rk = w8R3[k]; w3ik = w8I3[k]
+                        x0r = bRe[in0 + k]; x0i = bIm[in0 + k]; x1r = bRe[in1 + k]; x1i = bIm[in1 + k]
+                        x2r = bRe[in2 + k]; x2i = bIm[in2 + k]; x3r = bRe[in3 + k]; x3i = bIm[in3 + k]
+                        b1r = w1rk * x1r - w1ik * x1i; b1i = w1rk * x1i + w1ik * x1r
+                        b2r = w2rk * x2r - w2ik * x2i; b2i = w2rk * x2i + w2ik * x2r
+                        b3r = w3rk * x3r - w3ik * x3i; b3i = w3rk * x3i + w3ik * x3r
+                        t0r = x0r + b2r; t0i = x0i + b2i; t1r = x0r - b2r; t1i = x0i - b2i
+                        t2r = b1r + b3r; t2i = b1i + b3i; t3r = b1r - b3r; t3i = b1i - b3i
+                        cRe[out0 + k] = t0r + t2r; cIm[out0 + k] = t0i + t2i
+                        cRe[out1 + k] = t1r + t3i; cIm[out1 + k] = t1i - t3r
+                        cRe[out2 + k] = t0r - t2r; cIm[out2 + k] = t0i - t2i
+                        cRe[out3 + k] = t1r - t3i; cIm[out3 + k] = t1i + t3r
+                    }
+                }
+                for j in range(4) {
+                    in0 = j << 5; in1 = in0 + 128; in2 = in0 + 256; in3 = in0 + 384
+                    out0 = j << 7; out1 = out0 + 32; out2 = out0 + 64; out3 = out0 + 96
+                    for k in range(32) {
+                        w1rk = w32R1[k]; w1ik = w32I1[k]; w2rk = w32R2[k]; w2ik = w32I2[k]; w3rk = w32R3[k]; w3ik = w32I3[k]
+                        x0r = cRe[in0 + k]; x0i = cIm[in0 + k]; x1r = cRe[in1 + k]; x1i = cIm[in1 + k]
+                        x2r = cRe[in2 + k]; x2i = cIm[in2 + k]; x3r = cRe[in3 + k]; x3i = cIm[in3 + k]
+                        b1r = w1rk * x1r - w1ik * x1i; b1i = w1rk * x1i + w1ik * x1r
+                        b2r = w2rk * x2r - w2ik * x2i; b2i = w2rk * x2i + w2ik * x2r
+                        b3r = w3rk * x3r - w3ik * x3i; b3i = w3rk * x3i + w3ik * x3r
+                        t0r = x0r + b2r; t0i = x0i + b2i; t1r = x0r - b2r; t1i = x0i - b2i
+                        t2r = b1r + b3r; t2i = b1i + b3i; t3r = b1r - b3r; t3i = b1i - b3i
+                        bRe[out0 + k] = t0r + t2r; bIm[out0 + k] = t0i + t2i
+                        bRe[out1 + k] = t1r + t3i; bIm[out1 + k] = t1i - t3r
+                        bRe[out2 + k] = t0r - t2r; bIm[out2 + k] = t0i - t2i
+                        bRe[out3 + k] = t1r - t3i; bIm[out3 + k] = t1i + t3r
+                    }
+                }
+                s1 = 128; s2 = 256; s3 = 384
+                for k in range(128) {
+                    w1rk = w128R1[k]; w1ik = w128I1[k]; w2rk = w128R2[k]; w2ik = w128I2[k]; w3rk = w128R3[k]; w3ik = w128I3[k]
+                    x0r = bRe[k]; x0i = bIm[k]; x1r = bRe[s1 + k]; x1i = bIm[s1 + k]
+                    x2r = bRe[s2 + k]; x2i = bIm[s2 + k]; x3r = bRe[s3 + k]; x3i = bIm[s3 + k]
+                    b1r = w1rk * x1r - w1ik * x1i; b1i = w1rk * x1i + w1ik * x1r
+                    b2r = w2rk * x2r - w2ik * x2i; b2i = w2rk * x2i + w2ik * x2r
+                    b3r = w3rk * x3r - w3ik * x3i; b3i = w3rk * x3i + w3ik * x3r
+                    t0r = x0r + b2r; t0i = x0i + b2i; t1r = x0r - b2r; t1i = x0i - b2i
+                    t2r = b1r + b3r; t2i = b1i + b3i; t3r = b1r - b3r; t3i = b1i - b3i
+                    cRe[k] = t0r + t2r; cIm[k] = t0i + t2i
+                    cRe[s1 + k] = t1r + t3i; cIm[s1 + k] = t1i - t3r
+                    cRe[s2 + k] = t0r - t2r; cIm[s2 + k] = t0i - t2i
+                    cRe[s3 + k] = t1r - t3i; cIm[s3 + k] = t1i + t3r
+                }
+                z0r = cRe[0]; z0i = cIm[0]
+                dc = z0r + z0i; nyq = z0r - z0i
+                hr = cRe[halfM]; hi = cIm[halfM]
+                power[0] = dc * dc
+                power[mVal] = nyq * nyq
+                power[halfM] = hr * hr + hi * hi
+                for k in range(1, halfM) {
+                    revRe[k] = cRe[mVal - k]
+                    revIm[k] = cIm[mVal - k]
+                }
+                for k in range(1, halfM) {
+                    zkr = cRe[k]; zki = cIm[k]; zmr = revRe[k]; zmi = revIm[k]
+                    er = 0.5 * (zkr + zmr); ei = 0.5 * (zki - zmi)
+                    or0 = 0.5 * (zki + zmi); oi0 = 0.5 * (zmr - zkr)
+                    wr = uwr[k]; wi = uwi[k]
+                    tr = wr * or0 - wi * oi0; ti = wr * oi0 + wi * or0
+                    xr = er + tr; xi = ei + ti; yr = er - tr; yi = ti - ei
+                    power[k] = xr * xr + xi * xi
+                    hiBuf[k] = yr * yr + yi * yi
+                }
+                for k in range(1, halfM) {
+                    power[halfM + k] = hiBuf[halfM - k]
+                }
+                mBase = fi * nMels
+                for m in range(nMels) {
+                    bs = bandStart[m]; bl = bandLen[m]; bo = bandOff[m]
+                    acc = 0.0
+                    for j in range(bl) {
+                        acc += power[bs + j] * weights[bo + j]
+                    }
+                    melOut[mBase + m] = acc + 1e-10
+                }
+            }
+            totMel = nFrames * nMels
+            for idx in range(totMel) {
+                melOut[idx] = math.log(melOut[idx])
+            }
+            return
+        }
+
+        for fi in range(nFrames) {
+            this.forwardPowerInto(sig, fi * hopSize, totalFrames, power)
+            mBase = fi * nMels
+            for m in range(nMels) {
+                bs = bandStart[m]; bl = bandLen[m]; bo = bandOff[m]
+                acc = 0.0
+                for j in range(bl) {
+                    acc += power[bs + j] * weights[bo + j]
+                }
+                melOut[mBase + m] = math.log(acc + 1e-10)
+            }
+        }
+    }
+}
+
+## Fixed-capacity zero-allocation circular sample ring buffer for real-time streaming audio DSP.
+##
+## Uses a power-of-2 backing array with bitmask wraparound so pushBlock, popBlock, peekBlock,
+## and readWindowInto execute with zero heap allocations in steady-state audio callbacks.
+class AudioRingBuffer {
+    cap: int
+    mask: int
+    data: List<float>
+    readPos: int
+    writePos: int
+    count: int
+
+    ## Construct an AudioRingBuffer whose capacity is rounded up to a power of 2 (>= 16).
+    ##
+    ## @param capacity Requested minimum sample capacity.
+    func init(capacity: int) {
+        c = 16
+        req = max(16, capacity)
+        while c < req { c = c << 1 }
+        this.cap = c
+        this.mask = c - 1
+        this.data = listFill(c, 0.0)
+        this.readPos = 0
+        this.writePos = 0
+        this.count = 0
+    }
+
+    ## Return the number of unread samples currently buffered.
+    ##
+    ## @return Sample count ready to read or peek.
+    func available() -> int {
+        return this.count
+    }
+
+    ## Return the remaining writable capacity in samples.
+    ##
+    ## @return Free sample slots before the ring buffer fills.
+    func freeSpace() -> int {
+        return this.cap - this.count
+    }
+
+    ## Reset read and write cursors to empty without reallocating storage.
+    ##
+    ## @return nil
+    func clear() -> nil {
+        this.readPos = 0
+        this.writePos = 0
+        this.count = 0
+    }
+
+    ## Push a contiguous slice of samples from src into the ring buffer without allocating.
+    ##
+    ## @param src Source sample array.
+    ## @param srcOff Starting index in src (default 0).
+    ## @param n Number of samples to push (default -1 pushes remaining elements from srcOff).
+    ## @return Number of samples actually written (clamped to freeSpace()).
+    func pushBlock(src: List<float>, srcOff: int = 0, n: int = -1) -> int {
+        req = n
+        if req < 0 { req = len(src) - srcOff }
+        toWrite = min(req, this.cap - this.count)
+        if toWrite <= 0 { return 0 }
+        data = this.data
+        wp = this.writePos
+        first = min(toWrite, this.cap - wp)
+        for i in range(first) {
+            data[wp + i] = src[srcOff + i]
+        }
+        rem = toWrite - first
+        if rem > 0 {
+            for i in range(rem) {
+                data[i] = src[srcOff + first + i]
+            }
+        }
+        this.writePos = (wp + toWrite) & this.mask
+        this.count += toWrite
+        return toWrite
+    }
+
+    ## Copy up to n buffered samples into dst without advancing the read cursor.
+    ##
+    ## @param dst Destination pre-allocated sample buffer.
+    ## @param dstOff Starting offset in dst (default 0).
+    ## @param n Number of samples to peek.
+    ## @return Number of samples copied (clamped to available()).
+    func peekBlock(dst: List<float>, dstOff: int = 0, n: int = -1) -> int {
+        req = n
+        if req < 0 { req = len(dst) - dstOff }
+        toRead = min(req, this.count)
+        if toRead <= 0 { return 0 }
+        data = this.data
+        rp = this.readPos
+        first = min(toRead, this.cap - rp)
+        for i in range(first) {
+            dst[dstOff + i] = data[rp + i]
+        }
+        rem = toRead - first
+        if rem > 0 {
+            for i in range(rem) {
+                dst[dstOff + first + i] = data[i]
+            }
+        }
+        return toRead
+    }
+
+    ## Advance the read cursor by n samples (discarding consumed samples without allocating).
+    ##
+    ## @param n Number of samples to drop.
+    ## @return Number of samples actually dropped.
+    func dropSamples(n: int) -> int {
+        d = min(max(0, n), this.count)
+        this.readPos = (this.readPos + d) & this.mask
+        this.count -= d
+        return d
+    }
+
+    ## Pop up to n buffered samples into dst and advance the read cursor without allocating.
+    ##
+    ## @param dst Destination pre-allocated sample buffer.
+    ## @param dstOff Starting offset in dst (default 0).
+    ## @param n Number of samples to pop.
+    ## @return Number of samples popped.
+    func popBlock(dst: List<float>, dstOff: int = 0, n: int = -1) -> int {
+        got = this.peekBlock(dst, dstOff, n)
+        _ = this.dropSamples(got)
+        return got
+    }
+}

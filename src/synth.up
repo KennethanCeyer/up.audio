@@ -217,14 +217,32 @@ func karplusStrong(freq: float, duration: float, sr: int, decay: float, seed: in
     }
     out = listFill(n, 0.0)
     halfDecay = 0.5 * decay
-    idx = 0
-    for i in range(n) {
-        nxt = idx + 1
-        if nxt == delayLen { nxt = 0 }
-        cur = ring[idx]
-        out[i] = cur
-        ring[idx] = halfDecay * (cur + ring[nxt])
-        idx = nxt
+    dm1 = delayLen - 1
+    pos = 0
+    while pos < n {
+        rem = n - pos
+        if rem >= delayLen {
+            for i in range(dm1) {
+                cur = ring[i]
+                out[pos + i] = cur
+                ring[i] = halfDecay * (cur + ring[i + 1])
+            }
+            curLast = ring[dm1]
+            out[pos + dm1] = curLast
+            ring[dm1] = halfDecay * (curLast + ring[0])
+            pos += delayLen
+        } else {
+            for i in range(rem) {
+                cur = ring[i]
+                out[pos + i] = cur
+                if i + 1 < delayLen {
+                    ring[i] = halfDecay * (cur + ring[i + 1])
+                } else {
+                    ring[i] = halfDecay * (cur + ring[0])
+                }
+            }
+            pos += rem
+        }
     }
     return audioFromMono(out, sr)
 }
@@ -281,63 +299,132 @@ func applyAdsr(buf: AudioBuffer, attack: float, decay: float, sustain: float, re
 func synthChordFm(midiNotes: List<float>, duration: float, sr: int, modRatio: float, modIndex: float) -> AudioBuffer {
     n = int(round(duration * float(sr)))
     acc = listFill(n, 0.0)
-    if n <= 0 || len(midiNotes) == 0 { return audioFromMono(acc, sr) }
+    nNotes = len(midiNotes)
+    if n <= 0 || nNotes == 0 { return audioFromMono(acc, sr) }
+
+    # Quarter-wave symmetric 4096-entry sine LUT + slope table for 1-FMA linear interpolation
     lutN = 4096
     lutMask = 4095
     lut = listFill(lutN + 1, 0.0)
+    lutDiff = listFill(lutN, 0.0)
     lutStep = AUDIO_TAU / float(lutN)
-    for k in range(lutN + 1) {
-        lut[k] = math.sin(float(k) * lutStep)
+    for k in range(1025) {
+        v = math.sin(float(k) * lutStep)
+        lut[k] = v
+        lut[2048 - k] = v
+        lut[2048 + k] = -v
+        if k > 0 { lut[4096 - k] = -v }
     }
+    lut[4096] = 0.0
+    for k in range(lutN) {
+        lutDiff[k] = lut[k + 1] - lut[k]
+    }
+
     fsr = float(sr)
     fLut = float(lutN)
-    scale = 0.8 / float(len(midiNotes))
+    scale = 0.8 / float(nNotes)
     modScale = modIndex * fLut / AUDIO_TAU
     envStep = math.exp(-3.0 / (max(0.05, duration) * fsr))
 
+    # Positive phase bias guarantees cPos >= 0 so int(cPos) replaces floor(cPos) cleanly
+    biasTurns = int(ceil(abs(modScale) / fLut)) + 2
+    cBias = float(biasTurns * lutN)
+
+    # 32-bit fractional fixed-point modulator phase for <1e-9 accuracy without wrap branches
+    fracScale = 4294967296.0
+    invFrac = 1.0 / 4294967296.0
+    fracMask = 4294967295
+
+    if nNotes == 4 && modRatio >= 0.0 {
+        hz0 = midiToFreq(midiNotes[0])
+        hz1 = midiToFreq(midiNotes[1])
+        hz2 = midiToFreq(midiNotes[2])
+        hz3 = midiToFreq(midiNotes[3])
+
+        cInc0 = hz0 * fLut / fsr; mInc0 = int(round((hz0 * modRatio) * fLut * fracScale / fsr))
+        cInc1 = hz1 * fLut / fsr; mInc1 = int(round((hz1 * modRatio) * fLut * fracScale / fsr))
+        cInc2 = hz2 * fLut / fsr; mInc2 = int(round((hz2 * modRatio) * fLut * fracScale / fsr))
+        cInc3 = hz3 * fLut / fsr; mInc3 = int(round((hz3 * modRatio) * fLut * fracScale / fsr))
+
+        cPos0 = cBias; cPos1 = cBias; cPos2 = cBias; cPos3 = cBias
+        mPh0 = 0; mPh1 = 0; mPh2 = 0; mPh3 = 0
+        mEnv = modScale
+
+        for i in range(n) {
+            mi0 = (mPh0 >> 32) & lutMask; mf0 = float(mPh0 & fracMask) * invFrac
+            ms0 = lut[mi0] + mf0 * lutDiff[mi0]
+            cp0 = cPos0 + mEnv * ms0; ci0 = int(cp0); cf0 = cp0 - float(ci0); idx0 = ci0 & lutMask
+            v0 = lut[idx0] + cf0 * lutDiff[idx0]
+
+            mi1 = (mPh1 >> 32) & lutMask; mf1 = float(mPh1 & fracMask) * invFrac
+            ms1 = lut[mi1] + mf1 * lutDiff[mi1]
+            cp1 = cPos1 + mEnv * ms1; ci1 = int(cp1); cf1 = cp1 - float(ci1); idx1 = ci1 & lutMask
+            v1 = lut[idx1] + cf1 * lutDiff[idx1]
+
+            mi2 = (mPh2 >> 32) & lutMask; mf2 = float(mPh2 & fracMask) * invFrac
+            ms2 = lut[mi2] + mf2 * lutDiff[mi2]
+            cp2 = cPos2 + mEnv * ms2; ci2 = int(cp2); cf2 = cp2 - float(ci2); idx2 = ci2 & lutMask
+            v2 = lut[idx2] + cf2 * lutDiff[idx2]
+
+            mi3 = (mPh3 >> 32) & lutMask; mf3 = float(mPh3 & fracMask) * invFrac
+            ms3 = lut[mi3] + mf3 * lutDiff[mi3]
+            cp3 = cPos3 + mEnv * ms3; ci3 = int(cp3); cf3 = cp3 - float(ci3); idx3 = ci3 & lutMask
+            v3 = lut[idx3] + cf3 * lutDiff[idx3]
+
+            acc[i] = (v0 + v1) + (v2 + v3)
+
+            cPos0 += cInc0; cPos1 += cInc1; cPos2 += cInc2; cPos3 += cInc3
+            mPh0 += mInc0; mPh1 += mInc1; mPh2 += mInc2; mPh3 += mInc3
+            mEnv *= envStep
+        }
+    } else {
+        for k in range(nNotes) {
+            hz = midiToFreq(midiNotes[k])
+            cInc = hz * fLut / fsr
+            mInc = int(round((hz * max(0.0, modRatio)) * fLut * fracScale / fsr))
+            cPos = cBias
+            mPh = 0
+            mEnv = modScale
+            for i in range(n) {
+                mi = (mPh >> 32) & lutMask
+                mf = float(mPh & fracMask) * invFrac
+                mSin = lut[mi] + mf * lutDiff[mi]
+                cp = cPos + mEnv * mSin
+                ci = int(cp)
+                cf = cp - float(ci)
+                idx = ci & lutMask
+                acc[i] += lut[idx] + cf * lutDiff[idx]
+                cPos += cInc
+                mPh += mInc
+                mEnv *= envStep
+            }
+        }
+    }
+
+    # Single branchless 4-segment ADSR + voice-scaling pass over the summed chord
     aN = max(1, int(round(0.015 * fsr)))
     dN = max(1, int(round(0.15 * fsr)))
     rN = max(1, int(round(0.25 * fsr)))
-    rStart = max(aN + dN, n - rN)
+    aEnd = min(n, aN)
+    dEnd = min(n, aN + dN)
+    rStart = min(n, max(aN + dN, n - rN))
     sustain = 0.65
-    invA = 1.0 / float(aN)
-    invD = (1.0 - sustain) / float(dN)
-    invR = sustain / float(max(1, n - rStart))
+    invA = scale / float(aN)
+    invD = (1.0 - sustain) * scale / float(dN)
+    sScale = scale * sustain
+    invR = sScale / float(max(1, n - rStart))
 
-    for k in range(len(midiNotes)) {
-        hz = midiToFreq(midiNotes[k])
-        carInc = hz * fLut / fsr
-        modInc = (hz * modRatio) * fLut / fsr
-        env = 1.0
-        carPos = 0.0
-        modPos = 0.0
-        for i in range(n) {
-            mi = int(modPos)
-            mf = modPos - float(mi)
-            mi0 = mi & lutMask
-            mSin = lut[mi0] + mf * (lut[mi0 + 1] - lut[mi0])
-
-            cPos = carPos + (modScale * env) * mSin
-            ci = int(floor(cPos))
-            cf = cPos - float(ci)
-            ci0 = ci & lutMask
-            cSin = lut[ci0] + cf * (lut[ci0 + 1] - lut[ci0])
-
-            g = sustain
-            if i < aN {
-                g = float(i) * invA
-            } else if i < aN + dN {
-                g = 1.0 - float(i - aN) * invD
-            } else if i >= rStart {
-                g = sustain - float(i - rStart) * invR
-            }
-            acc[i] += scale * g * cSin
-            carPos += carInc
-            if carPos >= fLut { carPos -= fLut }
-            modPos += modInc
-            if modPos >= fLut { modPos -= fLut }
-            env *= envStep
-        }
+    for i in range(0, aEnd) {
+        acc[i] *= float(i) * invA
+    }
+    for i in range(aEnd, dEnd) {
+        acc[i] *= scale - float(i - aN) * invD
+    }
+    for i in range(dEnd, rStart) {
+        acc[i] *= sScale
+    }
+    for i in range(rStart, n) {
+        acc[i] *= sScale - float(i - rStart) * invR
     }
     return audioFromMono(acc, sr)
 }

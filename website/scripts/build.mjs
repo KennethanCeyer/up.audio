@@ -145,6 +145,11 @@ async function main() {
     "utf8"
   );
   console.log(`[audio-web] pre-rendered ${routes.length} SSR routes + sitemap.xml into dist/`);
+
+  execFileSync(process.execPath, [path.join(rootDir, "scripts", "verify-entities.mjs")], {
+    cwd: rootDir,
+    stdio: "inherit",
+  });
 }
 
 main().catch((e) => {

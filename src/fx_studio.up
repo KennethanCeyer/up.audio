@@ -746,3 +746,197 @@ func AudioBuffer.waveshape(drive: float = 2.5, curve: str = "tanh", mix: float =
 func AudioBuffer.bitcrush(bitDepth: int = 8, holdFrames: int = 4) -> AudioBuffer {
     return fxBitcrush(this, bitDepth, holdFrames)
 }
+
+## Apply LFO-driven amplitude modulation (tremolo) with optional stereo phase offset.
+##
+## @param buf Input AudioBuffer.
+## @param rateHz Modulation LFO frequency in Hz (default 5.0).
+## @param depth Modulation depth in [0.0, 1.0] (default 0.6).
+## @param stereoPhaseDeg Stereo phase spread in degrees between channels (default 90.0).
+## @return Tremolo-modulated AudioBuffer.
+func fxTremolo(buf: AudioBuffer, rateHz: float = 5.0, depth: float = 0.6, stereoPhaseDeg: float = 90.0) -> AudioBuffer {
+    frames = buf.frames
+    ch = buf.channels
+    out = listFill(frames * ch, 0.0)
+    d = clampF(depth, 0.0, 1.0)
+    inc = AUDIO_TAU * max(0.05, rateHz) / float(max(1, buf.sampleRate))
+    phaseSpread = stereoPhaseDeg * AUDIO_PI / 180.0
+    inS = buf.samples
+    for c in range(ch) {
+        ph = float(c) * phaseSpread
+        for f in range(frames) {
+            lfo = 0.5 * (1.0 + math.sin(ph))
+            g = (1.0 - d) + d * lfo
+            idx = f * ch + c
+            out[idx] = inS[idx] * g
+            ph += inc
+        }
+    }
+    return AudioBuffer(frames, ch, buf.sampleRate, out)
+}
+
+## Apply sinusoidal carrier ring modulation for metallic and harmonic sideband synthesis.
+##
+## @param buf Input AudioBuffer.
+## @param carrierHz Carrier sine frequency in Hz (default 220.0).
+## @param mix Wet/dry blend in [0.0, 1.0] (default 1.0).
+## @return Ring-modulated AudioBuffer.
+func fxRingMod(buf: AudioBuffer, carrierHz: float = 220.0, mix: float = 1.0) -> AudioBuffer {
+    frames = buf.frames
+    ch = buf.channels
+    out = listFill(frames * ch, 0.0)
+    wet = clampF(mix, 0.0, 1.0)
+    dry = 1.0 - wet
+    inc = AUDIO_TAU * max(0.1, carrierHz) / float(max(1, buf.sampleRate))
+    inS = buf.samples
+    for f in range(frames) {
+        car = math.sin(float(f) * inc)
+        base = f * ch
+        for c in range(ch) {
+            x = inS[base + c]
+            out[base + c] = dry * x + wet * (x * car)
+        }
+    }
+    return AudioBuffer(frames, ch, buf.sampleRate, out)
+}
+
+## Apply an envelope-follower resonant bandpass Auto-Wah filter effect.
+##
+## Tracks instantaneous input amplitude and sweeps a Cytomic TPT state-variable bandpass
+## filter between minHz and maxHz.
+##
+## @param buf Input AudioBuffer.
+## @param minHz Minimum sweep cutoff frequency in Hz (default 350.0).
+## @param maxHz Maximum sweep cutoff frequency in Hz (default 2800.0).
+## @param q Filter resonance quality factor (default 3.5).
+## @param sensitivity Envelope sweep sensitivity multiplier (default 2.5).
+## @param mix Wet/dry blend in [0.0, 1.0] (default 0.85).
+## @return Auto-Wah processed AudioBuffer.
+func fxAutoWah(buf: AudioBuffer, minHz: float = 350.0, maxHz: float = 2800.0, q: float = 3.5, sensitivity: float = 2.5, mix: float = 0.85) -> AudioBuffer {
+    frames = buf.frames
+    ch = buf.channels
+    out = listFill(frames * ch, 0.0)
+    sr = float(max(1, buf.sampleRate))
+    loHz = max(40.0, minHz)
+    hiHz = max(loHz + 10.0, min(0.45 * sr, maxHz))
+    kDamp = 1.0 / max(0.5, q)
+    atk = math.exp(-1.0 / max(1.0, 0.008 * sr))
+    rel = math.exp(-1.0 / max(1.0, 0.08 * sr))
+    wet = clampF(mix, 0.0, 1.0)
+    dry = 1.0 - wet
+    inS = buf.samples
+    for c in range(ch) {
+        env = 0.0
+        ic1eq = 0.0
+        ic2eq = 0.0
+        for f in range(frames) {
+            idx = f * ch + c
+            x = inS[idx]
+            ax = abs(x)
+            if ax > env { env = atk * env + (1.0 - atk) * ax }
+            else { env = rel * env + (1.0 - rel) * ax }
+            sweep = clampF(env * sensitivity, 0.0, 1.0)
+            fc = loHz + (hiHz - loHz) * sweep
+            g = math.tan(AUDIO_PI * fc / sr)
+            a1 = 1.0 / (1.0 + g * (g + kDamp))
+            a2 = g * a1
+            a3 = g * a2
+            v3 = x - ic2eq
+            v1 = a1 * ic1eq + a2 * v3
+            v2 = ic2eq + a2 * ic1eq + a3 * v3
+            ic1eq = 2.0 * v1 - ic1eq
+            ic2eq = 2.0 * v2 - ic2eq
+            out[idx] = dry * x + wet * v1
+        }
+    }
+    return AudioBuffer(frames, ch, buf.sampleRate, out)
+}
+
+## Apply a warm analog-style tape delay with feedback lowpass damping and soft tape saturation.
+##
+## @param buf Input AudioBuffer.
+## @param delayMs Delay time in milliseconds (default 280.0).
+## @param feedback Feedback amount clamped to [0.0, 0.92] (default 0.45).
+## @param toneHz Feedback lowpass damping cutoff in Hz (default 3200.0).
+## @param drive Tape saturation drive in feedback loop (default 1.4).
+## @param mix Wet/dry blend in [0.0, 1.0] (default 0.35).
+## @return Tape-delay processed AudioBuffer.
+func fxTapeDelay(buf: AudioBuffer, delayMs: float = 280.0, feedback: float = 0.45, toneHz: float = 3200.0, drive: float = 1.4, mix: float = 0.35) -> AudioBuffer {
+    frames = buf.frames
+    ch = buf.channels
+    out = listFill(frames * ch, 0.0)
+    sr = float(max(1, buf.sampleRate))
+    dSamples = max(1, int(round(max(1.0, delayMs) * 0.001 * sr)))
+    fb = clampF(feedback, 0.0, 0.92)
+    wet = clampF(mix, 0.0, 1.0)
+    dry = 1.0 - wet
+    dr = max(0.5, drive)
+    lpAlpha = 1.0 - math.exp(-AUDIO_TAU * clampF(toneHz, 100.0, 0.45 * sr) / sr)
+    eDr = math.exp(2.0 * clampF(dr, -10.0, 10.0))
+    tanhDr = (eDr - 1.0) / (eDr + 1.0)
+    if abs(tanhDr) < 1e-9 { tanhDr = 1.0 }
+    invTanhDr = 1.0 / tanhDr
+    inS = buf.samples
+    for c in range(ch) {
+        ring = listFill(dSamples, 0.0)
+        wp = 0
+        lpState = 0.0
+        for f in range(frames) {
+            idx = f * ch + c
+            x = inS[idx]
+            delayed = ring[wp]
+            lpState += lpAlpha * (delayed - lpState)
+            u = clampF(dr * (x + fb * lpState), -10.0, 10.0)
+            eu = math.exp(2.0 * u)
+            sat = ((eu - 1.0) / (eu + 1.0)) * invTanhDr
+            ring[wp] = sat
+            wp += 1
+            if wp == dSamples { wp = 0 }
+            out[idx] = dry * x + wet * lpState
+        }
+    }
+    return AudioBuffer(frames, ch, buf.sampleRate, out)
+}
+
+## Apply LFO tremolo directly on an AudioBuffer.
+##
+## @param rateHz Modulation LFO frequency in Hz (default 5.0).
+## @param depth Modulation depth in [0.0, 1.0] (default 0.6).
+## @param stereoPhaseDeg Stereo phase spread in degrees (default 90.0).
+## @return Tremolo-modulated AudioBuffer.
+func AudioBuffer.tremolo(rateHz: float = 5.0, depth: float = 0.6, stereoPhaseDeg: float = 90.0) -> AudioBuffer {
+    return fxTremolo(this, rateHz, depth, stereoPhaseDeg)
+}
+
+## Apply carrier ring modulation directly on an AudioBuffer.
+##
+## @param carrierHz Carrier frequency in Hz (default 220.0).
+## @param mix Wet/dry blend in [0.0, 1.0] (default 1.0).
+## @return Ring-modulated AudioBuffer.
+func AudioBuffer.ringMod(carrierHz: float = 220.0, mix: float = 1.0) -> AudioBuffer {
+    return fxRingMod(this, carrierHz, mix)
+}
+
+## Apply envelope-following Auto-Wah directly on an AudioBuffer.
+##
+## @param minHz Minimum cutoff Hz (default 350.0).
+## @param maxHz Maximum cutoff Hz (default 2800.0).
+## @param q Filter resonance Q (default 3.5).
+## @param sensitivity Envelope sweep multiplier (default 2.5).
+## @param mix Wet/dry blend (default 0.85).
+## @return Auto-Wah processed AudioBuffer.
+func AudioBuffer.autoWah(minHz: float = 350.0, maxHz: float = 2800.0, q: float = 3.5, sensitivity: float = 2.5, mix: float = 0.85) -> AudioBuffer {
+    return fxAutoWah(this, minHz, maxHz, q, sensitivity, mix)
+}
+
+## Apply warm saturated tape delay directly on an AudioBuffer.
+##
+## @param delayMs Delay time in milliseconds (default 280.0).
+## @param feedback Feedback amount (default 0.45).
+## @param toneHz Lowpass damping cutoff Hz (default 3200.0).
+## @param drive Feedback saturation drive (default 1.4).
+## @param mix Wet/dry blend (default 0.35).
+## @return Tape-delay processed AudioBuffer.
+func AudioBuffer.tapeDelay(delayMs: float = 280.0, feedback: float = 0.45, toneHz: float = 3200.0, drive: float = 1.4, mix: float = 0.35) -> AudioBuffer {
+    return fxTapeDelay(this, delayMs, feedback, toneHz, drive, mix)
+}

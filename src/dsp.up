@@ -3,6 +3,7 @@
 import math
 import file
 import AudioBuffer, AUDIO_PI, AUDIO_TAU, linearToDb from buffer
+import RfftPlan, AudioRingBuffer from rfft
 
 ## Generate a symmetric Hann analysis window of length n.
 ##
@@ -232,121 +233,398 @@ class Spectrogram {
 ##     print(spec.frames, spec.bins)
 ## }
 func stft(buf: AudioBuffer, nFft: int, hopSize: int) -> Spectrogram {
-    mono = buf
-    if buf.channels != 1 {
-        mono = buf.toMono()
-    }
-    inS = mono.samples
-    totalFrames = mono.frames
-    win = windowHann(nFft)
-    bins = nFft / 2 + 1
-    nFrames = 1
-    if totalFrames > nFft {
-        nFrames = (totalFrames - nFft) / hopSize + 1
-    }
-    mag = listFill(nFrames * bins, 0.0)
-    outRe = listFill(nFrames * bins, 0.0)
-    outIm = listFill(nFrames * bins, 0.0)
+    proc = StftProcessor(nFft, hopSize)
+    return proc.process(buf)
+}
 
-    # Precompute bit-reversal table and cached twiddle table across all frames
-    rev = listFill(nFft, 0)
-    j = 0
-    for i in range(1, nFft) {
-        bit = nFft >> 1
-        while (j & bit) != 0 { j = j ^ bit; bit = bit >> 1 }
-        j = j ^ bit
-        rev[i] = j
+## Compute a magnitude-only Short-Time Fourier Transform (STFT) Spectrogram using a Stockham RFFT plan.
+##
+## Skips allocating complex real/imaginary planes when phase reconstruction is not required.
+##
+## @param buf Input AudioBuffer (downmixed to mono automatically).
+## @param nFft Power of 2 FFT window length in samples.
+## @param hopSize Hop advance between frames in samples.
+## @return Spectrogram containing linear FFT magnitudes.
+func stftMagnitude(buf: AudioBuffer, nFft: int, hopSize: int) -> Spectrogram {
+    proc = StftProcessor(nFft, hopSize)
+    return proc.processMagnitude(buf)
+}
+
+## Reusable Short-Time Fourier Transform processor caching an RfftPlan, Hann window, and scratch buffers.
+##
+## Amortizes FFT planning across repeated offline calls or zero-allocation frame-by-frame streaming.
+class StftProcessor {
+    plan: RfftPlan
+    nFft: int
+    hopSize: int
+    bins: int
+
+    ## Construct a reusable StftProcessor for power-of-2 window length nFft and hopSize.
+    ##
+    ## @param nFft Power-of-2 FFT window length in samples (default 1024).
+    ## @param hopSize Frame hop stride in samples (default 256).
+    func init(nFft: int = 1024, hopSize: int = 256) {
+        this.plan = RfftPlan(nFft)
+        this.nFft = this.plan.nFft
+        this.hopSize = max(1, hopSize)
+        this.bins = this.plan.bins
     }
-    twRe = listFill(nFft, 0.0)
-    twIm = listFill(nFft, 0.0)
-    sz = 8
-    while sz <= nFft {
-        half = sz >> 1
-        ang = -AUDIO_TAU / float(sz)
-        for k in range(half) {
-            a = ang * float(k)
-            twRe[half + k] = math.cos(a)
-            twIm[half + k] = math.sin(a)
+
+    ## Compute the full complex + magnitude Spectrogram of an AudioBuffer using the cached RFFT plan.
+    ##
+    ## @param buf Input AudioBuffer.
+    ## @return Spectrogram with populated mag, re, and im arrays.
+    func process(buf: AudioBuffer) -> Spectrogram {
+        mono = buf
+        if buf.channels != 1 { mono = buf.toMono() }
+        totalFrames = mono.frames
+        nFrames = 1
+        if totalFrames > this.nFft {
+            nFrames = (totalFrames - this.nFft) / this.hopSize + 1
         }
-        sz = sz << 1
+        mag = listFill(nFrames * this.bins, 0.0)
+        outRe = listFill(nFrames * this.bins, 0.0)
+        outIm = listFill(nFrames * this.bins, 0.0)
+        this.plan.batchComplex(mono.samples, totalFrames, this.hopSize, nFrames, outRe, outIm, mag)
+        sp = Spectrogram(nFrames, this.bins, buf.sampleRate, this.nFft, this.hopSize, mag)
+        sp.re = outRe
+        sp.im = outIm
+        return sp
     }
 
-    re = listFill(nFft, 0.0)
-    im = listFill(nFft, 0.0)
+    ## Compute a magnitude-only Spectrogram of an AudioBuffer using the cached RFFT plan.
+    ##
+    ## @param buf Input AudioBuffer.
+    ## @return Spectrogram containing linear magnitudes.
+    func processMagnitude(buf: AudioBuffer) -> Spectrogram {
+        mono = buf
+        if buf.channels != 1 { mono = buf.toMono() }
+        totalFrames = mono.frames
+        nFrames = 1
+        if totalFrames > this.nFft {
+            nFrames = (totalFrames - this.nFft) / this.hopSize + 1
+        }
+        mag = listFill(nFrames * this.bins, 0.0)
+        this.plan.batchMagnitude(mono.samples, totalFrames, this.hopSize, nFrames, mag)
+        return Spectrogram(nFrames, this.bins, buf.sampleRate, this.nFft, this.hopSize, mag)
+    }
 
-    for fi in range(nFrames) {
-        start = fi * hopSize
-        if start + nFft <= totalFrames {
-            for k in range(nFft) {
-                re[rev[k]] = inS[start + k] * win[k]
-                im[k] = 0.0
+    ## Transform a single mono frame slice into pre-allocated complex and magnitude buffers without allocating.
+    ##
+    ## @param samples Input mono sample buffer.
+    ## @param offset Starting index in samples.
+    ## @param outRe Destination real component buffer of length >= bins.
+    ## @param outIm Destination imaginary component buffer of length >= bins.
+    ## @param outMag Destination magnitude buffer of length >= bins.
+    ## @return nil
+    func processFrame(samples: List<float>, offset: int, outRe: List<float>, outIm: List<float>, outMag: List<float>) -> nil {
+        this.plan.forwardFrameInto(samples, offset, len(samples), outRe, outIm, outMag, 0)
+    }
+}
+
+## Reusable log-Mel spectrogram processor caching an RfftPlan, sparse contiguous Mel filterbank, and scratch buffers.
+##
+## Supports both high-throughput batch AudioBuffer processing and zero-allocation streaming frame extraction.
+class MelStreamProcessor {
+    plan: RfftPlan
+    sampleRate: int
+    nFft: int
+    hopSize: int
+    nMels: int
+    bins: int
+    bandStart: List<int>
+    bandLen: List<int>
+    bandOff: List<int>
+    weights: List<float>
+    power: List<float>
+    ring: AudioRingBuffer
+    frameBuf: List<float>
+
+    ## Construct a reusable MelStreamProcessor with precomputed sparse HTK Mel triangular filterbank.
+    ##
+    ## @param sampleRate Audio sample rate in Hz (default 44100).
+    ## @param nFft Power-of-2 FFT window length in samples (default 1024).
+    ## @param hopSize Hop stride in samples (default 256).
+    ## @param nMels Number of Mel bands (default 40).
+    func init(sampleRate: int = 44100, nFft: int = 1024, hopSize: int = 256, nMels: int = 40) {
+        this.plan = RfftPlan(nFft)
+        this.sampleRate = max(1, sampleRate)
+        this.nFft = this.plan.nFft
+        this.hopSize = max(1, hopSize)
+        this.nMels = max(1, nMels)
+        this.bins = this.plan.bins
+
+        melMin = hzToMel(0.0)
+        melMax = hzToMel(float(this.sampleRate) * 0.5)
+        pts = listFill(this.nMels + 2, 0)
+        for i in range(this.nMels + 2) {
+            mv = melMin + (melMax - melMin) * float(i) / float(this.nMels + 1)
+            hz = melToHz(mv)
+            p = int(floor(float(this.nFft + 1) * hz / float(this.sampleRate)))
+            if p >= this.bins { p = this.bins - 1 }
+            if p < 0 { p = 0 }
+            pts[i] = p
+        }
+
+        bStart = listFill(this.nMels, 0)
+        bLen = listFill(this.nMels, 0)
+        bOff = listFill(this.nMels, 0)
+        wts = List<float>()
+        for m in range(this.nMels) {
+            bL = pts[m]; bC = pts[m + 1]; bR = pts[m + 2]
+            bStart[m] = bL
+            bOff[m] = len(wts)
+            d1 = float(max(1, bC - bL))
+            for b in range(bL, bC) {
+                wts.push(float(b - bL) / d1)
             }
-        } else {
-            for k in range(nFft) {
-                if start + k < totalFrames {
-                    re[rev[k]] = inS[start + k] * win[k]
+            d2 = float(max(1, bR - bC))
+            for b in range(bC, bR + 1) {
+                wts.push(float(bR - b) / d2)
+            }
+            bLen[m] = len(wts) - bOff[m]
+        }
+        this.bandStart = bStart
+        this.bandLen = bLen
+        this.bandOff = bOff
+        this.weights = wts
+        this.power = listFill(this.bins, 0.0)
+        this.ring = AudioRingBuffer(this.nFft * 4)
+        this.frameBuf = listFill(this.nFft, 0.0)
+    }
+
+    ## Compute a log power Mel filterbank Spectrogram for an AudioBuffer using fused RFFT + sparse Mel projection.
+    ##
+    ## @param buf Input AudioBuffer.
+    ## @return Spectrogram whose bins hold log Mel energies per frame.
+    func process(buf: AudioBuffer) -> Spectrogram {
+        mono = buf
+        if buf.channels != 1 { mono = buf.toMono() }
+        totalFrames = mono.frames
+        nFrames = 1
+        if totalFrames > this.nFft {
+            nFrames = (totalFrames - this.nFft) / this.hopSize + 1
+        }
+        out = listFill(nFrames * this.nMels, 0.0)
+        this.plan.batchLogMel(
+            mono.samples, totalFrames, this.hopSize, nFrames,
+            this.nMels, this.bandStart, this.bandLen, this.bandOff,
+            this.weights, this.power, out
+        )
+        return Spectrogram(nFrames, this.nMels, this.sampleRate, this.nFft, this.hopSize, out)
+    }
+
+    ## Compute one log-Mel frame from a sample slice into pre-allocated outMels without allocating.
+    ##
+    ## @param samples Input mono sample buffer.
+    ## @param offset Starting index in samples.
+    ## @param outMels Pre-allocated output list of length >= nMels.
+    ## @return nil
+    func processFrame(samples: List<float>, offset: int, outMels: List<float>) -> nil {
+        this.plan.forwardPowerInto(samples, offset, len(samples), this.power)
+        power = this.power
+        bStart = this.bandStart
+        bLen = this.bandLen
+        bOff = this.bandOff
+        wts = this.weights
+        for m in range(this.nMels) {
+            bs = bStart[m]; bl = bLen[m]; bo = bOff[m]
+            acc = 0.0
+            for j in range(bl) {
+                acc += power[bs + j] * wts[bo + j]
+            }
+            outMels[m] = math.log(acc + 1e-10)
+        }
+    }
+
+    ## Feed an arbitrary-sized streaming mono chunk into the internal ring buffer and extract all ready log-Mel frames.
+    ##
+    ## @param chunk Incoming mono sample block.
+    ## @param outFlat Destination flat buffer receiving ready frames (nMels floats per frame).
+    ## @return Number of complete Mel frames extracted into outFlat.
+    func pushChunk(chunk: List<float>, outFlat: List<float>) -> int {
+        srcOff = 0
+        srcLen = len(chunk)
+        emitted = 0
+        while srcOff < srcLen {
+            pushed = this.ring.pushBlock(chunk, srcOff, srcLen - srcOff)
+            if pushed <= 0 { break }
+            srcOff += pushed
+            while this.ring.available() >= this.nFft {
+                _ = this.ring.peekBlock(this.frameBuf, 0, this.nFft)
+                _ = this.ring.dropSamples(this.hopSize)
+                this.plan.forwardPowerInto(this.frameBuf, 0, this.nFft, this.power)
+                power = this.power
+                bStart = this.bandStart
+                bLen = this.bandLen
+                bOff = this.bandOff
+                wts = this.weights
+                base = emitted * this.nMels
+                if base + this.nMels <= len(outFlat) {
+                    for m in range(this.nMels) {
+                        bs = bStart[m]; bl = bLen[m]; bo = bOff[m]
+                        acc = 0.0
+                        for j in range(bl) {
+                            acc += power[bs + j] * wts[bo + j]
+                        }
+                        outFlat[base + m] = math.log(acc + 1e-10)
+                    }
+                    emitted += 1
                 } else {
-                    re[rev[k]] = 0.0
+                    break
                 }
-                im[k] = 0.0
             }
         }
+        return emitted
+    }
 
-        # Stage sz = 2 (real-input: im is all 0 so output im stays 0!)
-        i = 0
-        while i < nFft {
-            u = re[i]; v = re[i + 1]
-            re[i] = u + v
-            re[i + 1] = u - v
-            i += 2
-        }
-        # Stage sz = 4 (real-input: im is still 0!)
-        if nFft >= 4 {
-            i = 0
-            while i < nFft {
-                u0 = re[i]; v0 = re[i + 2]
-                u1 = re[i + 1]; v1 = re[i + 3]
-                re[i] = u0 + v0
-                re[i + 2] = u0 - v0
-                re[i + 1] = u1; im[i + 1] = -v1
-                re[i + 3] = u1; im[i + 3] = v1
-                i += 4
-            }
-        }
-        # Stages sz >= 8 with cached flat twiddles
-        sz = 8
-        while sz <= nFft {
-            half = sz >> 1
-            i = 0
-            while i < nFft {
-                for k in range(half) {
-                    wRe = twRe[half + k]; wIm = twIm[half + k]
-                    idx1 = i + k
-                    idx2 = idx1 + half
-                    ur = re[idx1]; ui = im[idx1]
-                    vr = re[idx2]; vi = im[idx2]
-                    tr = wRe * vr - wIm * vi
-                    ti = wRe * vi + wIm * vr
-                    re[idx1] = ur + tr; im[idx1] = ui + ti
-                    re[idx2] = ur - tr; im[idx2] = ui - ti
+    ## Reset internal streaming ring buffer state without reallocating memory.
+    ##
+    ## @return nil
+    func reset() -> nil {
+        this.ring.clear()
+    }
+}
+
+## Zero-allocation streaming overlap-add spectral processor backed by an AudioRingBuffer.
+##
+## Feeds arbitrary-sized input audio blocks into windowed FFT frames, applies a caller-supplied
+## spectral gain mask across frequency bins, and reconstructs continuous output via COLA overlap-add.
+class StreamingOverlapAdd {
+    nFft: int
+    hopSize: int
+    bins: int
+    win: List<float>
+    inRing: AudioRingBuffer
+    outRing: AudioRingBuffer
+    frameBuf: List<float>
+    re: List<float>
+    im: List<float>
+    olaBuf: List<float>
+    olaNorm: List<float>
+
+    ## Construct a StreamingOverlapAdd processor for power-of-2 nFft and COLA hopSize (default nFft/4).
+    ##
+    ## @param nFft Power-of-2 FFT window length in samples (default 512).
+    ## @param hopSize Hop advance in samples (default 128).
+    func init(nFft: int = 512, hopSize: int = 128) {
+        this.nFft = max(16, nFft)
+        this.hopSize = max(1, hopSize)
+        this.bins = this.nFft / 2 + 1
+        this.win = windowHann(this.nFft)
+        this.inRing = AudioRingBuffer(this.nFft * 4)
+        this.outRing = AudioRingBuffer(this.nFft * 4)
+        this.frameBuf = listFill(this.nFft, 0.0)
+        this.re = listFill(this.nFft, 0.0)
+        this.im = listFill(this.nFft, 0.0)
+        this.olaBuf = listFill(this.nFft, 0.0)
+        this.olaNorm = listFill(this.nFft, 0.0)
+    }
+
+    ## Push mono samples and process every ready overlap-add frame with per-bin spectralGain multipliers.
+    ##
+    ## @param input Incoming mono sample block.
+    ## @param spectralGain Optional per-bin gain list of length >= bins (pass empty list for unity pass-through).
+    ## @return Number of output samples now ready in the output ring buffer.
+    func pushSamples(input: List<float>, spectralGain: List<float>) -> int {
+        srcOff = 0
+        srcLen = len(input)
+        hasGain = len(spectralGain) >= this.bins
+        nFft = this.nFft
+        hop = this.hopSize
+        win = this.win
+        re = this.re
+        im = this.im
+        olaBuf = this.olaBuf
+        olaNorm = this.olaNorm
+        while srcOff < srcLen {
+            pushed = this.inRing.pushBlock(input, srcOff, srcLen - srcOff)
+            if pushed <= 0 { break }
+            srcOff += pushed
+            while this.inRing.available() >= nFft {
+                _ = this.inRing.peekBlock(this.frameBuf, 0, nFft)
+                _ = this.inRing.dropSamples(hop)
+                for k in range(nFft) {
+                    re[k] = this.frameBuf[k] * win[k]
+                    im[k] = 0.0
                 }
-                i += sz
+                audioFftInPlace(re, im, false)
+                if hasGain {
+                    g0 = spectralGain[0]
+                    re[0] *= g0; im[0] *= g0
+                    half = nFft / 2
+                    for b in range(1, half) {
+                        gb = spectralGain[b]
+                        re[b] *= gb; im[b] *= gb
+                        re[nFft - b] *= gb; im[nFft - b] *= gb
+                    }
+                    gn = spectralGain[half]
+                    re[half] *= gn; im[half] *= gn
+                }
+                audioFftInPlace(re, im, true)
+                for k in range(nFft) {
+                    w = win[k]
+                    olaBuf[k] += re[k] * w
+                    olaNorm[k] += w * w
+                }
+                for k in range(hop) {
+                    if olaNorm[k] > 1e-8 {
+                        this.frameBuf[k] = olaBuf[k] / olaNorm[k]
+                    } else {
+                        this.frameBuf[k] = olaBuf[k]
+                    }
+                }
+                _ = this.outRing.pushBlock(this.frameBuf, 0, hop)
+                rem = nFft - hop
+                for k in range(rem) {
+                    olaBuf[k] = olaBuf[k + hop]
+                    olaNorm[k] = olaNorm[k + hop]
+                }
+                for k in range(rem, nFft) {
+                    olaBuf[k] = 0.0
+                    olaNorm[k] = 0.0
+                }
             }
-            sz = sz << 1
         }
+        return this.outRing.available()
+    }
 
-        base = fi * bins
-        for b in range(bins) {
-            rb = re[b]; ib = im[b]
-            outRe[base + b] = rb
-            outIm[base + b] = ib
-            mag[base + b] = sqrt(rb * rb + ib * ib)
+    ## Pop up to n reconstructed mono samples from the output ring buffer into dst without allocating.
+    ##
+    ## @param dst Pre-allocated destination buffer.
+    ## @param n Maximum samples to pop (default -1 pops up to len(dst)).
+    ## @return Number of samples copied into dst.
+    func popSamples(dst: List<float>, n: int = -1) -> int {
+        return this.outRing.popBlock(dst, 0, n)
+    }
+
+    ## Return the number of reconstructed samples currently available to pop.
+    ##
+    ## @return Available output sample count.
+    func available() -> int {
+        return this.outRing.available()
+    }
+
+    ## Clear all ring and overlap-add state without reallocating buffers.
+    ##
+    ## @return nil
+    func reset() -> nil {
+        this.inRing.clear()
+        this.outRing.clear()
+        for k in range(this.nFft) {
+            this.olaBuf[k] = 0.0
+            this.olaNorm[k] = 0.0
         }
     }
-    sp = Spectrogram(nFrames, bins, buf.sampleRate, nFft, hopSize, mag)
-    sp.re = outRe
-    sp.im = outIm
-    return sp
+}
+
+## Fluent receiver shorthand computing a magnitude-only STFT Spectrogram of this AudioBuffer.
+##
+## @param nFft Power-of-2 FFT window size (default 1024).
+## @param hop Hop stride between frames (default 256).
+## @return Magnitude-only Spectrogram.
+func AudioBuffer.stftMagnitude(nFft: int = 1024, hop: int = 256) -> Spectrogram {
+    return stftMagnitude(it, nFft, hop)
 }
 
 ## Convert a frequency in Hertz to the HTK Mel scale.
@@ -373,35 +651,8 @@ func melToHz(mel: float) -> float {
 ## @param nMels Number of triangular Mel filterbank bands.
 ## @return Spectrogram whose bins hold log Mel energies per frame.
 func melSpectrogram(buf: AudioBuffer, nFft: int, hopSize: int, nMels: int) -> Spectrogram {
-    sp = stft(buf, nFft, hopSize)
-    melMin = hzToMel(0.0)
-    melMax = hzToMel(float(buf.sampleRate) * 0.5)
-    pts = listFill(nMels + 2, 0)
-    for i in range(nMels + 2) {
-        m = melMin + (melMax - melMin) * float(i) / float(nMels + 1)
-        hz = melToHz(m)
-        pts[i] = int(floor(float(nFft + 1) * hz / float(buf.sampleRate)))
-        if pts[i] >= sp.bins { pts[i] = sp.bins - 1 }
-    }
-    out = listFill(sp.frames * nMels, 0.0)
-    for fi in range(sp.frames) {
-        for m in range(nMels) {
-            bL = pts[m]; bC = pts[m + 1]; bR = pts[m + 2]
-            acc = 0.0
-            for b in range(bL, bC) {
-                wt = float(b - bL) / float(max(1, bC - bL))
-                p = sp.at(fi, b)
-                acc += p * p * wt
-            }
-            for b in range(bC, bR + 1) {
-                wt = float(bR - b) / float(max(1, bR - bC))
-                p = sp.at(fi, b)
-                acc += p * p * wt
-            }
-            out[fi * nMels + m] = math.log(acc + 1e-10)
-        }
-    }
-    return Spectrogram(sp.frames, nMels, buf.sampleRate, nFft, hopSize, out)
+    proc = MelStreamProcessor(buf.sampleRate, nFft, hopSize, nMels)
+    return proc.process(buf)
 }
 
 ## Extract Mel-Frequency Cepstral Coefficients (MFCC) per analysis frame.

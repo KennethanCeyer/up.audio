@@ -65,6 +65,12 @@ const MODULE_META = [
     description: "Butterworth, Chebyshev1/2, Bessel, and Elliptic SOS design, sosfilt/sosfiltfilt, lfilter, firwin (Hann/Hamming/Blackman/Kaiser), Hilbert analytic signal, and partitioned FFT convolution.",
   },
   {
+    file: "rfft.up",
+    id: "rfft",
+    title: "Real-FFT Planner & Ring Buffer",
+    description: "Reusable Stockham Radix-8/Radix-4 Real-to-Complex FFT planner (RfftPlan) and fixed-capacity zero-allocation AudioRingBuffer for streaming DSP.",
+  },
+  {
     file: "dsp.up",
     id: "dsp",
     title: "Spectral DSP & Reconstruction",

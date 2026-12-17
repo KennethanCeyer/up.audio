@@ -161,7 +161,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          OPT=0 UP_NO_AUTO_DISPATCH=1 UP_BIN="$HOME/.local/bin/up" UP_LEAK_STRICT=1 bash ../up/tests/check_leaks.sh tests/audio_test.up tests/parity_test.up
+          OPT=0 UP_NO_AUTO_DISPATCH=1 UP_BIN="$HOME/.local/bin/up" UP_LEAK_STRICT=1 bash ../up/tests/check_leaks.sh tests/audio_test.up tests/parity_test.up tests/streaming_dsp_test.up
 
       - name: Run full test suite with coverage gate (>= 95%) (macOS)
         if: runner.os == 'macOS'
@@ -354,10 +354,11 @@ jobs:
           echo "UPTRANS_BIN=$HOME/.local/bin/uptrans" >> "$GITHUB_ENV"
           echo "UPX_BIN=$HOME/.local/bin/uptrans" >> "$GITHUB_ENV"
 
-      - name: Build static SSR site
+      - name: Build static SSR site and verify zero HTML entities
         working-directory: website
         run: |
           npm run build
+          npm run entities:check
           test -f dist/index.html
           test -f dist/docs/install/index.html
           test -f dist/playground/index.html
