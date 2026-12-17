@@ -35,24 +35,27 @@ jobs:
         with:
           path: pkg
 
-      - name: Checkout up leak-check harness & musl builder (Linux only)
+      - name: Checkout up v0.3.0 leak-check harness & musl builder (Linux only)
         if: matrix.coverage_gate
         uses: actions/checkout@v4
         with:
           repository: KennethanCeyer/up
-          ref: ff466adf77c436f72eb1aa638efbae94ff4aef57
+          ref: v0.3.0
           path: up
 
-      - name: Install up v0.2.0+ toolchain (Unix)
+      - name: Install standalone up v0.3.0 toolchain (Unix)
         if: runner.os != 'Windows'
         shell: bash
         run: |
           set -euo pipefail
           curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "UP_NO_AUTO_DISPATCH=1" >> "$GITHUB_ENV"
           export PATH="$HOME/.local/bin:$PATH"
+          export UP_NO_AUTO_DISPATCH=1
           VER_OUT="$(up version --verbose)"
           printf '%s\n' "$VER_OUT"
+          printf '%s\n' "$VER_OUT" | grep -q "up 0.3.0"
           if [ "${{ runner.os }}" = "Linux" ]; then
             printf '%s\n' "$VER_OUT" | grep -q "libLLVM 18 in-process"
           elif printf '%s\n' "$VER_OUT" | grep -q "driver (zig cc)"; then
@@ -69,7 +72,7 @@ jobs:
             "$HOME/.local/bin/zig" version
           fi
 
-      - name: Install standalone up v0.2.0+ toolchain (Windows, zero Zig required)
+      - name: Install standalone up v0.3.0 toolchain (Windows, zero Zig required)
         if: runner.os == 'Windows'
         shell: pwsh
         env:
@@ -81,8 +84,13 @@ jobs:
           pwsh -NoProfile -File $Script
           $UpBinDir = Join-Path $env:LOCALAPPDATA "up\bin"
           Add-Content -Path $env:GITHUB_PATH -Value $UpBinDir
+          Add-Content -Path $env:GITHUB_ENV -Value "UP_NO_AUTO_DISPATCH=1"
+          $env:UP_NO_AUTO_DISPATCH = "1"
           $ver = & (Join-Path $UpBinDir "up.exe") version --verbose
           Write-Host ($ver -join "`n")
+          if (($ver -join "`n") -notmatch "up 0\.3\.0") {
+            throw "Expected up 0.3.0 on Windows"
+          }
           if (($ver -join "`n") -notmatch "libLLVM 18 in-process") {
             throw "Expected embedded libLLVM 18 backend on Windows"
           }
@@ -93,8 +101,24 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          UP_BACKEND=embedded UP_RUNTIME_DIR="$HOME/.local/share/up/runtime" up test tests/audio_test.up
-          UP_BACKEND=embedded UP_RUNTIME_DIR="$HOME/.local/share/up/runtime" up test --coverage --min-coverage 95 tests/
+          UP_NO_AUTO_DISPATCH=1 UP_BACKEND=embedded up test tests/audio_test.up
+          UP_NO_AUTO_DISPATCH=1 UP_BACKEND=embedded up test --coverage --min-coverage 95 tests/
+
+      - name: Run up lint across src, tests, examples, and benchmarks
+        if: matrix.coverage_gate
+        working-directory: pkg
+        shell: bash
+        run: |
+          set -euo pipefail
+          UP_NO_AUTO_DISPATCH=1 up lint src/ tests/ examples/ benchmarks/
+
+      - name: Verify -O3 strict IEEE-754 DSP parity against -O0
+        if: matrix.coverage_gate
+        working-directory: pkg
+        shell: bash
+        run: |
+          set -euo pipefail
+          UP_NO_AUTO_DISPATCH=1 UP_BACKEND=embedded node scripts/verify-o3-parity.mjs
 
       - name: Verify 100% docstring coverage and API reference sync
         if: matrix.coverage_gate
@@ -110,7 +134,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          UP_RUNTIME_DIR="$HOME/.local/share/up/runtime" node scripts/verify-snippets.mjs
+          UP_NO_AUTO_DISPATCH=1 UP_BACKEND=embedded node scripts/verify-snippets.mjs
 
       - name: Verify zero raw <svg> in examples, run all 6 examples (-O3) with up.plot, and check website sync
         if: matrix.coverage_gate
@@ -118,9 +142,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          UP_BACKEND=embedded UP_RUNTIME_DIR="$PWD/../up/runtime" up build -O0 --no-cache -o "${RUNNER_TEMP:-/tmp}/up-head" ../up/src/main.up
-          chmod +x "${RUNNER_TEMP:-/tmp}/up-head"
-          UP_BIN="${RUNNER_TEMP:-/tmp}/up-head" UP_BACKEND=embedded UP_RUNTIME_DIR="$PWD/../up/runtime" node scripts/sync-examples.mjs --run --check
+          UP_NO_AUTO_DISPATCH=1 UP_BACKEND=embedded node scripts/sync-examples.mjs --run --check
 
       - name: Install Zig 0.13.0 for Linux 0-byte malloc leak wrapper & Alpine musl artifact
         if: matrix.coverage_gate
@@ -139,7 +161,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          OPT=0 UP_BIN="$HOME/.local/bin/up" UP_RUNTIME_DIR="$HOME/.local/share/up/runtime" UP_LEAK_STRICT=1 bash ../up/tests/check_leaks.sh tests/audio_test.up
+          OPT=0 UP_NO_AUTO_DISPATCH=1 UP_BIN="$HOME/.local/bin/up" UP_LEAK_STRICT=1 bash ../up/tests/check_leaks.sh tests/audio_test.up tests/parity_test.up
 
       - name: Run full test suite with coverage gate (>= 95%) (macOS)
         if: runner.os == 'macOS'
@@ -148,6 +170,7 @@ jobs:
         run: |
           set -euo pipefail
           export PATH="$HOME/.local/bin:$PATH"
+          export UP_NO_AUTO_DISPATCH=1
           if up version --verbose | grep -q "libLLVM 18 in-process"; then
             UP_BACKEND=embedded up test tests/audio_test.up
             UP_BACKEND=embedded up test --coverage --min-coverage 95 tests/
@@ -162,6 +185,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
+          $env:UP_NO_AUTO_DISPATCH = "1"
           $env:UP_BACKEND = "embedded"
           & up.exe test tests/audio_test.up
           if ($LASTEXITCODE -ne 0) { throw "up.audio warm-up test failed on Windows (exit $LASTEXITCODE)" }
@@ -175,6 +199,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "${RUNNER_TEMP:-/tmp}/up-musl-art"
+          export UP_NO_AUTO_DISPATCH=1
           export UP_RUNTIME_DIR="$PWD/runtime"
           "$HOME/.local/bin/up" build -O2 --no-cache --target x86_64-linux-musl -o "${RUNNER_TEMP:-/tmp}/up-musl-art/up-musl" src/main.up
           chmod +x "${RUNNER_TEMP:-/tmp}/up-musl-art/up-musl"
@@ -226,7 +251,7 @@ jobs:
             ubuntu|debian)
               export DEBIAN_FRONTEND=noninteractive
               apt-get update -qq
-              apt-get install -y -qq --no-install-recommends bash ca-certificates curl tar gzip xz-utils coreutils
+              apt-get install -y -qq --no-install-recommends bash ca-certificates curl tar gzip xz-utils coreutils libstdc++6 libzstd1 zlib1g
               ;;
             alpine)
               apk add --no-cache bash ca-certificates curl git tar xz coreutils
@@ -244,12 +269,12 @@ jobs:
         with:
           path: pkg
 
-      - name: Checkout up runtime (Alpine musl only)
+      - name: Checkout up v0.3.0 runtime (Alpine musl only)
         if: matrix.musl
         uses: actions/checkout@v4
         with:
           repository: KennethanCeyer/up
-          ref: ff466adf77c436f72eb1aa638efbae94ff4aef57
+          ref: v0.3.0
           path: up
 
       - name: Download musl up compiler (Alpine)
@@ -275,6 +300,7 @@ jobs:
         run: |
           set -euo pipefail
           export PATH="$HOME/.local/bin:$PATH"
+          export UP_NO_AUTO_DISPATCH=1
           if [ "${{ matrix.musl }}" = "true" ]; then
             export UP_RUNTIME_DIR="$PWD/up/runtime"
             chmod +x /tmp/up-musl-boot/up-musl
@@ -283,6 +309,7 @@ jobs:
             curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh | sh
             VER_OUT="$(up version --verbose)"
             printf '%s\n' "$VER_OUT"
+            printf '%s\n' "$VER_OUT" | grep -q "up 0.3.0"
             if printf '%s\n' "$VER_OUT" | grep -q "libLLVM 18 in-process"; then
               export UP_BACKEND=embedded
             else

@@ -17,11 +17,14 @@ Or declare the dependency in `upkg.toml`:
 name = "my-audio-app"
 version = "0.1.0"
 
+[toolchain]
+up = "0.3.0"
+
 [dependencies]
 "up.audio" = "0.1.0"
 ```
 
-Requires `up` 0.2.0 or newer (see [uplang.dev](https://uplang.dev)). Compile DSP chains with `-O3` (`up run -O3` / `up build -O3`).
+Requires `up` 0.3.0 or newer (see [uplang.dev](https://uplang.dev)). Compile DSP chains with `-O3` (`up run -O3` / `up build -O3`).
 
 ```up
 import up.audio

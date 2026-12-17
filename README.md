@@ -31,9 +31,12 @@ Install `up.audio` with [upkg](https://upkg.uplang.dev):
 up pkg add up.audio
 ```
 
-Or declare it in `upkg.toml` and run `up pkg install`:
+Or declare it in `upkg.toml` and run `up pkg install` (requires `up` 0.3.0 or newer):
 
 ```toml
+[toolchain]
+up = "0.3.0"
+
 [dependencies]
 "up.audio" = "0.1.0"
 ```

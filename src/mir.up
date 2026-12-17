@@ -582,11 +582,14 @@ func yin(buf: AudioBuffer, frameLen: int = 2048, hopSize: int = 512, minHz: floa
     f0s = listFill(nFrames, 0.0)
     voiced = listFill(nFrames, false)
     probs = listFill(nFrames, 0.0)
+    frameBuf = AudioBuffer(fl, 1, mono.sampleRate, listFill(fl, 0.0))
     for fi in range(nFrames) {
         start = fi * hop
         endF = min(mono.frames, start + fl)
-        slice = mono.slice(start, endF)
-        est = pitchEstimateYin(slice, minHz, maxHz, threshold)
+        n = endF - start
+        frameBuf.frames = n
+        for j in range(n) { frameBuf.samples[j] = mono.samples[start + j] }
+        est = pitchEstimateYin(frameBuf, minHz, maxHz, threshold)
         f0s[fi] = est
         if est >= minHz && est <= maxHz {
             voiced[fi] = true
@@ -614,14 +617,17 @@ func pyin(buf: AudioBuffer, frameLen: int = 2048, hopSize: int = 512, minHz: flo
     rawF0 = listFill(nFrames, 0.0)
     voiced = listFill(nFrames, false)
     probs = listFill(nFrames, 0.0)
+    frameBuf = AudioBuffer(fl, 1, mono.sampleRate, listFill(fl, 0.0))
     for fi in range(nFrames) {
         start = fi * hop
         endF = min(mono.frames, start + fl)
-        slice = mono.slice(start, endF)
+        n = endF - start
+        frameBuf.frames = n
+        for j in range(n) { frameBuf.samples[j] = mono.samples[start + j] }
         hits = 0
         bestHz = 0.0
         for ti in range(len(thresholds)) {
-            est = pitchEstimateYin(slice, minHz, maxHz, thresholds[ti])
+            est = pitchEstimateYin(frameBuf, minHz, maxHz, thresholds[ti])
             if est >= minHz && est <= maxHz {
                 hits += 1
                 if bestHz == 0.0 { bestHz = est }
@@ -662,9 +668,21 @@ func vad(buf: AudioBuffer, frameMs: float = 25.0, hopMs: float = 10.0, energyThr
     for fi in range(nFrames) {
         start = fi * hop
         endF = min(mono.frames, start + fl)
-        slice = mono.slice(start, endF)
-        rmsDb = slice.rmsDb()
-        zcr = zeroCrossingRate(slice)
+        n = endF - start
+        sumSq = 0.0
+        crossings = 0
+        for i in range(start, endF) {
+            v = mono.samples[i]
+            sumSq += v * v
+            if i > start && (mono.samples[i - 1] >= 0.0) != (v >= 0.0) {
+                crossings += 1
+            }
+        }
+        rms = 0.0
+        if n > 0 { rms = math.sqrt(sumSq / float(n)) }
+        rmsDb = linearToDb(rms)
+        zcr = 0.0
+        if n >= 2 { zcr = float(crossings) / float(n - 1) }
         if rmsDb >= energyThreshDb && zcr <= zcrMax {
             out[fi] = true
         }
@@ -691,7 +709,15 @@ func splitSilence(buf: AudioBuffer, topDb: float = 35.0, frameLen: int = 1024, h
     for fi in range(nFrames) {
         start = fi * hop
         endF = min(mono.frames, start + fl)
-        d = mono.slice(start, endF).rmsDb()
+        n = endF - start
+        sumSq = 0.0
+        for i in range(start, endF) {
+            v = mono.samples[i]
+            sumSq += v * v
+        }
+        rms = 0.0
+        if n > 0 { rms = math.sqrt(sumSq / float(n)) }
+        d = linearToDb(rms)
         rmsVals[fi] = d
         if d > peakDb { peakDb = d }
     }

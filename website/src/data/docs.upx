@@ -18,7 +18,7 @@ export const AUDIO_DOC_CHAPTERS = [
       {
         id: "toolchain-install",
         heading: "Install with upkg",
-        body: "Add up.audio to any up 0.2.0+ project using upkg (upkg.uplang.dev). Choose the CLI command or add the dependency directly to upkg.toml.",
+        body: "Add up.audio to any up 0.3.0+ project using upkg (upkg.uplang.dev). Choose the CLI command or add the dependency directly to upkg.toml.",
         widget: "os-install",
       },
       {

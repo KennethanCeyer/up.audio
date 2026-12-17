@@ -247,7 +247,7 @@ function main() {
       env: { ...baseEnv, UP_PATH: path.join(rootDir, "src"), UP_BACKEND: "embedded" },
     });
     const upRes = parseBenchStdout(run(upBin, []));
-    const upVerLine = getCmdLine(upBinPath, ["version"]) || "up 0.2.0";
+    const upVerLine = getCmdLine(upBinPath, ["version"]) || "up 0.3.0";
 
     // 2. C FFTW3 + libsndfile (-O3 -march=native)
     console.log("[audio-bench] 2/4 Building and running C FFTW3 + libsndfile (-O3 -march=native)...");

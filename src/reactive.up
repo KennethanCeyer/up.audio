@@ -352,11 +352,35 @@ class AudioMeter {
     ## @return Total blocks metered.
     func analyzeBuffer(buf: AudioBuffer, blockSize: int = 512) -> int {
         bs = max(32, blockSize)
+        ch = max(1, buf.channels)
         pos = 0
         blocks = 0
         while pos < buf.frames {
             endF = min(buf.frames, pos + bs)
-            this.feed(buf.slice(pos, endF))
+            nFrames = endF - pos
+            nSamps = nFrames * ch
+            base = pos * ch
+            pk = 0.0
+            sumSq = 0.0
+            for k in range(nSamps) {
+                v = buf.samples[base + k]
+                av = abs(v)
+                if av > pk { pk = av }
+                sumSq += v * v
+            }
+            rms = math.sqrt(sumSq / float(max(1, nSamps)))
+            pkDb = linearToDb(max(1e-9, pk))
+            rmsDb = linearToDb(max(1e-9, rms))
+            lufs = -0.691 + 10.0 * math.log10(max(1e-12, rms * rms))
+            this.peakOut.emit(pkDb)
+            this.rmsOut.emit(rmsDb)
+            this.lufsOut.emit(lufs)
+            if rms - this.prevRms >= this.onsetFluxThresh {
+                tSec = float(this.elapsedFrames) / float(this.sampleRate)
+                this.onsetOut.emit(tSec)
+            }
+            this.prevRms = rms
+            this.elapsedFrames += nFrames
             pos = endF
             blocks += 1
         }

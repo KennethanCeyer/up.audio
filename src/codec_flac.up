@@ -2,7 +2,7 @@
 
 import bytes
 import math
-import AudioBuffer, clampF from buffer
+import AudioBuffer, clampF, clampI from buffer
 
 # ==================== FLAC (RFC 9639 Native Lossless Codec) ====================
 

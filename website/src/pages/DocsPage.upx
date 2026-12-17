@@ -9,6 +9,9 @@ const INSTALL_SNIPPETS = {
 name = "my-audio-app"
 version = "0.1.0"
 
+[toolchain]
+up = "0.3.0"
+
 [dependencies]
 "up.audio" = "0.1.0"`,
 }

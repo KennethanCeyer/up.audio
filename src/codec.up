@@ -223,15 +223,15 @@ func wavDecode(data: Bytes) -> AudioBuffer {
     bits = 16
     pos = 12
     while pos + 8 <= data.len() {
-        tag = data.slice(pos, pos + 4).toStr()
+        tag = data.readU32Be(pos)
         csz = data.readU32Le(pos + 4)
         body = pos + 8
-        if tag == "fmt " {
+        if tag == 0x666D7420 {
             audioFmt = data.readU16Le(body)
             channels = data.readU16Le(body + 2)
             sr = data.readU32Le(body + 4)
             bits = data.readU16Le(body + 14)
-        } else if tag == "data" {
+        } else if tag == 0x64617461 {
             if audioFmt == 1 && bits == 8 {
                 n = csz
                 samples = listFill(n, 0.0)
@@ -369,15 +369,15 @@ func aiffDecode(data: Bytes) -> AudioBuffer {
     sr = 44100
     pos = 12
     while pos + 8 <= data.len() {
-        tag = data.slice(pos, pos + 4).toStr()
+        tag = data.readU32Be(pos)
         csz = data.readU32Be(pos + 4)
         body = pos + 8
-        if tag == "COMM" {
+        if tag == 0x434F4D4D {
             channels = readU16Be(data, body)
             frames = data.readU32Be(body + 2)
             bits = readU16Be(data, body + 6)
             sr = readIeee80Sr(data, body + 8)
-        } else if tag == "SSND" {
+        } else if tag == 0x53534E44 {
             sOff = data.readU32Be(body)
             pcmStart = body + 8 + sOff
             n = frames * channels
@@ -576,15 +576,15 @@ class AudioReader {
         }
         pos = 12
         while pos + 8 <= this.data.len() {
-            tag = this.data.slice(pos, pos + 4).toStr()
+            tag = this.data.readU32Be(pos)
             csz = this.data.readU32Le(pos + 4)
             body = pos + 8
-            if tag == "fmt " {
+            if tag == 0x666D7420 {
                 this.audioFmt = this.data.readU16Le(body)
                 this.channels = this.data.readU16Le(body + 2)
                 this.sampleRate = this.data.readU32Le(body + 4)
                 this.bits = this.data.readU16Le(body + 14)
-            } else if tag == "data" {
+            } else if tag == 0x64617461 {
                 this.dataStart = body
                 this.dataLen = csz
                 bpf = max(1, this.channels * (this.bits / 8))

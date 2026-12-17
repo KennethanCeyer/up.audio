@@ -676,13 +676,18 @@ func streamProcessFile(inputPath: str, outputPath: str, blockSize: int = 512, ga
 func AudioBuffer.chunks(blockSize: int = 512) -> List<AudioBuffer> {
     if this.frames == 0 { return List<AudioBuffer>() }
     bs = max(1, blockSize)
+    ch = this.channels
     gen = side chunkOffsetStream(this.frames, bs)
     out = List<AudioBuffer>()
     while !gen.done() {
         pos = down gen
         endF = min(this.frames, pos + bs)
         if pos < this.frames {
-            out.push(this.slice(pos, endF))
+            n = endF - pos
+            samps = listFill(n * ch, 0.0)
+            base = pos * ch
+            for k in range(n * ch) { samps[k] = this.samples[base + k] }
+            out.push(AudioBuffer(n, ch, this.sampleRate, samps))
         }
     }
     return out

@@ -6568,7 +6568,7 @@ export const REFERENCE_MODULES = [
         "name": "pyin",
         "owner": "",
         "signature": "func pyin(buf: AudioBuffer, frameLen: int = 2048, hopSize: int = 512, minHz: float = 60.0, maxHz: float = 1000.0) -> PitchTrack",
-        "line": 607,
+        "line": 610,
         "summary": "Probabilistic YIN (pYIN) pitch tracker evaluating multi-threshold voicing probabilities and median contour smoothing.",
         "details": "",
         "params": [
@@ -6603,7 +6603,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.cqt",
         "owner": "",
         "signature": "func AudioBuffer.cqt(hopSize: int = 512, fMin: float = 32.70319566, nBins: int = 60, binsPerOctave: int = 12) -> Spectrogram",
-        "line": 728,
+        "line": 754,
         "summary": "Compute the Constant-Q Transform spectrogram directly on an AudioBuffer.",
         "details": "",
         "params": [
@@ -6634,7 +6634,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.chromaStft",
         "owner": "",
         "signature": "func AudioBuffer.chromaStft(nFft: int = 2048, hopSize: int = 512, nChroma: int = 12) -> Spectrogram",
-        "line": 738,
+        "line": 764,
         "summary": "Compute the pitch chromagram directly on an AudioBuffer.",
         "details": "",
         "params": [
@@ -6661,7 +6661,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.hpss",
         "owner": "",
         "signature": "func AudioBuffer.hpss(nFft: int = 1024, hopSize: int = 256, kernelSize: int = 17) -> HpssResult",
-        "line": 748,
+        "line": 774,
         "summary": "Separate an AudioBuffer into harmonic and percussive components via HPSS.",
         "details": "",
         "params": [
@@ -6688,7 +6688,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.timeStretch",
         "owner": "",
         "signature": "func AudioBuffer.timeStretch(rate: float) -> AudioBuffer",
-        "line": 756,
+        "line": 782,
         "summary": "Time-stretch an AudioBuffer without changing pitch.",
         "details": "",
         "params": [
@@ -6707,7 +6707,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.pitchShift",
         "owner": "",
         "signature": "func AudioBuffer.pitchShift(semitones: float) -> AudioBuffer",
-        "line": 764,
+        "line": 790,
         "summary": "Pitch-shift an AudioBuffer by semitones while preserving duration.",
         "details": "",
         "params": [
@@ -6726,7 +6726,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.tempo",
         "owner": "",
         "signature": "func AudioBuffer.tempo() -> float",
-        "line": 771,
+        "line": 797,
         "summary": "Estimate global tempo in BPM on an AudioBuffer.",
         "details": "",
         "params": [],
@@ -6740,7 +6740,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.beatTrack",
         "owner": "",
         "signature": "func AudioBuffer.beatTrack() -> BeatResult",
-        "line": 778,
+        "line": 804,
         "summary": "Run dynamic-programming beat tracking on an AudioBuffer.",
         "details": "",
         "params": [],
@@ -6754,7 +6754,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.yin",
         "owner": "",
         "signature": "func AudioBuffer.yin(minHz: float = 60.0, maxHz: float = 1000.0) -> PitchTrack",
-        "line": 787,
+        "line": 813,
         "summary": "Run frame-by-frame YIN pitch tracking on an AudioBuffer.",
         "details": "",
         "params": [
@@ -6777,7 +6777,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.pyin",
         "owner": "",
         "signature": "func AudioBuffer.pyin(minHz: float = 60.0, maxHz: float = 1000.0) -> PitchTrack",
-        "line": 796,
+        "line": 822,
         "summary": "Run probabilistic pYIN pitch tracking on an AudioBuffer.",
         "details": "",
         "params": [
@@ -9797,7 +9797,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.stftParallel",
         "owner": "",
         "signature": "func AudioBuffer.stftParallel(nFft: int = 1024, hop: int = 256, workers: int = 4) -> Spectrogram",
-        "line": 697,
+        "line": 702,
         "summary": "Compute multi-core parallel STFT directly on an AudioBuffer.",
         "details": "",
         "params": [
@@ -9824,7 +9824,7 @@ export const REFERENCE_MODULES = [
         "name": "Spectrogram.istftParallel",
         "owner": "",
         "signature": "func Spectrogram.istftParallel(hop: int = 0, workers: int = 4) -> AudioBuffer",
-        "line": 706,
+        "line": 711,
         "summary": "Reconstruct a time-domain AudioBuffer from a Spectrogram using multi-core parallel ISTFT.",
         "details": "",
         "params": [
@@ -9847,7 +9847,7 @@ export const REFERENCE_MODULES = [
         "name": "cqtBinWorker",
         "owner": "",
         "signature": "func cqtBinWorker(sigPtr: Ptr, totalFrames: int, sr: float, hop: int, fMin: float, nBins: int, bpo: int, nFrames: int, outMagPtr: Ptr, bStart: int, bEnd: int) -> int",
-        "line": 724,
+        "line": 729,
         "summary": "Parallel upflow worker computing Constant-Q Transform bins [bStart, bEnd) directly into raw CMem output.",
         "details": "",
         "params": [
@@ -9906,7 +9906,7 @@ export const REFERENCE_MODULES = [
         "name": "cqtParallel",
         "owner": "",
         "signature": "func cqtParallel(buf: AudioBuffer, hopSize: int = 512, fMin: float = 32.70319566, nBins: int = 60, binsPerOctave: int = 12, workers: int = 4) -> Spectrogram",
-        "line": 775,
+        "line": 780,
         "summary": "Compute the Constant-Q Transform (CQT) in parallel across multi-core upflow threads.",
         "details": "Distributes frequency bins across worker flows with zero locks and bit-exact equivalence to cqt().",
         "params": [
@@ -9945,7 +9945,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.cqtParallel",
         "owner": "",
         "signature": "func AudioBuffer.cqtParallel(hopSize: int = 512, fMin: float = 32.70319566, nBins: int = 60, binsPerOctave: int = 12, workers: int = 4) -> Spectrogram",
-        "line": 818,
+        "line": 823,
         "summary": "Compute multi-core parallel Constant-Q Transform directly on an AudioBuffer.",
         "details": "",
         "params": [

@@ -11,6 +11,7 @@ func kbRounded(bytesCount: int) -> float {
 }
 
 func buildCodecFigure(bWav16: int, bWav32: int, bAu: int, bUpaud: int, frames: int, th: PlotTheme) -> Figure {
+    th.fontFamily = "'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif"
     labels = ["Lossless .upaud", "Sun/NeXT AU", "WAV PCM16", "WAV Float32"]
     sizesKb = [
         kbRounded(bUpaud),

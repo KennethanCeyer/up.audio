@@ -354,4 +354,6 @@ test "pillar 5: reactive WatchParam, zipper-free ParamSmoother, and AudioMeter s
     assertEq(len(lufsList), nBlocks)
     assertTrue(len(hotPeaks) >= 1)
     assertTrue(len(onsets) >= 1)
+    meter.feed(loud.slice(0, 256))
+    assertEq(len(rmsList), nBlocks + 1)
 }
