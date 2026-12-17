@@ -162,6 +162,8 @@
 
 .eco-hero-media {
     min-width: 0;
+    border-radius: var(--radius-md);
+    overflow: hidden;
 }
 
 .eco-section {
@@ -229,6 +231,7 @@
     padding: 20px;
     border-radius: var(--radius-md);
     background: var(--bg-subtle);
+    border: 1px solid var(--border-subtle);
 }
 
 .eco-cap-icon {
@@ -378,14 +381,14 @@
 
 .eco-chart-track {
     height: 14px;
-    border-radius: 3px;
+    border-radius: var(--radius-sm);
     background: var(--bg-elevated);
     overflow: hidden;
 }
 
 .eco-chart-fill {
     height: 100%;
-    border-radius: 3px;
+    border-radius: var(--radius-sm);
     background: var(--text-tertiary);
     transition: width 200ms ease;
 }
@@ -496,6 +499,7 @@
 .eco-audio-ctrl {
     width: 100%;
     height: 40px;
+    border-radius: var(--radius-sm);
 }
 
 .eco-stdout {

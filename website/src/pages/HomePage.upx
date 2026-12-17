@@ -87,7 +87,7 @@ export func HomePage({ onNavigate, navigate, theme }) {
                 </div>
 
                 <div className="eco-hero-media">
-                    <TermrecCastPlayer theme={theme} />
+                    <TermrecCastPlayer src="/demos/audio_cli.cast" theme={theme} title="up.audio" />
                 </div>
             </div>
         </section>
@@ -118,7 +118,7 @@ export func HomePage({ onNavigate, navigate, theme }) {
                     {AUDIO_DEMOS.map((demo) => <WaveformAudioPlayer
                         key={demo.id}
                         demo={demo}
-                        isActive={activeDemoId === demo.id}
+                        activeId={activeDemoId}
                         onActivate={setActiveDemoId}
                     />)}
                 </div>
