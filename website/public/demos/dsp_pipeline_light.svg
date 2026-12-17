@@ -8,8 +8,8 @@
     .bg { fill: #ffffff; }
     .box { fill: #fafafa; stroke: #d4d4d8; stroke-width: 1.25; rx: 8; }
     .box-hi { fill: #101216; stroke: #101216; stroke-width: 1.25; rx: 8; }
-    .title { font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif; font-size: 13px; font-weight: 700; fill: #101216; }
-    .title-hi { font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif; font-size: 13px; font-weight: 700; fill: #ffffff; }
+    .title { font-family: 'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif; font-size: 13px; font-weight: 700; fill: #101216; }
+    .title-hi { font-family: 'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif; font-size: 13px; font-weight: 700; fill: #ffffff; }
     .sub { font-family: 'Roboto Mono', ui-monospace, Menlo, monospace; font-size: 10.5px; fill: #52525b; }
     .sub-hi { font-family: 'Roboto Mono', ui-monospace, Menlo, monospace; font-size: 10.5px; fill: #d4d4d8; }
     .cap { font-family: 'Roboto Mono', ui-monospace, Menlo, monospace; font-size: 10px; fill: #71717a; letter-spacing: 0.06em; }

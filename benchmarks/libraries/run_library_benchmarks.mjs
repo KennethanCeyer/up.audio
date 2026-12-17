@@ -175,9 +175,9 @@ function renderMonochromeSvg(suites, theme, envLabel) {
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="up.audio Fair DSP Peer-Library Benchmarks on GCP n2-standard-8">`
   );
   parts.push(`  <style>
-    .title { font: 700 18px 'Gilroy', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: ${fg}; }
-    .sub { font: 400 12px 'Gilroy', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: ${muted}; }
-    .panel { font: 700 13px 'Gilroy', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: ${fg}; }
+    .title { font: 700 18px 'Gilroy', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: ${fg}; }
+    .sub { font: 400 12px 'Gilroy', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: ${muted}; }
+    .panel { font: 700 13px 'Gilroy', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: ${fg}; }
     .dir { font: 500 10.5px 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: ${muted}; }
     .lbl { font: 500 11px 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: ${muted}; }
     .lbl-hi { font: 700 11px 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: ${fg}; }
