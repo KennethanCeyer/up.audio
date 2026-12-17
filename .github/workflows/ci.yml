@@ -92,7 +92,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          UP_BACKEND=embedded up test --coverage --min-coverage 95 --no-cache tests/
+          UP_BACKEND=embedded UP_RUNTIME_DIR="$HOME/.local/share/up/runtime" up test --coverage --min-coverage 95 --no-cache tests/
 
       - name: Verify 100% docstring coverage and API reference sync
         if: matrix.coverage_gate
@@ -108,7 +108,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          node scripts/verify-snippets.mjs
+          UP_RUNTIME_DIR="$HOME/.local/share/up/runtime" node scripts/verify-snippets.mjs
 
       - name: Verify zero raw <svg> in examples, run all 6 examples (-O3) with up.plot, and check website sync
         if: matrix.coverage_gate
