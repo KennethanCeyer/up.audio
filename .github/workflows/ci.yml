@@ -93,7 +93,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          UP_BACKEND=embedded UP_RUNTIME_DIR="$HOME/.local/share/up/runtime" up test --coverage --min-coverage 95 --no-cache tests/
+          UP_BACKEND=embedded UP_RUNTIME_DIR="$HOME/.local/share/up/runtime" up test tests/audio_test.up
+          UP_BACKEND=embedded UP_RUNTIME_DIR="$HOME/.local/share/up/runtime" up test --coverage --min-coverage 95 tests/
 
       - name: Verify 100% docstring coverage and API reference sync
         if: matrix.coverage_gate
@@ -162,7 +163,9 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $env:UP_BACKEND = "embedded"
-          & up.exe test --coverage --min-coverage 95 --no-cache tests/
+          & up.exe test tests/audio_test.up
+          if ($LASTEXITCODE -ne 0) { throw "up.audio warm-up test failed on Windows (exit $LASTEXITCODE)" }
+          & up.exe test --coverage --min-coverage 95 tests/
           if ($LASTEXITCODE -ne 0) { throw "up.audio test suite failed on Windows (exit $LASTEXITCODE)" }
 
       - name: Build native musl up compiler artifact for Alpine Linux CI
@@ -292,7 +295,8 @@ jobs:
           fi
           chmod +x "$HOME/.local/bin/up"
           cd pkg
-          up test --coverage --min-coverage 95 --no-cache tests/
+          up test tests/audio_test.up
+          up test --coverage --min-coverage 95 tests/
 
   website-ssr:
     name: Website SSR & Docs Check
