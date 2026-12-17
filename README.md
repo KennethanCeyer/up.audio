@@ -21,7 +21,7 @@
   <img src="./docs/assets/demo_light.svg#gh-light-mode-only" width="680" alt="up.audio demo" />
 </p>
 
-Build audio synthesizers, filters, spectral analyzers, studio effects, and WAV, AU, or `.upaud` encoders directly in `up` without external C audio libraries. Internally, `up.audio` processes interleaved 64 bit floating point multi-channel audio buffers natively through LLVM 18 (`-O3`). Listen to synthesized tracks and explore the interactive Biquad studio at [audio.uplang.dev](https://audio.uplang.dev).
+Build audio synthesizers, scientific IIR and FIR filters, spectral and MIR analyzers, studio mastering effects, and WAV, AIFF, AU, FLAC, or `.upaud` codecs directly in `up` without external C audio libraries. `up.audio` combines 5 `up`-native architectural pillars (type receiver extensions, modular `AudioGraph` DAGs, multi-core `upflow` parallelism plus `Pipe`/`side` streaming, single-pass lazy block-fused `DspChain`, and reactive `WatchParam`/`AudioMeter` streams) with 1:1 parity across `librosa`, `torchaudio`, `scipy.signal`, JUCE, and Web Audio API. Listen to synthesized tracks and explore the interactive Biquad studio at [audio.uplang.dev](https://audio.uplang.dev).
 
 ## Installation
 
@@ -40,7 +40,7 @@ Or declare it in `upkg.toml` and run `up pkg install`:
 
 ## Quick Start
 
-Synthesize an FM chord, apply 3 band EQ and Schroeder reverb, estimate pitch with YIN, and save a 16 bit stereo WAV in `main.up`:
+Chain receiver extensions, fuse a mastering pass with `.lazy()`, run complex STFT to COLA-verified ISTFT, and save a 16 bit stereo WAV in `main.up`:
 
 ```up
 import up.audio
@@ -48,12 +48,21 @@ import up.audio
 func main() {
     sr = 44100
     chord = synthChordFm([60.0, 64.0, 67.0, 71.0], 1.5, sr, 2.0, 2.5)
-    stereo = eqThreeBand(chord.toStereo(0.0), 2.0, -1.0, 2.5, 200.0, 3800.0)
-    master = fxSoftLimiter(fxReverb(stereo, 0.68, 0.35, 0.30), -0.5, 3.0)
-    written = saveWav("chord_master.wav", master)
+    master = chord
+        .toStereo(0.0)
+        .lazy(blockSize = 512)
+        .highpass(80.0)
+        .peaking(1000.0, 1.5, 1.0)
+        .compress(thresholdDb = -18.0, ratio = 4.0)
+        .reverb(roomSize = 0.6, damping = 0.3, wet = 0.25)
+        .limiter(-1.0)
+        .collect()
+        .normalizeLufs(-14.0)
 
-    pitch = pitchEstimateYin(oscSine(440.0, 0.2, sr, 0.8), 80.0, 1000.0, 0.15)
-    print("wrote bytes:", written, "frames:", master.frames, "yin pitch:", formatFloat(pitch, 2), "Hz")
+    written = master.save("chord_master.wav")
+    spec = oscSine(440.0, 0.25, sr, 0.8).stft(nFft = 1024, hop = 256)
+    rebuilt = spec.istft(hop = 256)
+    print("wrote bytes:", written, "lufs:", formatFloat(master.lufs(), 2), "istft frames:", rebuilt.frames)
 }
 ```
 
@@ -62,6 +71,14 @@ Run with optimization enabled:
 ```bash
 up run -O3 main.up
 ```
+
+## 5 `up`-Native Architectural Pillars
+
+1. **Type Receiver Extensions**: Fluent method chains on `AudioBuffer`, `Spectrogram`, `List<float>`, `Bytes`, `str`, and `AudioArray` (`samples.toAudio()`, `bytes.decodeAudio()`, `buf.highpass(80.0).compress().limiter(-1.0).normalizeLufs(-14.0).save("master.wav")`, `buf.stft().toMel().toDb()`, `buf.toNdArray()`).
+2. **Modular `AudioGraph` Routing**: Web Audio and JUCE style DAG builder (`audioGraph(48000, 2, (g: AudioGraph) => { ... })`) connecting oscillators, samplers, Biquad/SVF filters, parametric EQ, dynamics, reverb, and live `Analyzer` nodes.
+3. **`upflow` Multi-Core Parallelism & Streaming**: Real OS-thread worker pools (`AudioFlowPool`, `AudioFlowGroup`, `stftParallel`, `istftParallel`, `cqtParallel`, `mixParallel`) plus `side func` + `Pipe` streaming (`buf.chunks(512)` and `streamProcessFile`).
+4. **Lazy Block-Fused DSP Pipelines**: `buf.lazy(512)` fuses multi-stage chains into 1 cache-resident block pass with 0 intermediate full-buffer allocations (**3.34x faster**, 83 ms vs 277 ms on a 7 stage 10 s 48 kHz mastering chain).
+5. **Reactive Automation & Metering**: `WatchParam` with `.stream().filter().map().subscribe().collect()`, zipper-free linear/exponential `ParamSmoother`, `ReactiveDspProcessor`, and live `AudioMeter` (`peakStream`, `rmsStream`, `lufsStream`, `onsetStream`).
 
 ## DSP Signal Pipeline
 
@@ -117,7 +134,8 @@ Additional folders: [Spectral Analysis (Mel Spectrogram and MFCC)](./examples/05
 | Guide | What it covers |
 | --- | --- |
 | [User Guide](./docs/GUIDE.md) | `AudioBuffer` PCM layout, PolyBLEP/FM/Karplus synthesis, Biquad/Moog/FIR filtering, STFT/MFCC/YIN MIR, studio FX, and codecs |
-| [API Reference](./docs/REFERENCE.md) | Complete signatures across all `up.audio` modules |
+| [1:1 Parity Matrix & Architecture Audit](./docs/audio_parity.md) | 1:1 API parity against `librosa`, `torchaudio`, `scipy.signal`, JUCE, and Web Audio plus 5 `up`-native pillars and benchmarks |
+| [API Reference](./docs/REFERENCE.md) | Complete signatures across all 14 `up.audio` modules (453 symbols, 100% documented) |
 | [Examples Gallery](./examples/README.md) | 6 runnable synthesis, mastering, spectral analysis, and codec programs with WAV and SVG outputs |
 | [Interactive Website](https://audio.uplang.dev) | Browser WAV playback, interactive Biquad filter studio, and benchmarks at [audio.uplang.dev](https://audio.uplang.dev) |
 

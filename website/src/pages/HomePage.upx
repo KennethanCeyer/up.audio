@@ -10,24 +10,24 @@ import { REFERENCE_STATS } from '../data/reference.upx'
 
 const CAPABILITIES = [
     {
-        icon: "ri-sound-module-line",
-        title: "PolyBLEP and FM Synth",
-        desc: "Band-limited oscillators, 2 operator FM voices, polyphonic chords, Karplus-Strong plucks, ADSR, and LFO."
+        icon: "ri-flow-chart",
+        title: "Lazy Fusion and upflow",
+        desc: "Fluent receiver chains, single-pass buf.lazy(512) block fusion (3.34x faster), AudioGraph DAGs, upflow multi-core CQT/STFT (4.25x faster), and reactive WatchParam metering."
     },
     {
         icon: "ri-equalizer-line",
-        title: "Biquad, Moog, and FIR",
-        desc: "RBJ Biquad sections, 3 band parametric EQ, 4 pole resonant Moog ladder lowpass, and linear-phase FIR."
+        title: "scipy.signal Filter Suite",
+        desc: "Butterworth, Chebyshev1/2, Bessel, and Elliptic SOS design, zero-phase sosfiltfilt, Cytomic TPT SVF, ParametricEq, firwin, Hilbert envelope, and FFT convolution."
     },
     {
         icon: "ri-pulse-line",
-        title: "STFT, MFCC, and YIN",
-        desc: "Radix 2 FFT/IFFT, STFT, 40 band Mel spectrograms, MFCC extraction, onset detection, and YIN pitch tracking."
+        title: "librosa and torchaudio MIR",
+        desc: "Complex STFT and COLA-verified ISTFT, Griffin-Lim, CQT, Chroma, Slaney/HTK Mel, MFCC plus deltas, HPSS, phase-vocoder time stretch and pitch shift, YIN/pYIN, and VAD."
     },
     {
         icon: "ri-disc-line",
-        title: "Studio FX and Codecs",
-        desc: "Schroeder reverb, delay, chorus, flanger, compressor, soft limiter, AudioMixer, WAV, AU, and .upaud."
+        title: "JUCE FX, LUFS, and FLAC",
+        desc: "Sidechain Compressor, MultibandCompressor, true-peak Limiter, FdnReverb, ConvolutionReverb, ITU-R BS.1770-4 LUFS, WAV 8/16/24/32f, AIFF, AU, FLAC, and .upaud."
     }
 ]
 
@@ -50,7 +50,7 @@ export func HomePage({ onNavigate, navigate, theme }) {
                     <span className="eco-kicker">up.audio v0.1.0 | Pure up + LLVM 18</span>
                     <h1 className="eco-h1">Native audio synthesis, DSP, and codecs.</h1>
                     <p className="eco-lead">
-                        Synthesize instruments, shape sound with Biquad and Moog filters, analyze pitch and spectrograms, apply studio effects, and export WAV, AU, or .upaud files in pure up.
+                        Fluent receiver chains, single-pass lazy block-fused DSP, multi-core upflow parallelism, reactive WatchParam metering, and 1:1 librosa, torchaudio, scipy.signal, JUCE, and Web Audio parity in pure up.
                     </p>
                     <div className="eco-install-bar">
                         <span className="eco-install-cmd">up pkg add up.audio</span>

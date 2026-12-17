@@ -1,0 +1,823 @@
+# up.audio: Scientific IIR/FIR filter design (Butterworth, Chebyshev1/2, Bessel, Elliptic), SOS/zero-phase filtering, Hilbert analytic signal, and FFT convolution
+
+import math
+import AudioBuffer, AUDIO_PI, AUDIO_TAU, clampF from buffer
+import SosSection, SosFilter, applyFir from filter
+import audioFftInPlace from dsp
+
+## Compute the modified Bessel function of the first kind I0(x) via rapidly converging power series.
+##
+## @param x Non-negative argument.
+## @return Approximated value of I0(x).
+func besselI0(x: float) -> float {
+    ax = abs(x)
+    sum = 1.0
+    term = 1.0
+    halfX = ax * 0.5
+    for k in range(1, 25) {
+        term = term * (halfX / float(k))
+        term2 = term * term
+        sum += term2
+        if term2 < 1e-15 * sum { break }
+    }
+    return sum
+}
+
+## Evaluate normalized magnitude response |H(e^jw)| of a second-order section at digital radian frequency w.
+##
+## @param s Second-order section.
+## @param w Digital radian frequency in [0, pi].
+## @return Linear gain magnitude |H(e^jw)|.
+func sosSectionGainAt(s: SosSection, w: float) -> float {
+    c1 = math.cos(w)
+    s1 = math.sin(w)
+    c2 = math.cos(2.0 * w)
+    s2 = math.sin(2.0 * w)
+    numRe = s.b0 + s.b1 * c1 + s.b2 * c2
+    numIm = -s.b1 * s1 - s.b2 * s2
+    denRe = 1.0 + s.a1 * c1 + s.a2 * c2
+    denIm = -s.a1 * s1 - s.a2 * s2
+    denMag = math.sqrt(denRe * denRe + denIm * denIm)
+    if denMag < 1e-18 { return 1.0 }
+    return math.sqrt(numRe * numRe + numIm * numIm) / denMag
+}
+
+## Scale the first section of a SosSection cascade so passband gain at digital radian frequency wRef equals targetGain.
+##
+## @param sections List of SosSection objects (mutated in place on section 0).
+## @param wRef Reference digital frequency in radians.
+## @param targetGain Desired linear magnitude at wRef.
+## @return Normalized List of SosSection objects.
+func normalizeSosGain(sections: List<SosSection>, wRef: float, targetGain: float) -> List<SosSection> {
+    if len(sections) == 0 { return sections }
+    total = 1.0
+    for i in range(len(sections)) {
+        total = total * sosSectionGainAt(sections[i], wRef)
+    }
+    if total > 1e-12 {
+        scale = targetGain / total
+        s0 = sections[0]
+        sections[0] = SosSection(s0.b0 * scale, s0.b1 * scale, s0.b2 * scale, s0.a1, s0.a2)
+    }
+    return sections
+}
+
+## Bilinear transform of a continuous-time biquad (b2*s^2 + b1*s + b0) / (a2*s^2 + a1*s + a0) into a normalized SosSection.
+##
+## Uses K = 2.0 matching prewarped analog frequencies W = 2 * tan(pi * fc / sr).
+##
+## @param b2s Analog numerator s^2 coefficient.
+## @param b1s Analog numerator s^1 coefficient.
+## @param b0s Analog numerator s^0 coefficient.
+## @param a2s Analog denominator s^2 coefficient.
+## @param a1s Analog denominator s^1 coefficient.
+## @param a0s Analog denominator s^0 coefficient.
+## @return Normalized discrete-time SosSection.
+func bilinearAnalogBiquad(b2s: float, b1s: float, b0s: float, a2s: float, a1s: float, a0s: float) -> SosSection {
+    k = 2.0
+    k2 = 4.0
+    a0 = a2s * k2 + a1s * k + a0s
+    if abs(a0) < 1e-18 { a0 = 1e-18 }
+    b0 = (b2s * k2 + b1s * k + b0s) / a0
+    b1 = (2.0 * b0s - 2.0 * b2s * k2) / a0
+    b2 = (b2s * k2 - b1s * k + b0s) / a0
+    a1 = (2.0 * a0s - 2.0 * a2s * k2) / a0
+    a2 = (a2s * k2 - a1s * k + a0s) / a0
+    return SosSection(b0, b1, b2, a1, a2)
+}
+
+## Transform a normalized prototype conjugate pole pair (pr +/- j*pi) and optional imaginary zero pair (+/- j*wz) into digital SOS sections.
+##
+## @param pr Prototype pole real part (< 0 for stability).
+## @param pi Prototype pole imaginary part (>= 0; 0 for real pole).
+## @param hasZero True if prototype has finite imaginary zero pair at +/- j*wz.
+## @param wz Prototype imaginary zero frequency (used when hasZero is true).
+## @param ftype Filter type: "lowpass", "highpass", "bandpass", or "bandstop".
+## @param w1 Prewarped primary analog frequency 2*tan(pi*fc/sr).
+## @param w2 Prewarped upper analog frequency for bandpass/bandstop.
+## @param out Destination SosSection list.
+## @return nil
+func pushPrototypeSection(pr: float, pi: float, hasZero: bool, wz: float, ftype: str, w1: float, w2: float, out: List<SosSection>) -> nil {
+    isReal = abs(pi) < 1e-12
+    p2 = pr * pr + pi * pi
+    p1 = -2.0 * pr
+    z2 = wz * wz
+
+    if ftype == "lowpass" {
+        if isReal {
+            out.push(bilinearAnalogBiquad(0.0, 0.0, -pr * w1, 0.0, 1.0, -pr * w1))
+        } else if hasZero {
+            out.push(bilinearAnalogBiquad(1.0, 0.0, z2 * w1 * w1, 1.0, p1 * w1, p2 * w1 * w1))
+        } else {
+            out.push(bilinearAnalogBiquad(0.0, 0.0, p2 * w1 * w1, 1.0, p1 * w1, p2 * w1 * w1))
+        }
+        return
+    }
+    if ftype == "highpass" {
+        if isReal {
+            out.push(bilinearAnalogBiquad(0.0, 1.0, 0.0, 0.0, -pr, w1))
+        } else if hasZero {
+            out.push(bilinearAnalogBiquad(z2, 0.0, w1 * w1, p2, p1 * w1, w1 * w1))
+        } else {
+            out.push(bilinearAnalogBiquad(1.0, 0.0, 0.0, p2, p1 * w1, w1 * w1))
+        }
+        return
+    }
+
+    # Bandpass / bandstop using geometric center w0 and bandwidth bw
+    w02 = w1 * w2
+    bw = max(1e-6, w2 - w1)
+    if ftype == "bandpass" {
+        if isReal {
+            out.push(bilinearAnalogBiquad(0.0, bw, 0.0, 1.0, -pr * bw, w02))
+        } else {
+            # Split complex pole p = pr + j*pi into 2 quadratic factors in s: s^2 - p*bw*s + w02 = 0
+            # Solve discriminant d = (p*bw)^2 - 4*w02
+            ar = pr * bw
+            ai = pi * bw
+            dr = ar * ar - ai * ai - 4.0 * w02
+            di = 2.0 * ar * ai
+            dm = math.sqrt(dr * dr + di * di)
+            sr = math.sqrt(max(0.0, (dm + dr) * 0.5))
+            si = math.sqrt(max(0.0, (dm - dr) * 0.5))
+            if di < 0.0 { si = -si }
+            q1r = 0.5 * (ar + sr)
+            q1i = 0.5 * (ai + si)
+            q2r = 0.5 * (ar - sr)
+            q2i = 0.5 * (ai - si)
+            out.push(bilinearAnalogBiquad(0.0, bw, 0.0, 1.0, -2.0 * q1r, q1r * q1r + q1i * q1i))
+            out.push(bilinearAnalogBiquad(0.0, bw, 0.0, 1.0, -2.0 * q2r, q2r * q2r + q2i * q2i))
+        }
+        return
+    }
+    # Bandstop
+    if isReal {
+        out.push(bilinearAnalogBiquad(1.0, 0.0, w02, 1.0, bw / max(1e-6, -pr), w02))
+    } else {
+        # Invert pole p -> 1/p = (pr - j*pi) / p2
+        invR = pr / p2
+        invI = -pi / p2
+        ar = invR * bw
+        ai = invI * bw
+        dr = ar * ar - ai * ai - 4.0 * w02
+        di = 2.0 * ar * ai
+        dm = math.sqrt(dr * dr + di * di)
+        sr = math.sqrt(max(0.0, (dm + dr) * 0.5))
+        si = math.sqrt(max(0.0, (dm - dr) * 0.5))
+        if di < 0.0 { si = -si }
+        q1r = 0.5 * (ar + sr)
+        q1i = 0.5 * (ai + si)
+        q2r = 0.5 * (ar - sr)
+        q2i = 0.5 * (ai - si)
+        out.push(bilinearAnalogBiquad(1.0, 0.0, w02, 1.0, -2.0 * q1r, q1r * q1r + q1i * q1i))
+        out.push(bilinearAnalogBiquad(1.0, 0.0, w02, 1.0, -2.0 * q2r, q2r * q2r + q2i * q2i))
+    }
+}
+
+## Compute the passband reference digital frequency (in radians) for gain normalization.
+##
+## @param ftype Filter type ("lowpass", "highpass", "bandpass", "bandstop").
+## @param fc1 Primary cutoff frequency in Hz.
+## @param fc2 Upper cutoff frequency in Hz (for bandpass/bandstop).
+## @param sr Sampling rate in Hz.
+## @return Reference digital radian frequency in [0, pi].
+func passbandRefOmega(ftype: str, fc1: float, fc2: float, sr: int) -> float {
+    if ftype == "lowpass" || ftype == "bandstop" { return 0.0 }
+    if ftype == "highpass" { return AUDIO_PI }
+    fMid = math.sqrt(max(1.0, fc1 * max(fc1 + 1.0, fc2)))
+    return AUDIO_TAU * clampF(fMid, 1.0, float(sr) * 0.49) / float(sr)
+}
+
+## Design an Nth-order Butterworth IIR filter in second-order sections (SOS) form.
+##
+## @param order Filter order (>= 1, up to 12).
+## @param cutoffHz Cutoff frequency in Hz (lower edge for bandpass/bandstop).
+## @param sr Sampling rate in Hz (default 48000).
+## @param ftype Filter type: "lowpass", "highpass", "bandpass", or "bandstop" (default "lowpass").
+## @param highHz Upper cutoff frequency in Hz for bandpass/bandstop (default 0.0).
+## @return List of SosSection objects ready for sosfilt or sosfiltfilt.
+func butterworth(order: int, cutoffHz: float, sr: int = 48000, ftype: str = "lowpass", highHz: float = 0.0) -> List<SosSection> {
+    n = max(1, min(12, order))
+    srf = float(max(1, sr))
+    fc1 = clampF(cutoffHz, 1.0, srf * 0.49)
+    fc2 = clampF(highHz, fc1 + 1.0, srf * 0.495)
+    w1 = 2.0 * math.tan(AUDIO_PI * fc1 / srf)
+    w2 = 2.0 * math.tan(AUDIO_PI * fc2 / srf)
+    out = List<SosSection>()
+    pairs = n / 2
+    for k in range(pairs) {
+        theta = AUDIO_PI * (2.0 * float(k) + 1.0 + float(n)) / (2.0 * float(n))
+        pushPrototypeSection(math.cos(theta), math.sin(theta), false, 0.0, ftype, w1, w2, out)
+    }
+    if (n & 1) == 1 {
+        pushPrototypeSection(-1.0, 0.0, false, 0.0, ftype, w1, w2, out)
+    }
+    return normalizeSosGain(out, passbandRefOmega(ftype, fc1, fc2, sr), 1.0)
+}
+
+## Design an Nth-order Chebyshev Type I IIR filter (equiripple passband) in SOS form.
+##
+## @param order Filter order (>= 1, up to 12).
+## @param rippleDb Maximum passband ripple in dB (> 0, typically 0.5 to 3.0).
+## @param cutoffHz Passband edge frequency in Hz.
+## @param sr Sampling rate in Hz (default 48000).
+## @param ftype Filter type: "lowpass", "highpass", "bandpass", or "bandstop" (default "lowpass").
+## @param highHz Upper edge frequency in Hz for bandpass/bandstop (default 0.0).
+## @return List of SosSection objects.
+func chebyshev1(order: int, rippleDb: float, cutoffHz: float, sr: int = 48000, ftype: str = "lowpass", highHz: float = 0.0) -> List<SosSection> {
+    n = max(1, min(12, order))
+    rp = max(0.01, rippleDb)
+    eps = math.sqrt(math.pow(10.0, rp / 10.0) - 1.0)
+    invEps = 1.0 / eps
+    mu = math.log(invEps + math.sqrt(invEps * invEps + 1.0)) / float(n)
+    sh = 0.5 * (math.exp(mu) - math.exp(-mu))
+    ch = 0.5 * (math.exp(mu) + math.exp(-mu))
+    srf = float(max(1, sr))
+    fc1 = clampF(cutoffHz, 1.0, srf * 0.49)
+    fc2 = clampF(highHz, fc1 + 1.0, srf * 0.495)
+    w1 = 2.0 * math.tan(AUDIO_PI * fc1 / srf)
+    w2 = 2.0 * math.tan(AUDIO_PI * fc2 / srf)
+    out = List<SosSection>()
+    pairs = n / 2
+    for k in range(pairs) {
+        phi = AUDIO_PI * (2.0 * float(k) + 1.0) / (2.0 * float(n))
+        pushPrototypeSection(-sh * math.sin(phi), ch * math.cos(phi), false, 0.0, ftype, w1, w2, out)
+    }
+    if (n & 1) == 1 {
+        pushPrototypeSection(-sh, 0.0, false, 0.0, ftype, w1, w2, out)
+    }
+    dcTarget = 1.0
+    if (n & 1) == 0 && (ftype == "lowpass" || ftype == "highpass") {
+        dcTarget = 1.0 / math.sqrt(1.0 + eps * eps)
+    }
+    return normalizeSosGain(out, passbandRefOmega(ftype, fc1, fc2, sr), dcTarget)
+}
+
+## Design an Nth-order Chebyshev Type II IIR filter (monotonic passband, equiripple stopband) in SOS form.
+##
+## @param order Filter order (>= 1, up to 12).
+## @param stopAttenDb Minimum stopband attenuation in dB (typically 20 to 80).
+## @param cutoffHz Stopband edge frequency in Hz.
+## @param sr Sampling rate in Hz (default 48000).
+## @param ftype Filter type: "lowpass", "highpass", "bandpass", or "bandstop" (default "lowpass").
+## @param highHz Upper edge frequency in Hz for bandpass/bandstop (default 0.0).
+## @return List of SosSection objects.
+func chebyshev2(order: int, stopAttenDb: float, cutoffHz: float, sr: int = 48000, ftype: str = "lowpass", highHz: float = 0.0) -> List<SosSection> {
+    n = max(1, min(12, order))
+    rs = max(3.0, stopAttenDb)
+    eps = 1.0 / math.sqrt(math.pow(10.0, rs / 10.0) - 1.0)
+    invEps = 1.0 / eps
+    mu = math.log(invEps + math.sqrt(invEps * invEps + 1.0)) / float(n)
+    sh = 0.5 * (math.exp(mu) - math.exp(-mu))
+    ch = 0.5 * (math.exp(mu) + math.exp(-mu))
+    srf = float(max(1, sr))
+    fc1 = clampF(cutoffHz, 1.0, srf * 0.49)
+    fc2 = clampF(highHz, fc1 + 1.0, srf * 0.495)
+    w1 = 2.0 * math.tan(AUDIO_PI * fc1 / srf)
+    w2 = 2.0 * math.tan(AUDIO_PI * fc2 / srf)
+    out = List<SosSection>()
+    pairs = n / 2
+    for k in range(pairs) {
+        phi = AUDIO_PI * (2.0 * float(k) + 1.0) / (2.0 * float(n))
+        # Invert Chebyshev I pole
+        cr = -sh * math.sin(phi)
+        ci = ch * math.cos(phi)
+        mag2 = cr * cr + ci * ci
+        pr = cr / mag2
+        pi = -ci / mag2
+        wz = 1.0 / max(1e-6, abs(math.cos(phi)))
+        pushPrototypeSection(pr, abs(pi), true, wz, ftype, w1, w2, out)
+    }
+    if (n & 1) == 1 {
+        pushPrototypeSection(-1.0 / sh, 0.0, false, 0.0, ftype, w1, w2, out)
+    }
+    return normalizeSosGain(out, passbandRefOmega(ftype, fc1, fc2, sr), 1.0)
+}
+
+## Design an Nth-order Bessel-Thomson maximally flat group-delay IIR filter in SOS form.
+##
+## Uses tabulated normalized analog Bessel pole locations for orders 1 through 6 (clamped to [1, 6]).
+##
+## @param order Filter order in [1, 6].
+## @param cutoffHz Cutoff frequency in Hz.
+## @param sr Sampling rate in Hz (default 48000).
+## @param ftype Filter type: "lowpass", "highpass", "bandpass", or "bandstop" (default "lowpass").
+## @param highHz Upper cutoff frequency in Hz for bandpass/bandstop (default 0.0).
+## @return List of SosSection objects.
+func bessel(order: int, cutoffHz: float, sr: int = 48000, ftype: str = "lowpass", highHz: float = 0.0) -> List<SosSection> {
+    n = max(1, min(6, order))
+    srf = float(max(1, sr))
+    fc1 = clampF(cutoffHz, 1.0, srf * 0.49)
+    fc2 = clampF(highHz, fc1 + 1.0, srf * 0.495)
+    w1 = 2.0 * math.tan(AUDIO_PI * fc1 / srf)
+    w2 = 2.0 * math.tan(AUDIO_PI * fc2 / srf)
+    out = List<SosSection>()
+    if n == 1 {
+        pushPrototypeSection(-1.0, 0.0, false, 0.0, ftype, w1, w2, out)
+    } else if n == 2 {
+        pushPrototypeSection(-1.1016013, 0.6360098, false, 0.0, ftype, w1, w2, out)
+    } else if n == 3 {
+        pushPrototypeSection(-1.3226758, 0.0, false, 0.0, ftype, w1, w2, out)
+        pushPrototypeSection(-1.0474091, 0.9992644, false, 0.0, ftype, w1, w2, out)
+    } else if n == 4 {
+        pushPrototypeSection(-1.3700678, 0.4102497, false, 0.0, ftype, w1, w2, out)
+        pushPrototypeSection(-0.9952088, 1.2571057, false, 0.0, ftype, w1, w2, out)
+    } else if n == 5 {
+        pushPrototypeSection(-1.5023163, 0.0, false, 0.0, ftype, w1, w2, out)
+        pushPrototypeSection(-1.3808773, 0.7179096, false, 0.0, ftype, w1, w2, out)
+        pushPrototypeSection(-0.9576765, 1.4711243, false, 0.0, ftype, w1, w2, out)
+    } else {
+        pushPrototypeSection(-1.5714904, 0.3208964, false, 0.0, ftype, w1, w2, out)
+        pushPrototypeSection(-1.3818581, 0.9714719, false, 0.0, ftype, w1, w2, out)
+        pushPrototypeSection(-0.9306565, 1.6618633, false, 0.0, ftype, w1, w2, out)
+    }
+    return normalizeSosGain(out, passbandRefOmega(ftype, fc1, fc2, sr), 1.0)
+}
+
+## Design an Nth-order Elliptic (Cauer) IIR filter combining steep transition with passband and stopband ripple control.
+##
+## Places equiripple Chebyshev I poles together with finite stopband transmission zeros derived from the selectivity ratio.
+##
+## @param order Filter order (>= 1, up to 10).
+## @param rippleDb Passband ripple in dB (> 0).
+## @param stopAttenDb Stopband attenuation in dB (> rippleDb).
+## @param cutoffHz Cutoff frequency in Hz.
+## @param sr Sampling rate in Hz (default 48000).
+## @param ftype Filter type: "lowpass", "highpass", "bandpass", or "bandstop" (default "lowpass").
+## @param highHz Upper cutoff frequency in Hz for bandpass/bandstop (default 0.0).
+## @return List of SosSection objects.
+func elliptic(order: int, rippleDb: float, stopAttenDb: float, cutoffHz: float, sr: int = 48000, ftype: str = "lowpass", highHz: float = 0.0) -> List<SosSection> {
+    n = max(1, min(10, order))
+    rp = max(0.05, rippleDb)
+    rs = max(rp + 6.0, stopAttenDb)
+    ep = math.sqrt(math.pow(10.0, rp / 10.0) - 1.0)
+    es = math.sqrt(math.pow(10.0, rs / 10.0) - 1.0)
+    k1 = ep / es
+    # Selectivity factor from transition ratio
+    ws = max(1.08, math.pow(1.0 / max(1e-6, k1), 1.0 / float(n)))
+    invEp = 1.0 / ep
+    mu = math.log(invEp + math.sqrt(invEp * invEp + 1.0)) / float(n)
+    sh = 0.5 * (math.exp(mu) - math.exp(-mu))
+    ch = 0.5 * (math.exp(mu) + math.exp(-mu))
+    srf = float(max(1, sr))
+    fc1 = clampF(cutoffHz, 1.0, srf * 0.49)
+    fc2 = clampF(highHz, fc1 + 1.0, srf * 0.495)
+    w1 = 2.0 * math.tan(AUDIO_PI * fc1 / srf)
+    w2 = 2.0 * math.tan(AUDIO_PI * fc2 / srf)
+    out = List<SosSection>()
+    pairs = n / 2
+    for k in range(pairs) {
+        phi = AUDIO_PI * (2.0 * float(k) + 1.0) / (2.0 * float(n))
+        pr = -sh * math.sin(phi)
+        pi = ch * math.cos(phi)
+        wz = ws / max(0.05, abs(math.cos(phi)))
+        pushPrototypeSection(pr, pi, true, wz, ftype, w1, w2, out)
+    }
+    if (n & 1) == 1 {
+        pushPrototypeSection(-sh, 0.0, false, 0.0, ftype, w1, w2, out)
+    }
+    return normalizeSosGain(out, passbandRefOmega(ftype, fc1, fc2, sr), 1.0)
+}
+
+## Filter an AudioBuffer forward through a cascade of second-order sections (SOS).
+##
+## @param buf Input AudioBuffer.
+## @param sos List of SosSection descriptors.
+## @return Filtered AudioBuffer.
+func sosfilt(buf: AudioBuffer, sos: List<SosSection>) -> AudioBuffer {
+    if len(sos) == 0 { return buf.clone() }
+    sf = SosFilter(sos)
+    return sf.processBuffer(buf)
+}
+
+## Apply zero-phase forward-backward SOS filtering with odd-reflected boundary padding (matching scipy.signal.sosfiltfilt).
+##
+## Eliminates phase distortion while squaring the filter magnitude response.
+##
+## @param buf Input AudioBuffer.
+## @param sos List of SosSection descriptors.
+## @return Zero-phase filtered AudioBuffer.
+func sosfiltfilt(buf: AudioBuffer, sos: List<SosSection>) -> AudioBuffer {
+    if len(sos) == 0 || buf.frames == 0 { return buf.clone() }
+    frames = buf.frames
+    ch = buf.channels
+    padLen = min(frames - 1, max(12, 3 * (2 * len(sos) + 1)))
+    if padLen < 0 { padLen = 0 }
+    total = frames + 2 * padLen
+    out = buf.clone()
+    sf = SosFilter(sos)
+
+    for c in range(ch) {
+        # Build odd-reflected extended channel buffer
+        ext = listFill(total, 0.0)
+        x0 = buf.samples[c]
+        xEnd = buf.samples[(frames - 1) * ch + c]
+        for i in range(padLen) {
+            ext[i] = 2.0 * x0 - buf.samples[(padLen - i) * ch + c]
+        }
+        for i in range(frames) {
+            ext[padLen + i] = buf.samples[i * ch + c]
+        }
+        for i in range(padLen) {
+            ext[padLen + frames + i] = 2.0 * xEnd - buf.samples[(frames - 2 - i) * ch + c]
+        }
+        # Forward pass
+        sf.reset()
+        fwd = listFill(total, 0.0)
+        for i in range(total) {
+            fwd[i] = sf.processSample(ext[i])
+        }
+        # Backward pass
+        sf.reset()
+        bwd = listFill(total, 0.0)
+        i = total - 1
+        while i >= 0 {
+            bwd[i] = sf.processSample(fwd[i])
+            i -= 1
+        }
+        for f in range(frames) {
+            out.samples[f * ch + c] = bwd[padLen + f]
+        }
+    }
+    return out
+}
+
+## Filter an AudioBuffer with a general Direct Form II Transposed IIR/FIR rational transfer function B(z)/A(z).
+##
+## @param b Feedforward numerator coefficients [b0, b1, ...].
+## @param a Feedback denominator coefficients [a0, a1, ...] (a0 != 0).
+## @param buf Input AudioBuffer.
+## @return Filtered AudioBuffer.
+func lfilter(b: List<float>, a: List<float>, buf: AudioBuffer) -> AudioBuffer {
+    if len(b) == 0 || len(a) == 0 { return buf.clone() }
+    a0 = a[0]
+    if abs(a0) < 1e-18 { a0 = 1.0 }
+    nb = len(b)
+    na = len(a)
+    nOrder = max(nb, na)
+    bn = listFill(nOrder, 0.0)
+    an = listFill(nOrder, 0.0)
+    for i in range(nb) { bn[i] = b[i] / a0 }
+    for i in range(na) { an[i] = a[i] / a0 }
+
+    out = buf.clone()
+    ch = buf.channels
+    frames = buf.frames
+    for c in range(ch) {
+        z = listFill(max(1, nOrder), 0.0)
+        for f in range(frames) {
+            idx = f * ch + c
+            x = buf.samples[idx]
+            y = bn[0] * x + z[0]
+            for k in range(nOrder - 1) {
+                z[k] = bn[k + 1] * x - an[k + 1] * y + z[k + 1]
+            }
+            if nOrder > 0 { z[nOrder - 1] = 0.0 }
+            out.samples[idx] = y
+        }
+    }
+    return out
+}
+
+## Design a linear-phase windowed-sinc FIR filter kernel (matching scipy.signal.firwin).
+##
+## Supports Hann, Hamming, Blackman, and Kaiser windows across lowpass, highpass, bandpass, and bandstop modes.
+##
+## @param taps Number of FIR filter taps (odd preferred for highpass/bandstop).
+## @param cutoffHz Primary cutoff frequency in Hz.
+## @param sr Sampling rate in Hz (default 48000).
+## @param window Window name: "hann", "hamming", "blackman", or "kaiser" (default "hann").
+## @param passZero True for lowpass/bandstop, false for highpass/bandpass (default true).
+## @param highHz Optional upper cutoff frequency in Hz for bandpass/bandstop (default 0.0).
+## @param kaiserBeta Shape parameter beta for Kaiser window (default 5.0).
+## @return Normalized FIR impulse response kernel of length taps.
+func firwin(taps: int, cutoffHz: float, sr: int = 48000, window: str = "hann", passZero: bool = true, highHz: float = 0.0, kaiserBeta: float = 5.0) -> List<float> {
+    m = max(3, taps)
+    if !passZero && (m & 1) == 0 { m += 1 }
+    srf = float(max(1, sr))
+    fc1 = clampF(cutoffHz, 1.0, srf * 0.49) / srf
+    fc2 = 0.0
+    if highHz > cutoffHz {
+        fc2 = clampF(highHz, cutoffHz + 1.0, srf * 0.495) / srf
+    }
+    half = float(m - 1) * 0.5
+    denomI0 = besselI0(kaiserBeta)
+    h = listFill(m, 0.0)
+
+    for i in range(m) {
+        n = float(i) - half
+        # Ideal lowpass impulse response
+        v = 0.0
+        if fc2 > 0.0 {
+            s1 = 2.0 * fc1
+            if abs(n) > 1e-12 { s1 = math.sin(AUDIO_TAU * fc1 * n) / (AUDIO_PI * n) }
+            s2 = 2.0 * fc2
+            if abs(n) > 1e-12 { s2 = math.sin(AUDIO_TAU * fc2 * n) / (AUDIO_PI * n) }
+            if passZero {
+                # Bandstop: delta - (lp2 - lp1)
+                d = 0.0
+                if abs(n) < 1e-12 { d = 1.0 }
+                v = d - (s2 - s1)
+            } else {
+                # Bandpass: lp2 - lp1
+                v = s2 - s1
+            }
+        } else {
+            lp = 2.0 * fc1
+            if abs(n) > 1e-12 { lp = math.sin(AUDIO_TAU * fc1 * n) / (AUDIO_PI * n) }
+            if passZero {
+                v = lp
+            } else {
+                d = 0.0
+                if abs(n) < 1e-12 { d = 1.0 }
+                v = d - lp
+            }
+        }
+        # Window weighting
+        frac = float(i) / float(m - 1)
+        w = 1.0
+        if window == "hamming" {
+            w = 0.54 - 0.46 * math.cos(AUDIO_TAU * frac)
+        } else if window == "blackman" {
+            w = 0.42 - 0.5 * math.cos(AUDIO_TAU * frac) + 0.08 * math.cos(2.0 * AUDIO_TAU * frac)
+        } else if window == "kaiser" {
+            t = 2.0 * frac - 1.0
+            arg = max(0.0, 1.0 - t * t)
+            w = besselI0(kaiserBeta * math.sqrt(arg)) / denomI0
+        } else {
+            w = 0.5 * (1.0 - math.cos(AUDIO_TAU * frac))
+        }
+        h[i] = v * w
+    }
+
+    # Normalize gain at passband reference frequency
+    refFreq = 0.0
+    if !passZero && fc2 <= 0.0 { refFreq = 0.5 }
+    else if !passZero && fc2 > 0.0 { refFreq = 0.5 * (fc1 + fc2) }
+    reSum = 0.0
+    imSum = 0.0
+    for i in range(m) {
+        ang = AUDIO_TAU * refFreq * (float(i) - half)
+        reSum += h[i] * math.cos(ang)
+        imSum -= h[i] * math.sin(ang)
+    }
+    mag = math.sqrt(reSum * reSum + imSum * imSum)
+    if mag > 1e-12 {
+        for i in range(m) { h[i] = h[i] / mag }
+    }
+    return h
+}
+
+## Analytic signal container returned by hilbert(), holding real and quadrature (Hilbert) components.
+class AnalyticSignal {
+    real: List<float>
+    imag: List<float>
+    sampleRate: int
+
+    ## Construct an AnalyticSignal from real and imaginary sample lists.
+    ##
+    ## @param real Real signal samples.
+    ## @param imag Quadrature (90-degree shifted) imaginary samples.
+    ## @param sampleRate Sampling rate in Hz.
+    func init(real: List<float>, imag: List<float>, sampleRate: int) {
+        this.real = real
+        this.imag = imag
+        this.sampleRate = sampleRate
+    }
+
+    ## Compute the instantaneous amplitude envelope sqrt(re^2 + im^2) at every sample.
+    ##
+    ## @return List of non-negative envelope amplitudes.
+    func envelope() -> List<float> {
+        n = len(this.real)
+        env = listFill(n, 0.0)
+        for i in range(n) {
+            r = this.real[i]
+            im = this.imag[i]
+            env[i] = math.sqrt(r * r + im * im)
+        }
+        return env
+    }
+
+    ## Compute instantaneous unwrapped phase in radians at every sample.
+    ##
+    ## @return List of unwrapped phase angles in radians.
+    func phase() -> List<float> {
+        n = len(this.real)
+        ph = listFill(n, 0.0)
+        if n == 0 { return ph }
+        prev = math.atan2(this.imag[0], this.real[0])
+        ph[0] = prev
+        offset = 0.0
+        for i in range(1, n) {
+            cur = math.atan2(this.imag[i], this.real[i])
+            diff = cur - prev
+            if diff > AUDIO_PI { offset -= AUDIO_TAU }
+            else if diff < -AUDIO_PI { offset += AUDIO_TAU }
+            ph[i] = cur + offset
+            prev = cur
+        }
+        return ph
+    }
+
+    ## Compute instantaneous frequency in Hz from the derivative of unwrapped analytic phase.
+    ##
+    ## @return List of instantaneous frequencies in Hz (length max(0, N - 1)).
+    func instantaneousFrequency() -> List<float> {
+        ph = this.phase()
+        n = len(ph)
+        if n <= 1 { return List<float>() }
+        out = listFill(n - 1, 0.0)
+        scale = float(this.sampleRate) / AUDIO_TAU
+        for i in range(n - 1) {
+            out[i] = (ph[i + 1] - ph[i]) * scale
+        }
+        return out
+    }
+}
+
+## Compute the discrete analytic signal via FFT Hilbert transform (matching scipy.signal.hilbert).
+##
+## @param buf Input AudioBuffer (mixed to mono if multi-channel).
+## @return AnalyticSignal providing envelope(), phase(), and instantaneousFrequency().
+func hilbert(buf: AudioBuffer) -> AnalyticSignal {
+    mono = buf.toMono()
+    n = mono.frames
+    if n == 0 { return AnalyticSignal(List<float>(), List<float>(), buf.sampleRate) }
+    fftN = 1
+    while fftN < n { fftN = fftN * 2 }
+    re = listFill(fftN, 0.0)
+    im = listFill(fftN, 0.0)
+    for i in range(n) { re[i] = mono.samples[i] }
+    audioFftInPlace(re, im, false)
+    half = fftN / 2
+    for k in range(1, half) {
+        re[k] = re[k] * 2.0
+        im[k] = im[k] * 2.0
+    }
+    for k in range(half + 1, fftN) {
+        re[k] = 0.0
+        im[k] = 0.0
+    }
+    audioFftInPlace(re, im, true)
+    outRe = listFill(n, 0.0)
+    outIm = listFill(n, 0.0)
+    for i in range(n) {
+        outRe[i] = re[i]
+        outIm[i] = im[i]
+    }
+    return AnalyticSignal(outRe, outIm, buf.sampleRate)
+}
+
+## Compute 1D linear convolution of two float sequences with mode "full", "same", or "valid".
+##
+## @param a First input sequence.
+## @param b Second input sequence.
+## @param mode Output sizing mode: "full", "same", or "valid" (default "full").
+## @return Convolved sequence.
+func convolve(a: List<float>, b: List<float>, mode: str = "full") -> List<float> {
+    na = len(a)
+    nb = len(b)
+    if na == 0 || nb == 0 { return List<float>() }
+    fullLen = na + nb - 1
+    full = listFill(fullLen, 0.0)
+    for i in range(na) {
+        ai = a[i]
+        for j in range(nb) {
+            full[i + j] += ai * b[j]
+        }
+    }
+    if mode == "same" {
+        start = (nb - 1) / 2
+        out = listFill(na, 0.0)
+        for i in range(na) { out[i] = full[start + i] }
+        return out
+    }
+    if mode == "valid" {
+        vLen = max(0, max(na, nb) - min(na, nb) + 1)
+        start = min(na, nb) - 1
+        out = listFill(vLen, 0.0)
+        for i in range(vLen) { out[i] = full[start + i] }
+        return out
+    }
+    return full
+}
+
+## Perform fast overlap-add partitioned FFT convolution of an AudioBuffer with an impulse response (IR).
+##
+## Scales cleanly to long acoustic room impulse responses in O(N log B) time.
+##
+## @param buf Input AudioBuffer.
+## @param ir Impulse response AudioBuffer (mono or matching channel count).
+## @param blockSize Partition block size in samples (power of 2, default 1024).
+## @return Convolved AudioBuffer of length buf.frames + ir.frames - 1.
+func fftConvolve(buf: AudioBuffer, ir: AudioBuffer, blockSize: int = 1024) -> AudioBuffer {
+    if buf.frames == 0 || ir.frames == 0 { return buf.clone() }
+    bs = 64
+    while bs < blockSize { bs = bs * 2 }
+    fftN = bs * 2
+    outFrames = buf.frames + ir.frames - 1
+    ch = buf.channels
+    outSamples = listFill(outFrames * ch, 0.0)
+
+    nIrParts = (ir.frames + bs - 1) / bs
+    nSigBlocks = (buf.frames + bs - 1) / bs
+
+    for c in range(ch) {
+        irCh = min(c, ir.channels - 1)
+        # Precompute FFT of every IR partition
+        irReParts = List<List<float>>()
+        irImParts = List<List<float>>()
+        for p in range(nIrParts) {
+            rP = listFill(fftN, 0.0)
+            iP = listFill(fftN, 0.0)
+            base = p * bs
+            lim = min(bs, ir.frames - base)
+            for i in range(lim) {
+                rP[i] = ir.samples[(base + i) * ir.channels + irCh]
+            }
+            audioFftInPlace(rP, iP, false)
+            irReParts.push(rP)
+            irImParts.push(iP)
+        }
+        # Overlap-add every input block against every IR partition
+        for blk in range(nSigBlocks) {
+            xRe = listFill(fftN, 0.0)
+            xIm = listFill(fftN, 0.0)
+            xBase = blk * bs
+            xLim = min(bs, buf.frames - xBase)
+            for i in range(xLim) {
+                xRe[i] = buf.samples[(xBase + i) * ch + c]
+            }
+            audioFftInPlace(xRe, xIm, false)
+            for p in range(nIrParts) {
+                hRe = irReParts[p]
+                hIm = irImParts[p]
+                yRe = listFill(fftN, 0.0)
+                yIm = listFill(fftN, 0.0)
+                for k in range(fftN) {
+                    yRe[k] = xRe[k] * hRe[k] - xIm[k] * hIm[k]
+                    yIm[k] = xRe[k] * hIm[k] + xIm[k] * hRe[k]
+                }
+                audioFftInPlace(yRe, yIm, true)
+                outBase = (blk + p) * bs
+                writeLim = min(fftN, outFrames - outBase)
+                for i in range(writeLim) {
+                    outSamples[(outBase + i) * ch + c] += yRe[i]
+                }
+            }
+        }
+    }
+    return AudioBuffer(outFrames, ch, buf.sampleRate, outSamples)
+}
+
+# ==================== Fluent AudioBuffer Scientific Filtering Receivers ====================
+
+## Apply forward SOS filtering directly to an AudioBuffer.
+##
+## @param sos Cascade of SosSection descriptors.
+## @return Filtered AudioBuffer.
+func AudioBuffer.sosfilt(sos: List<SosSection>) -> AudioBuffer {
+    return sosfilt(this, sos)
+}
+
+## Apply zero-phase forward-backward SOS filtering directly to an AudioBuffer.
+##
+## @param sos Cascade of SosSection descriptors.
+## @return Zero-phase filtered AudioBuffer.
+func AudioBuffer.sosfiltfilt(sos: List<SosSection>) -> AudioBuffer {
+    return sosfiltfilt(this, sos)
+}
+
+## Apply general rational IIR/FIR filtering directly to an AudioBuffer.
+##
+## @param b Feedforward numerator coefficients.
+## @param a Feedback denominator coefficients.
+## @return Filtered AudioBuffer.
+func AudioBuffer.lfilter(b: List<float>, a: List<float>) -> AudioBuffer {
+    return lfilter(b, a, this)
+}
+
+## Apply an FIR kernel directly to an AudioBuffer.
+##
+## @param kernel FIR impulse response weights.
+## @return Filtered AudioBuffer.
+func AudioBuffer.fir(kernel: List<float>) -> AudioBuffer {
+    return applyFir(this, kernel)
+}
+
+## Compute the Hilbert analytic signal of an AudioBuffer.
+##
+## @return AnalyticSignal with envelope(), phase(), and instantaneousFrequency().
+func AudioBuffer.hilbert() -> AnalyticSignal {
+    return hilbert(this)
+}
+
+## Convolve an AudioBuffer with an impulse response via fast partitioned FFT convolution.
+##
+## @param ir Impulse response AudioBuffer.
+## @param blockSize FFT partition size (default 1024).
+## @return Convolved AudioBuffer.
+func AudioBuffer.fftConvolve(ir: AudioBuffer, blockSize: int = 1024) -> AudioBuffer {
+    return fftConvolve(this, ir, blockSize)
+}

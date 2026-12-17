@@ -31,38 +31,80 @@ const MODULE_META = [
   {
     file: "buffer.up",
     id: "buffer",
-    title: "Audio Buffers",
-    description: "Interleaved multi-channel PCM container, mixing, panning, loudness, fades, and resampling.",
+    title: "Audio Buffers & Loudness",
+    description: "Interleaved multi-channel PCM container, AudioArray (NdArray interop), ITU-R BS.1770-4 LUFS metering, SNR/THD, resampling, and fluent buffer receivers.",
   },
   {
-    file: "synth.up",
-    id: "synth",
-    title: "Synthesis",
-    description: "PolyBLEP oscillators, FM synthesis, Karplus-Strong plucked strings, white noise, and ADSR envelopes.",
-  },
-  {
-    file: "filter.up",
-    id: "filter",
-    title: "Filters",
-    description: "RBJ Biquad IIR sections, 4 pole Moog ladder lowpass, windowed-sinc FIR kernels, DC block, and pre-emphasis.",
-  },
-  {
-    file: "dsp.up",
-    id: "dsp",
-    title: "Spectral DSP",
-    description: "Hann and Hamming windows, in-place radix 2 FFT/IFFT, STFT, Mel spectrograms, MFCC, pitch detection, and SVG waveforms.",
-  },
-  {
-    file: "fx.up",
-    id: "fx",
-    title: "Studio Effects",
-    description: "Delay, Schroeder reverb, LFO chorus, dynamic compressor, peak limiter, saturation, bitcrusher, and multi-track mixer.",
+    file: "codec_flac.up",
+    id: "codec_flac",
+    title: "FLAC Lossless Codec",
+    description: "Pure-up RFC 9639 FLAC lossless audio encoder and decoder with CRC-8/CRC-16, fixed/LPC predictors, and Rice entropy coding.",
   },
   {
     file: "codec.up",
     id: "codec",
-    title: "Audio Codecs",
-    description: "RIFF WAV (16 bit PCM and 32 bit IEEE float), Sun/NeXT AU, and lossless delta plus zlib .upaud codecs.",
+    title: "Audio Codecs & Streaming I/O",
+    description: "RIFF WAV (8/16/24 bit PCM and 32 bit IEEE float), AIFF, Sun/NeXT AU, lossless .upaud, unified decodeAudio/loadAudio/saveAudio, and streaming AudioReader/AudioWriter.",
+  },
+  {
+    file: "synth.up",
+    id: "synth",
+    title: "Synthesis & Music Theory",
+    description: "PolyBLEP oscillators, FM/Wavetable/Additive/Granular/Karplus-Strong synths, ADSR/AHDSR envelopes, LFO modulation, and scale/chord/tempo helpers.",
+  },
+  {
+    file: "filter.up",
+    id: "filter",
+    title: "Filters & Parametric EQ",
+    description: "RBJ Biquad IIR sections, SosSection/SosFilter cascades, Cytomic TPT SvfFilter, multi-band ParametricEq, 4 pole Moog ladder, FIR, DC block, and pre/de-emphasis.",
+  },
+  {
+    file: "filter_design.up",
+    id: "filter_design",
+    title: "Scientific Filter Design & Convolution",
+    description: "Butterworth, Chebyshev1/2, Bessel, and Elliptic SOS design, sosfilt/sosfiltfilt, lfilter, firwin (Hann/Hamming/Blackman/Kaiser), Hilbert analytic signal, and partitioned FFT convolution.",
+  },
+  {
+    file: "dsp.up",
+    id: "dsp",
+    title: "Spectral DSP & Reconstruction",
+    description: "Hann/Hamming/Blackman/Kaiser windows, radix 2 FFT/IFFT, complex STFT and COLA-verified ISTFT, Fast Griffin-Lim, Slaney/HTK Mel filterbanks, MFCC plus deltas, and SVG renderers.",
+  },
+  {
+    file: "mir.up",
+    id: "mir",
+    title: "MIR & Pitch Analysis",
+    description: "Constant-Q Transform, chromaStft, spectral descriptors, onset detection, tempo and beat tracking, HPSS source separation, phase-vocoder timeStretch/pitchShift, YIN/pYIN, VAD, and splitSilence.",
+  },
+  {
+    file: "fx.up",
+    id: "fx",
+    title: "Core Studio Effects",
+    description: "Delay, Schroeder reverb, LFO chorus, flanger, compressor, limiter, distortion, bitcrusher, and multi-track AudioMixer.",
+  },
+  {
+    file: "fx_studio.up",
+    id: "fx_studio",
+    title: "Mastering & Spatial FX",
+    description: "Sidechain/lookahead Compressor, MultibandCompressor, true-peak Limiter, NoiseGate, DeEsser, Phaser, M/S StereoWidener, TubeSaturation, FdnReverb, ConvolutionReverb, and fluent FX receivers.",
+  },
+  {
+    file: "pipeline.up",
+    id: "pipeline",
+    title: "Lazy Pipelines & AudioGraph",
+    description: "Single-pass cache-resident lazy block-fused DspChain (buf.lazy()) with zero intermediate full-buffer allocations and modular DAG AudioGraph routing.",
+  },
+  {
+    file: "parallel.up",
+    id: "parallel",
+    title: "upflow Parallelism & Streaming",
+    description: "Multi-core AudioFlowPool and AudioFlowGroup backed by up/down OS threads and Pipe queues, parallel STFT/ISTFT/batch/stem mixing, and cooperative side-routine streaming.",
+  },
+  {
+    file: "reactive.up",
+    id: "reactive",
+    title: "Reactive Automation & Metering",
+    description: "Watched DSP parameters (WatchParam / .stream() / .subscribe()), zipper-free linear/exponential ParamSmoother, ReactiveDspProcessor, and live AudioMeter streams.",
   },
 ];
 
@@ -143,10 +185,13 @@ function parseUpFile(filePath, moduleId) {
 
     const constMatch = braceDepth === 0 ? line.match(/^const\s+([A-Za-z_][A-Za-z0-9_]*)\s*:\s*([^=]+?)\s*=\s*(.+)$/) : null;
     const classMatch = braceDepth === 0 ? line.match(/^(class|struct|enum)\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{/) : null;
-    const topFuncMatch = braceDepth === 0 ? line.match(/^func\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)(?:\s*->\s*([^\s{]+))?\s*\{/) : null;
+    const topFuncMatch =
+      braceDepth === 0
+        ? line.match(/^(?:side\s+)?func\s+([A-Za-z_][A-Za-z0-9_<>,.\s]*?)\s*\((.*)\)(?:\s*->\s*([^\s{=>]+))?\s*(?:\{|=>)/)
+        : null;
     const methodMatch =
       currentClass && braceDepth === 1
-        ? line.match(/^\s+func\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)(?:\s*->\s*([^\s{]+))?\s*\{/)
+        ? line.match(/^\s+func\s+([A-Za-z_][A-Za-z0-9_]*)\s*\((.*)\)(?:\s*->\s*([^\s{=>]+))?\s*(?:\{|=>)/)
         : null;
 
     if (constMatch) {

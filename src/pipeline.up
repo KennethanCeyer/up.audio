@@ -1,0 +1,756 @@
+# up.audio: Lazy block-fused DSP pipelines (DspChain) and modular node-based AudioGraph
+
+import math
+import AudioBuffer, audioNew, AUDIO_PI, AUDIO_TAU, dbToLinear, linearToDb, clampF from buffer
+import BiquadFilter, SosSection, SvfFilter, ParametricEq, biquadLowpass, biquadHighpass, biquadBandpass, biquadNotch, biquadPeaking, biquadLowShelf, biquadHighShelf from filter
+import oscSine, oscSaw, oscSquare, oscTriangle from synth
+import spectralCentroid from dsp
+
+## Descriptor for a single fused stage inside a lazy DspChain pipeline.
+class DspStage {
+    kind: int
+    p0: float
+    p1: float
+    p2: float
+    p3: float
+    p4: float
+    s0: str
+
+    ## Construct a DspStage descriptor.
+    ##
+    ## @param kind Stage opcode (1=gain, 2=pan, 3=biquad, 4=waveshaper, 5=compress, 6=limiter, 7=delay, 8=reverb).
+    ## @param p0 Primary parameter (e.g. gain, pan, b0, drive, thresholdDb, ceilingDb, delaySec, roomSize).
+    ## @param p1 Secondary parameter (e.g. b1, mix, ratio, feedback, damping).
+    ## @param p2 Third parameter (e.g. b2, attackMs, mix, wet).
+    ## @param p3 Fourth parameter (e.g. a1, releaseMs).
+    ## @param p4 Fifth parameter (e.g. a2, makeupDb).
+    ## @param s0 Optional mode string (e.g. waveshaper curve).
+    func init(kind: int, p0: float, p1: float, p2: float, p3: float, p4: float, s0: str) {
+        this.kind = kind
+        this.p0 = p0
+        this.p1 = p1
+        this.p2 = p2
+        this.p3 = p3
+        this.p4 = p4
+        this.s0 = s0
+    }
+}
+
+## Lazy block-fused DSP pipeline executing chained processors in a single cache-resident block pass with zero intermediate full-buffer allocations.
+class DspChain {
+    source: AudioBuffer
+    blockSize: int
+    stages: List<DspStage>
+
+    ## Construct a DspChain bound to a source AudioBuffer and processing block size.
+    ##
+    ## @param source Source AudioBuffer.
+    ## @param blockSize Cache-resident block size in frames (default 512).
+    func init(source: AudioBuffer, blockSize: int = 512) {
+        this.source = source
+        this.blockSize = max(32, blockSize)
+        this.stages = List<DspStage>()
+    }
+
+    ## Return the number of fused DSP stages currently queued in this lazy chain.
+    ##
+    ## @return Stage count.
+    func stageCount() -> int {
+        return len(this.stages)
+    }
+
+    ## Queue linear gain multiplication in the fused block pass.
+    ##
+    ## @param factor Linear gain multiplier.
+    ## @return This DspChain for fluent chaining.
+    func gain(factor: float) -> DspChain {
+        this.stages.push(DspStage(1, factor, 0.0, 0.0, 0.0, 0.0, ""))
+        return this
+    }
+
+    ## Queue decibel gain adjustment in the fused block pass.
+    ##
+    ## @param db Gain in decibels.
+    ## @return This DspChain for fluent chaining.
+    func gainDb(db: float) -> DspChain {
+        return this.gain(dbToLinear(db))
+    }
+
+    ## Queue equal-power stereo panning (-1.0 left, 0.0 center, +1.0 right) in the fused block pass.
+    ##
+    ## @param position Pan position in [-1.0, 1.0].
+    ## @return This DspChain for fluent chaining.
+    func pan(position: float = 0.0) -> DspChain {
+        this.stages.push(DspStage(2, clampF(position, -1.0, 1.0), 0.0, 0.0, 0.0, 0.0, ""))
+        return this
+    }
+
+    ## Queue a pre-computed BiquadFilter section into the fused block pass.
+    ##
+    ## @param bq BiquadFilter coefficients.
+    ## @return This DspChain for fluent chaining.
+    func biquad(bq: BiquadFilter) -> DspChain {
+        this.stages.push(DspStage(3, bq.b0, bq.b1, bq.b2, bq.a1, bq.a2, ""))
+        return this
+    }
+
+    ## Queue an entire cascade of SosSection IIR filters into the fused block pass.
+    ##
+    ## @param sections List of SosSection descriptors.
+    ## @return This DspChain for fluent chaining.
+    func sos(sections: List<SosSection>) -> DspChain {
+        for i in range(len(sections)) {
+            s = sections[i]
+            this.stages.push(DspStage(3, s.b0, s.b1, s.b2, s.a1, s.a2, ""))
+        }
+        return this
+    }
+
+    ## Queue a second-order RBJ lowpass filter into the fused block pass.
+    ##
+    ## @param cutoffHz Cutoff frequency in Hz.
+    ## @param q Quality factor (default 0.707).
+    ## @return This DspChain for fluent chaining.
+    func lowpass(cutoffHz: float, q: float = 0.70710678) -> DspChain {
+        return this.biquad(biquadLowpass(cutoffHz, q, this.source.sampleRate))
+    }
+
+    ## Queue a second-order RBJ highpass filter into the fused block pass.
+    ##
+    ## @param cutoffHz Cutoff frequency in Hz.
+    ## @param q Quality factor (default 0.707).
+    ## @return This DspChain for fluent chaining.
+    func highpass(cutoffHz: float, q: float = 0.70710678) -> DspChain {
+        return this.biquad(biquadHighpass(cutoffHz, q, this.source.sampleRate))
+    }
+
+    ## Queue a second-order RBJ bandpass filter into the fused block pass.
+    ##
+    ## @param centerHz Center frequency in Hz.
+    ## @param q Quality factor (default 1.0).
+    ## @return This DspChain for fluent chaining.
+    func bandpass(centerHz: float, q: float = 1.0) -> DspChain {
+        return this.biquad(biquadBandpass(centerHz, q, this.source.sampleRate))
+    }
+
+    ## Queue a second-order RBJ notch filter into the fused block pass.
+    ##
+    ## @param centerHz Notch frequency in Hz.
+    ## @param q Quality factor (default 4.0).
+    ## @return This DspChain for fluent chaining.
+    func notch(centerHz: float, q: float = 4.0) -> DspChain {
+        return this.biquad(biquadNotch(centerHz, q, this.source.sampleRate))
+    }
+
+    ## Queue a peaking bell EQ filter into the fused block pass.
+    ##
+    ## @param centerHz Center frequency in Hz.
+    ## @param gainDb Gain in dB.
+    ## @param q Quality factor (default 1.0).
+    ## @return This DspChain for fluent chaining.
+    func peaking(centerHz: float, gainDb: float, q: float = 1.0) -> DspChain {
+        return this.biquad(biquadPeaking(centerHz, q, gainDb, this.source.sampleRate))
+    }
+
+    ## Queue nonlinear waveshaping saturation into the fused block pass.
+    ##
+    ## @param drive Pre-shaper input drive (default 2.0).
+    ## @param curve Shaping curve: "tanh", "softclip", "hardclip", or "foldback" (default "tanh").
+    ## @param mix Wet/dry mix in [0.0, 1.0] (default 1.0).
+    ## @return This DspChain for fluent chaining.
+    func waveshaper(drive: float = 2.0, curve: str = "tanh", mix: float = 1.0) -> DspChain {
+        this.stages.push(DspStage(4, max(0.1, drive), clampF(mix, 0.0, 1.0), 0.0, 0.0, 0.0, curve))
+        return this
+    }
+
+    ## Queue dynamic range compression into the fused block pass.
+    ##
+    ## @param thresholdDb Threshold in dBFS (default -18.0).
+    ## @param ratio Compression ratio >= 1.0 (default 4.0).
+    ## @param attackMs Attack time in ms (default 10.0).
+    ## @param releaseMs Release time in ms (default 100.0).
+    ## @param makeupDb Makeup gain in dB (default 0.0).
+    ## @return This DspChain for fluent chaining.
+    func compress(thresholdDb: float = -18.0, ratio: float = 4.0, attackMs: float = 10.0, releaseMs: float = 100.0, makeupDb: float = 0.0) -> DspChain {
+        this.stages.push(DspStage(5, thresholdDb, max(1.0, ratio), max(0.1, attackMs), max(1.0, releaseMs), makeupDb, ""))
+        return this
+    }
+
+    ## Queue brickwall ceiling limiting into the fused block pass.
+    ##
+    ## @param ceilingDb Ceiling in dBFS (default -1.0).
+    ## @return This DspChain for fluent chaining.
+    func limiter(ceilingDb: float = -1.0) -> DspChain {
+        this.stages.push(DspStage(6, dbToLinear(ceilingDb), 0.0, 0.0, 0.0, 0.0, ""))
+        return this
+    }
+
+    ## Queue feedback delay line processing into the fused block pass.
+    ##
+    ## @param delaySec Delay time in seconds (default 0.25).
+    ## @param feedback Feedback amount in [0.0, 0.95] (default 0.35).
+    ## @param mix Wet mix in [0.0, 1.0] (default 0.3).
+    ## @return This DspChain for fluent chaining.
+    func delay(delaySec: float = 0.25, feedback: float = 0.35, mix: float = 0.3) -> DspChain {
+        this.stages.push(DspStage(7, max(0.001, delaySec), clampF(feedback, 0.0, 0.95), clampF(mix, 0.0, 1.0), 0.0, 0.0, ""))
+        return this
+    }
+
+    ## Queue lightweight Schroeder/comb reverb into the fused block pass.
+    ##
+    ## @param roomSize Feedback decay in [0.1, 0.95] (default 0.6).
+    ## @param damping High-frequency damping in [0.0, 0.9] (default 0.3).
+    ## @param wet Wet mix in [0.0, 1.0] (default 0.25).
+    ## @return This DspChain for fluent chaining.
+    func reverb(roomSize: float = 0.6, damping: float = 0.3, wet: float = 0.25) -> DspChain {
+        this.stages.push(DspStage(8, clampF(roomSize, 0.1, 0.95), clampF(damping, 0.0, 0.9), clampF(wet, 0.0, 1.0), 0.0, 0.0, ""))
+        return this
+    }
+
+    ## Execute all queued stages in a single block-by-block streaming pass with zero intermediate full-buffer allocations.
+    ##
+    ## @return Final materialized AudioBuffer.
+    func collect() -> AudioBuffer {
+        frames = this.source.frames
+        inCh = this.source.channels
+        sr = this.source.sampleRate
+        nStages = len(this.stages)
+        if frames == 0 || nStages == 0 { return this.source.clone() }
+
+        # Determine if any pan stage upgrades mono to stereo
+        outCh = inCh
+        for s in range(nStages) {
+            if this.stages[s].kind == 2 && outCh == 1 { outCh = 2 }
+        }
+
+        outSamples = listFill(frames * outCh, 0.0)
+        bs = min(this.blockSize, frames)
+        blk = listFill(bs * outCh, 0.0)
+
+        # Allocate compact per-stage persistent DSP states (tiny O(1) or delay-line state, never full-buffer copies)
+        bqZ1 = listFill(nStages * outCh, 0.0)
+        bqZ2 = listFill(nStages * outCh, 0.0)
+        compEnv = listFill(nStages, 0.0)
+        delayBufs = List<List<float>>()
+        delayPos = listFill(nStages * outCh, 0)
+        delayLens = listFill(nStages, 1)
+        revLp = listFill(nStages * outCh, 0.0)
+
+        for s in range(nStages) {
+            st = this.stages[s]
+            if st.kind == 7 {
+                dLen = max(1, int(math.round(st.p0 * float(sr))))
+                delayLens[s] = dLen
+                delayBufs.push(listFill(dLen * outCh, 0.0))
+            } else if st.kind == 8 {
+                dLen = max(16, int(math.round(0.037 * float(sr))))
+                delayLens[s] = dLen
+                delayBufs.push(listFill(dLen * outCh, 0.0))
+            } else {
+                delayBufs.push(List<float>())
+            }
+        }
+
+        # Single fused block-by-block pass
+        pos = 0
+        while pos < frames {
+            curLen = min(bs, frames - pos)
+            # Load source block into cache-resident scratch buffer
+            if inCh == outCh {
+                cnt = curLen * outCh
+                base = pos * outCh
+                for i in range(cnt) { blk[i] = this.source.samples[base + i] }
+            } else {
+                for f in range(curLen) {
+                    v = this.source.samples[pos + f]
+                    blk[f * 2] = v
+                    blk[f * 2 + 1] = v
+                }
+            }
+
+            # Run every queued stage sequentially over this cache-resident block
+            for s in range(nStages) {
+                st = this.stages[s]
+                kind = st.kind
+                if kind == 1 {
+                    g = st.p0
+                    cnt = curLen * outCh
+                    for i in range(cnt) { blk[i] = blk[i] * g }
+                } else if kind == 2 {
+                    ang = (st.p0 + 1.0) * 0.25 * AUDIO_PI
+                    gL = math.cos(ang)
+                    gR = math.sin(ang)
+                    for f in range(curLen) {
+                        blk[f * outCh] = blk[f * outCh] * gL
+                        if outCh >= 2 { blk[f * outCh + 1] = blk[f * outCh + 1] * gR }
+                    }
+                } else if kind == 3 {
+                    b0 = st.p0; b1 = st.p1; b2 = st.p2; a1 = st.p3; a2 = st.p4
+                    for c in range(outCh) {
+                        sIdx = s * outCh + c
+                        z1 = bqZ1[sIdx]
+                        z2 = bqZ2[sIdx]
+                        for f in range(curLen) {
+                            idx = f * outCh + c
+                            x = blk[idx]
+                            y = b0 * x + z1
+                            z1 = b1 * x - a1 * y + z2
+                            z2 = b2 * x - a2 * y
+                            blk[idx] = y
+                        }
+                        bqZ1[sIdx] = z1
+                        bqZ2[sIdx] = z2
+                    }
+                } else if kind == 4 {
+                    drv = st.p0; wet = st.p1; dry = 1.0 - wet; curve = st.s0
+                    cnt = curLen * outCh
+                    for i in range(cnt) {
+                        x = blk[i]
+                        xd = x * drv
+                        y = xd
+                        if curve == "softclip" { y = xd / (1.0 + abs(xd)) }
+                        else if curve == "hardclip" { y = clampF(xd, -1.0, 1.0) }
+                        else if curve == "foldback" { y = math.sin(xd) }
+                        else {
+                            e2 = math.exp(2.0 * clampF(xd, -10.0, 10.0))
+                            y = (e2 - 1.0) / (e2 + 1.0)
+                        }
+                        blk[i] = dry * x + wet * y
+                    }
+                } else if kind == 5 {
+                    thresh = st.p0; ratio = st.p1
+                    attC = math.exp(-1.0 / max(1.0, st.p2 * 0.001 * float(sr)))
+                    relC = math.exp(-1.0 / max(1.0, st.p3 * 0.001 * float(sr)))
+                    makeup = dbToLinear(st.p4)
+                    env = compEnv[s]
+                    for f in range(curLen) {
+                        pk = 0.0
+                        for c in range(outCh) {
+                            v = abs(blk[f * outCh + c])
+                            if v > pk { pk = v }
+                        }
+                        if pk > env { env = attC * env + (1.0 - attC) * pk }
+                        else { env = relC * env + (1.0 - relC) * pk }
+                        lvlDb = linearToDb(max(1e-9, env))
+                        gr = makeup
+                        if lvlDb > thresh {
+                            gr = dbToLinear(-((lvlDb - thresh) * (1.0 - 1.0 / ratio))) * makeup
+                        }
+                        for c in range(outCh) {
+                            blk[f * outCh + c] = blk[f * outCh + c] * gr
+                        }
+                    }
+                    compEnv[s] = env
+                } else if kind == 6 {
+                    ceilLin = st.p0
+                    cnt = curLen * outCh
+                    for i in range(cnt) {
+                        blk[i] = clampF(blk[i], -ceilLin, ceilLin)
+                    }
+                } else if kind == 7 {
+                    fb = st.p1; wet = st.p2; dry = 1.0 - wet
+                    dLen = delayLens[s]
+                    dBuf = delayBufs[s]
+                    for c in range(outCh) {
+                        dpIdx = s * outCh + c
+                        wp = delayPos[dpIdx]
+                        cOff = c * dLen
+                        for f in range(curLen) {
+                            idx = f * outCh + c
+                            x = blk[idx]
+                            dOut = dBuf[cOff + wp]
+                            dBuf[cOff + wp] = x + dOut * fb
+                            wp += 1
+                            if wp >= dLen { wp = 0 }
+                            blk[idx] = dry * x + wet * dOut
+                        }
+                        delayPos[dpIdx] = wp
+                    }
+                } else if kind == 8 {
+                    rm = st.p0; dmp = st.p1; keep = 1.0 - dmp; wet = st.p2; dry = 1.0 - wet
+                    dLen = delayLens[s]
+                    dBuf = delayBufs[s]
+                    for c in range(outCh) {
+                        dpIdx = s * outCh + c
+                        wp = delayPos[dpIdx]
+                        lp = revLp[dpIdx]
+                        cOff = c * dLen
+                        for f in range(curLen) {
+                            idx = f * outCh + c
+                            x = blk[idx]
+                            dOut = dBuf[cOff + wp]
+                            lp = keep * dOut + dmp * lp
+                            dBuf[cOff + wp] = x + lp * rm
+                            wp += 1
+                            if wp >= dLen { wp = 0 }
+                            blk[idx] = dry * x + wet * dOut
+                        }
+                        delayPos[dpIdx] = wp
+                        revLp[dpIdx] = lp
+                    }
+                }
+            }
+
+            # Write fused block into output buffer
+            cnt = curLen * outCh
+            base = pos * outCh
+            for i in range(cnt) { outSamples[base + i] = blk[i] }
+            pos += curLen
+        }
+
+        return AudioBuffer(frames, outCh, sr, outSamples)
+    }
+}
+
+## Begin a lazy block-fused DSP pipeline over an AudioBuffer with zero intermediate full-buffer allocations.
+##
+## @param blockSize Cache-resident processing block size in frames (default 512).
+## @return DspChain ready for fluent stage chaining and .collect().
+func AudioBuffer.lazy(blockSize: int = 512) -> DspChain {
+    return DspChain(this, blockSize)
+}
+
+# ==================== Modular AudioGraph (JUCE / Web Audio DAG Routing) ====================
+
+## Live spectral and loudness snapshot captured by an Analyzer node inside an AudioGraph.
+class AnalyzerSnapshot {
+    rmsDb: float
+    peakDb: float
+    centroidHz: float
+    frames: int
+
+    ## Construct an AnalyzerSnapshot.
+    ##
+    ## @param rmsDb Root-mean-square level in dBFS.
+    ## @param peakDb Peak sample amplitude in dBFS.
+    ## @param centroidHz Spectral centroid in Hz.
+    ## @param frames Total analyzed frames.
+    func init(rmsDb: float, peakDb: float, centroidHz: float, frames: int) {
+        this.rmsDb = rmsDb
+        this.peakDb = peakDb
+        this.centroidHz = centroidHz
+        this.frames = frames
+    }
+}
+
+## Node descriptor inside a modular AudioGraph DAG.
+class AudioGraphNode {
+    id: int
+    kind: str
+    s0: str
+    p0: float
+    p1: float
+    p2: float
+    p3: float
+    buf: AudioBuffer
+    eq: ParametricEq
+    inputs: List<int>
+
+    ## Construct an AudioGraphNode.
+    ##
+    ## @param id Unique integer node identifier.
+    ## @param kind Node type ("oscillator", "sampler", "gain", "panner", "biquad", "svf", "eq", "delay", "reverb", "compressor", "limiter", "analyzer").
+    ## @param s0 String subtype (waveform or filter mode).
+    ## @param p0 Parameter 0.
+    ## @param p1 Parameter 1.
+    ## @param p2 Parameter 2.
+    ## @param p3 Parameter 3.
+    ## @param buf Optional sampler source AudioBuffer.
+    ## @param eq Optional ParametricEq instance.
+    func init(id: int, kind: str, s0: str, p0: float, p1: float, p2: float, p3: float, buf: AudioBuffer, eq: ParametricEq) {
+        this.id = id
+        this.kind = kind
+        this.s0 = s0
+        this.p0 = p0
+        this.p1 = p1
+        this.p2 = p2
+        this.p3 = p3
+        this.buf = buf
+        this.eq = eq
+        this.inputs = List<int>()
+    }
+}
+
+## Modular Web-Audio / JUCE style audio routing graph supporting multi-source fan-in, DSP nodes, and analyzers.
+class AudioGraph {
+    sampleRate: int
+    channels: int
+    nodes: List<AudioGraphNode>
+    outputNode: int
+    analyzers: List<AnalyzerSnapshot>
+    analyzerNodeIds: List<int>
+
+    ## Construct an empty AudioGraph.
+    ##
+    ## @param sampleRate Graph sample rate in Hz (default 48000).
+    ## @param channels Output channel count (1 or 2, default 2).
+    func init(sampleRate: int = 48000, channels: int = 2) {
+        this.sampleRate = max(1, sampleRate)
+        this.channels = max(1, min(2, channels))
+        this.nodes = List<AudioGraphNode>()
+        this.outputNode = -1
+        this.analyzers = List<AnalyzerSnapshot>()
+        this.analyzerNodeIds = List<int>()
+    }
+
+    ## Add a synthesis Oscillator source node ("sine", "saw", "square", "triangle").
+    ##
+    ## @param wave Waveform string (default "saw").
+    ## @param freqHz Frequency in Hz (default 220.0).
+    ## @param amp Peak amplitude (default 0.5).
+    ## @return Node ID.
+    func addOscillator(wave: str = "saw", freqHz: float = 220.0, amp: float = 0.5) -> int {
+        id = len(this.nodes)
+        this.nodes.push(AudioGraphNode(id, "oscillator", wave, freqHz, amp, 0.0, 0.0, audioNew(0, 1, this.sampleRate), ParametricEq(this.sampleRate)))
+        return id
+    }
+
+    ## Add a Sampler playback source node backed by an AudioBuffer.
+    ##
+    ## @param buf AudioBuffer to emit from this node.
+    ## @param gain Playback gain multiplier (default 1.0).
+    ## @return Node ID.
+    func addSampler(buf: AudioBuffer, gain: float = 1.0) -> int {
+        id = len(this.nodes)
+        this.nodes.push(AudioGraphNode(id, "sampler", "", gain, 0.0, 0.0, 0.0, buf, ParametricEq(this.sampleRate)))
+        return id
+    }
+
+    ## Add a linear Gain node.
+    ##
+    ## @param gain Linear gain multiplier (default 1.0).
+    ## @return Node ID.
+    func addGain(gain: float = 1.0) -> int {
+        id = len(this.nodes)
+        this.nodes.push(AudioGraphNode(id, "gain", "", gain, 0.0, 0.0, 0.0, audioNew(0, 1, this.sampleRate), ParametricEq(this.sampleRate)))
+        return id
+    }
+
+    ## Add an equal-power stereo Panner node.
+    ##
+    ## @param pan Pan position in [-1.0, 1.0] (default 0.0).
+    ## @return Node ID.
+    func addPanner(pan: float = 0.0) -> int {
+        id = len(this.nodes)
+        this.nodes.push(AudioGraphNode(id, "panner", "", clampF(pan, -1.0, 1.0), 0.0, 0.0, 0.0, audioNew(0, 1, this.sampleRate), ParametricEq(this.sampleRate)))
+        return id
+    }
+
+    ## Add a BiquadFilter node ("lowpass", "highpass", "bandpass", "notch", "peaking", "lowshelf", "highshelf").
+    ##
+    ## @param mode Filter mode string (default "lowpass").
+    ## @param freqHz Cutoff or center frequency in Hz (default 1200.0).
+    ## @param q Quality factor (default 0.707).
+    ## @param gainDb Gain in dB for peaking/shelf modes (default 0.0).
+    ## @return Node ID.
+    func addBiquad(mode: str = "lowpass", freqHz: float = 1200.0, q: float = 0.70710678, gainDb: float = 0.0) -> int {
+        id = len(this.nodes)
+        this.nodes.push(AudioGraphNode(id, "biquad", mode, freqHz, q, gainDb, 0.0, audioNew(0, 1, this.sampleRate), ParametricEq(this.sampleRate)))
+        return id
+    }
+
+    ## Add a zero-delay-feedback TPT SvfFilter node.
+    ##
+    ## @param mode Filter mode ("lowpass", "highpass", "bandpass", "notch", "peak", "allpass"; default "lowpass").
+    ## @param cutoffHz Cutoff frequency in Hz (default 1200.0).
+    ## @param q Resonance Q factor (default 0.707).
+    ## @return Node ID.
+    func addSvf(mode: str = "lowpass", cutoffHz: float = 1200.0, q: float = 0.70710678) -> int {
+        id = len(this.nodes)
+        this.nodes.push(AudioGraphNode(id, "svf", mode, cutoffHz, q, 0.0, 0.0, audioNew(0, 1, this.sampleRate), ParametricEq(this.sampleRate)))
+        return id
+    }
+
+    ## Add a multi-band ParametricEq node.
+    ##
+    ## @param eq Configured ParametricEq instance.
+    ## @return Node ID.
+    func addParametricEq(eq: ParametricEq) -> int {
+        id = len(this.nodes)
+        this.nodes.push(AudioGraphNode(id, "eq", "", 0.0, 0.0, 0.0, 0.0, audioNew(0, 1, this.sampleRate), eq))
+        return id
+    }
+
+    ## Add a feedback Delay node.
+    ##
+    ## @param delaySec Delay time in seconds (default 0.25).
+    ## @param feedback Feedback amount (default 0.35).
+    ## @param mix Wet mix (default 0.25).
+    ## @return Node ID.
+    func addDelay(delaySec: float = 0.25, feedback: float = 0.35, mix: float = 0.25) -> int {
+        id = len(this.nodes)
+        this.nodes.push(AudioGraphNode(id, "delay", "", delaySec, feedback, mix, 0.0, audioNew(0, 1, this.sampleRate), ParametricEq(this.sampleRate)))
+        return id
+    }
+
+    ## Add an algorithmic Reverb node.
+    ##
+    ## @param roomSize Room decay in [0.1, 0.95] (default 0.6).
+    ## @param damping High-frequency damping (default 0.3).
+    ## @param wet Wet mix (default 0.25).
+    ## @return Node ID.
+    func addReverb(roomSize: float = 0.6, damping: float = 0.3, wet: float = 0.25) -> int {
+        id = len(this.nodes)
+        this.nodes.push(AudioGraphNode(id, "reverb", "", roomSize, damping, wet, 0.0, audioNew(0, 1, this.sampleRate), ParametricEq(this.sampleRate)))
+        return id
+    }
+
+    ## Add a dynamics Compressor node.
+    ##
+    ## @param thresholdDb Threshold in dBFS (default -18.0).
+    ## @param ratio Compression ratio (default 4.0).
+    ## @param makeupDb Makeup gain in dB (default 0.0).
+    ## @return Node ID.
+    func addCompressor(thresholdDb: float = -18.0, ratio: float = 4.0, makeupDb: float = 0.0) -> int {
+        id = len(this.nodes)
+        this.nodes.push(AudioGraphNode(id, "compressor", "", thresholdDb, ratio, makeupDb, 0.0, audioNew(0, 1, this.sampleRate), ParametricEq(this.sampleRate)))
+        return id
+    }
+
+    ## Add a brickwall Limiter node.
+    ##
+    ## @param ceilingDb Maximum ceiling in dBFS (default -1.0).
+    ## @return Node ID.
+    func addLimiter(ceilingDb: float = -1.0) -> int {
+        id = len(this.nodes)
+        this.nodes.push(AudioGraphNode(id, "limiter", "", ceilingDb, 0.0, 0.0, 0.0, audioNew(0, 1, this.sampleRate), ParametricEq(this.sampleRate)))
+        return id
+    }
+
+    ## Add a pass-through Analyzer node recording RMS, peak, and spectral centroid during render().
+    ##
+    ## @return Node ID.
+    func addAnalyzer() -> int {
+        id = len(this.nodes)
+        this.nodes.push(AudioGraphNode(id, "analyzer", "", 0.0, 0.0, 0.0, 0.0, audioNew(0, 1, this.sampleRate), ParametricEq(this.sampleRate)))
+        return id
+    }
+
+    ## Connect the output of source node srcId into destination node dstId.
+    ##
+    ## @param srcId Source node ID.
+    ## @param dstId Destination node ID.
+    ## @return This AudioGraph for fluent chaining.
+    func connect(srcId: int, dstId: int) -> AudioGraph {
+        if srcId >= 0 && srcId < len(this.nodes) && dstId >= 0 && dstId < len(this.nodes) {
+            this.nodes[dstId].inputs.push(srcId)
+            this.outputNode = dstId
+        }
+        return this
+    }
+
+    ## Explicitly choose which node ID serves as the graph's master output.
+    ##
+    ## @param nodeId Master output node ID.
+    ## @return This AudioGraph for fluent chaining.
+    func setOutput(nodeId: int) -> AudioGraph {
+        this.outputNode = nodeId
+        return this
+    }
+
+    ## Retrieve the recorded AnalyzerSnapshot for a given Analyzer node ID after render().
+    ##
+    ## @param nodeId Analyzer node ID.
+    ## @return AnalyzerSnapshot (zeroed if nodeId has not been rendered yet).
+    func analyzerReport(nodeId: int) -> AnalyzerSnapshot {
+        for i in range(len(this.analyzerNodeIds)) {
+            if this.analyzerNodeIds[i] == nodeId { return this.analyzers[i] }
+        }
+        return AnalyzerSnapshot(-120.0, -120.0, 0.0, 0)
+    }
+
+    ## Render the AudioGraph DAG for durationSec seconds and return the master output AudioBuffer.
+    ##
+    ## @param durationSec Render length in seconds.
+    ## @return Rendered AudioBuffer with graph sampleRate and channels.
+    func render(durationSec: float) -> AudioBuffer {
+        nNodes = len(this.nodes)
+        frames = max(1, int(math.round(durationSec * float(this.sampleRate))))
+        if nNodes == 0 { return audioNew(frames, this.channels, this.sampleRate) }
+        outId = this.outputNode
+        if outId < 0 || outId >= nNodes { outId = nNodes - 1 }
+
+        this.analyzers = List<AnalyzerSnapshot>()
+        this.analyzerNodeIds = List<int>()
+        rendered = List<AudioBuffer>()
+        for _ in range(nNodes) { rendered.push(audioNew(frames, this.channels, this.sampleRate)) }
+
+        for i in range(nNodes) {
+            nd = this.nodes[i]
+            # Sum all fan-in upstream inputs
+            acc = audioNew(frames, this.channels, this.sampleRate)
+            for k in range(len(nd.inputs)) {
+                inBuf = rendered[nd.inputs[k]]
+                lim = min(frames, inBuf.frames)
+                for f in range(lim) {
+                    for c in range(this.channels) {
+                        sc = min(c, inBuf.channels - 1)
+                        acc.samples[f * this.channels + c] += inBuf.samples[f * inBuf.channels + sc]
+                    }
+                }
+            }
+            outBuf = acc
+            if nd.kind == "oscillator" {
+                mono = oscSine(nd.p0, durationSec, this.sampleRate, nd.p1)
+                if nd.s0 == "saw" { mono = oscSaw(nd.p0, durationSec, this.sampleRate, nd.p1) }
+                else if nd.s0 == "square" { mono = oscSquare(nd.p0, durationSec, this.sampleRate, nd.p1) }
+                else if nd.s0 == "triangle" { mono = oscTriangle(nd.p0, durationSec, this.sampleRate, nd.p1) }
+                if this.channels == 2 { outBuf = mono.toStereo(0.0) } else { outBuf = mono }
+            } else if nd.kind == "sampler" {
+                sb = nd.buf
+                lim = min(frames, sb.frames)
+                for f in range(lim) {
+                    for c in range(this.channels) {
+                        sc = min(c, sb.channels - 1)
+                        outBuf.samples[f * this.channels + c] = sb.samples[f * sb.channels + sc] * nd.p0
+                    }
+                }
+            } else if nd.kind == "gain" {
+                outBuf = acc.lazy().gain(nd.p0).collect()
+            } else if nd.kind == "panner" {
+                outBuf = acc.lazy().pan(nd.p0).collect()
+            } else if nd.kind == "biquad" {
+                bq = biquadLowpass(nd.p0, nd.p1, this.sampleRate)
+                if nd.s0 == "highpass" { bq = biquadHighpass(nd.p0, nd.p1, this.sampleRate) }
+                else if nd.s0 == "bandpass" { bq = biquadBandpass(nd.p0, nd.p1, this.sampleRate) }
+                else if nd.s0 == "notch" { bq = biquadNotch(nd.p0, nd.p1, this.sampleRate) }
+                else if nd.s0 == "peaking" { bq = biquadPeaking(nd.p0, nd.p1, nd.p2, this.sampleRate) }
+                else if nd.s0 == "lowshelf" { bq = biquadLowShelf(nd.p0, nd.p2, this.sampleRate) }
+                else if nd.s0 == "highshelf" { bq = biquadHighShelf(nd.p0, nd.p2, this.sampleRate) }
+                outBuf = bq.process(acc)
+            } else if nd.kind == "svf" {
+                svf = SvfFilter(nd.s0, nd.p0, nd.p1, this.sampleRate)
+                outBuf = svf.processBuffer(acc)
+            } else if nd.kind == "eq" {
+                outBuf = nd.eq.process(acc)
+            } else if nd.kind == "delay" {
+                outBuf = acc.lazy().delay(nd.p0, nd.p1, nd.p2).collect()
+            } else if nd.kind == "reverb" {
+                outBuf = acc.lazy().reverb(nd.p0, nd.p1, nd.p2).collect()
+            } else if nd.kind == "compressor" {
+                outBuf = acc.lazy().compress(nd.p0, nd.p1, 10.0, 100.0, nd.p2).collect()
+            } else if nd.kind == "limiter" {
+                outBuf = acc.lazy().limiter(nd.p0).collect()
+            } else if nd.kind == "analyzer" {
+                cent = spectralCentroid(acc, min(1024, max(64, 1 << 9)))
+                this.analyzerNodeIds.push(nd.id)
+                this.analyzers.push(AnalyzerSnapshot(acc.rmsDb(), linearToDb(max(1e-9, acc.peak())), cent, acc.frames))
+                outBuf = acc
+            }
+            rendered[i] = outBuf
+        }
+        return rendered[outId]
+    }
+}
+
+## Construct and configure a modular AudioGraph using ergonomic builder callback syntax.
+##
+## @param sampleRate Graph sample rate in Hz (default 48000).
+## @param channels Output channel count (default 2).
+## @param build Graph configuration callback (AudioGraph) -> nil.
+## @return Configured AudioGraph ready for .render(durationSec).
+func audioGraph(sampleRate: int = 48000, channels: int = 2, build: (AudioGraph) -> nil) -> AudioGraph {
+    g = AudioGraph(sampleRate, channels)
+    build(g)
+    return g
+}

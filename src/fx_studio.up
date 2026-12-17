@@ -1,0 +1,748 @@
+# up.audio: Advanced studio dynamics (Compressor with sidechain/lookahead, MultibandCompressor, True-Peak Limiter, NoiseGate, DeEsser), Phaser, M/S StereoWidener, TubeSaturation, FdnReverb, and ConvolutionReverb
+
+import math
+import AudioBuffer, audioNew, AUDIO_PI, AUDIO_TAU, dbToLinear, linearToDb, clampF from buffer
+import biquadLowpass, biquadHighpass, biquadBandpass from filter
+import fftConvolve from filter_design
+import fxDelay, fxReverb, fxChorus, fxFlanger, fxCompressor, fxLimiter, fxSoftLimiter, fxDistortion, fxBitcrush from fx
+
+## Studio dynamic range compressor supporting peak/RMS detection, soft knee, lookahead, and sidechain input.
+class Compressor {
+    thresholdDb: float
+    ratio: float
+    kneeDb: float
+    attackMs: float
+    releaseMs: float
+    makeupDb: float
+    lookaheadMs: float
+    useRms: bool
+
+    ## Construct a Compressor with studio dynamics controls.
+    ##
+    ## @param thresholdDb Compression threshold in dBFS (default -18.0).
+    ## @param ratio Compression ratio >= 1.0 (default 4.0).
+    ## @param kneeDb Soft knee width in dB (0.0 for hard knee, default 6.0).
+    ## @param attackMs Attack time constant in milliseconds (default 10.0).
+    ## @param releaseMs Release time constant in milliseconds (default 100.0).
+    ## @param makeupDb Post-compression makeup gain in dB (default 0.0).
+    ## @param lookaheadMs Lookahead delay in milliseconds (default 2.0).
+    ## @param useRms Use RMS envelope detector when true, peak detector when false (default false).
+    func init(thresholdDb: float = -18.0, ratio: float = 4.0, kneeDb: float = 6.0, attackMs: float = 10.0, releaseMs: float = 100.0, makeupDb: float = 0.0, lookaheadMs: float = 2.0, useRms: bool = false) {
+        this.thresholdDb = thresholdDb
+        this.ratio = max(1.0, ratio)
+        this.kneeDb = max(0.0, kneeDb)
+        this.attackMs = max(0.1, attackMs)
+        this.releaseMs = max(1.0, releaseMs)
+        this.makeupDb = makeupDb
+        this.lookaheadMs = max(0.0, lookaheadMs)
+        this.useRms = useRms
+    }
+
+    ## Compute gain reduction in dB for an input level in dB with smooth soft-knee transition.
+    ##
+    ## @param levelDb Detected envelope level in dBFS.
+    ## @return Attenuation in dB (<= 0.0).
+    func gainReductionDb(levelDb: float) -> float {
+        over = levelDb - this.thresholdDb
+        halfK = this.kneeDb * 0.5
+        if this.kneeDb <= 1e-6 {
+            if over <= 0.0 { return 0.0 }
+            return -(over * (1.0 - 1.0 / this.ratio))
+        }
+        if over <= -halfK { return 0.0 }
+        if over >= halfK { return -(over * (1.0 - 1.0 / this.ratio)) }
+        x = over + halfK
+        return -((1.0 - 1.0 / this.ratio) * (x * x) / (2.0 * this.kneeDb))
+    }
+
+    ## Compress an AudioBuffer using a separate sidechain AudioBuffer as the level detector trigger.
+    ##
+    ## @param buf Main AudioBuffer to attenuate.
+    ## @param sidechain External trigger AudioBuffer (truncated or zero-padded to buf.frames).
+    ## @return Compressed AudioBuffer.
+    func processSidechain(buf: AudioBuffer, sidechain: AudioBuffer) -> AudioBuffer {
+        frames = buf.frames
+        ch = buf.channels
+        sr = float(buf.sampleRate)
+        la = min(max(0, int(math.round(this.lookaheadMs * 0.001 * sr))), max(0, frames - 1))
+        attCoeff = math.exp(-1.0 / max(1.0, this.attackMs * 0.001 * sr))
+        relCoeff = math.exp(-1.0 / max(1.0, this.releaseMs * 0.001 * sr))
+        rmsCoeff = math.exp(-1.0 / max(1.0, 10.0 * 0.001 * sr))
+        makeup = dbToLinear(this.makeupDb)
+
+        out = buf.clone()
+        env = 0.0
+        rmsSq = 0.0
+        for f in range(frames) {
+            detF = min(frames - 1, f + la)
+            det = 0.0
+            if detF < sidechain.frames {
+                scCh = sidechain.channels
+                for c in range(scCh) {
+                    v = abs(sidechain.samples[detF * scCh + c])
+                    if v > det { det = v }
+                }
+            }
+            if this.useRms {
+                rmsSq = rmsCoeff * rmsSq + (1.0 - rmsCoeff) * (det * det)
+                det = math.sqrt(max(0.0, rmsSq))
+            }
+            if det > env {
+                env = attCoeff * env + (1.0 - attCoeff) * det
+            } else {
+                env = relCoeff * env + (1.0 - relCoeff) * det
+            }
+            lvlDb = linearToDb(max(1e-9, env))
+            grLin = dbToLinear(this.gainReductionDb(lvlDb)) * makeup
+            for c in range(ch) {
+                idx = f * ch + c
+                out.samples[idx] = buf.samples[idx] * grLin
+            }
+        }
+        return out
+    }
+
+    ## Compress an AudioBuffer using its own signal for level detection.
+    ##
+    ## @param buf Input AudioBuffer.
+    ## @return Compressed AudioBuffer.
+    func process(buf: AudioBuffer) -> AudioBuffer {
+        return this.processSidechain(buf, buf)
+    }
+}
+
+## 3-band mastering multiband compressor splitting audio at lowFreq and highFreq crossovers.
+class MultibandCompressor {
+    lowFreq: float
+    highFreq: float
+    lowComp: Compressor
+    midComp: Compressor
+    highComp: Compressor
+
+    ## Create a 3-band MultibandCompressor with configurable crossovers and per-band dynamics.
+    ##
+    ## @param lowFreq Low/mid crossover frequency in Hz (default 200.0).
+    ## @param highFreq Mid/high crossover frequency in Hz (default 3000.0).
+    ## @param lowThreshDb Low band threshold in dBFS (default -20.0).
+    ## @param midThreshDb Mid band threshold in dBFS (default -18.0).
+    ## @param highThreshDb High band threshold in dBFS (default -16.0).
+    ## @param ratio Shared compression ratio across bands (default 3.0).
+    func init(lowFreq: float = 200.0, highFreq: float = 3000.0, lowThreshDb: float = -20.0, midThreshDb: float = -18.0, highThreshDb: float = -16.0, ratio: float = 3.0) {
+        this.lowFreq = lowFreq
+        this.highFreq = highFreq
+        this.lowComp = Compressor(lowThreshDb, ratio, 6.0, 20.0, 150.0, 0.0, 2.0, true)
+        this.midComp = Compressor(midThreshDb, ratio, 6.0, 10.0, 100.0, 0.0, 2.0, true)
+        this.highComp = Compressor(highThreshDb, ratio, 4.0, 5.0, 60.0, 0.0, 1.0, false)
+    }
+
+    ## Process an AudioBuffer through all 3 crossover bands and recombine cleanly.
+    ##
+    ## @param buf Input AudioBuffer.
+    ## @return Multiband-compressed AudioBuffer.
+    func process(buf: AudioBuffer) -> AudioBuffer {
+        sr = buf.sampleRate
+        low = biquadLowpass(this.lowFreq, 0.70710678, sr).process(buf)
+        high = biquadHighpass(this.highFreq, 0.70710678, sr).process(buf)
+        mid = biquadHighpass(this.lowFreq, 0.70710678, sr).process(biquadLowpass(this.highFreq, 0.70710678, sr).process(buf))
+        cLow = this.lowComp.process(low)
+        cMid = this.midComp.process(mid)
+        cHigh = this.highComp.process(high)
+        out = audioNew(buf.frames, buf.channels, sr)
+        n = len(out.samples)
+        for i in range(n) {
+            out.samples[i] = cLow.samples[i] + cMid.samples[i] + cHigh.samples[i]
+        }
+        return out
+    }
+}
+
+## True-peak lookahead brickwall mastering limiter estimating inter-sample peaks via Catmull-Rom cubic interpolation.
+class Limiter {
+    ceilingDb: float
+    lookaheadMs: float
+    releaseMs: float
+
+    ## Construct a true-peak lookahead Limiter.
+    ##
+    ## @param ceilingDb Maximum true-peak output ceiling in dBTP (default -1.0).
+    ## @param lookaheadMs Lookahead window in milliseconds (default 3.0).
+    ## @param releaseMs Gain recovery time constant in milliseconds (default 60.0).
+    func init(ceilingDb: float = -1.0, lookaheadMs: float = 3.0, releaseMs: float = 60.0) {
+        this.ceilingDb = ceilingDb
+        this.lookaheadMs = max(0.0, lookaheadMs)
+        this.releaseMs = max(5.0, releaseMs)
+    }
+
+    ## Apply true-peak lookahead limiting to an AudioBuffer.
+    ##
+    ## @param buf Input AudioBuffer.
+    ## @return Brickwall-limited AudioBuffer guaranteed within ceilingDb.
+    func process(buf: AudioBuffer) -> AudioBuffer {
+        frames = buf.frames
+        ch = buf.channels
+        sr = float(buf.sampleRate)
+        ceilLin = dbToLinear(this.ceilingDb)
+        la = min(max(1, int(math.round(this.lookaheadMs * 0.001 * sr))), max(1, frames - 1))
+        relCoeff = math.exp(-1.0 / max(1.0, this.releaseMs * 0.001 * sr))
+
+        # Estimate per-frame true peak (4x cubic inter-sample evaluation)
+        tp = listFill(frames, 0.0)
+        for f in range(frames) {
+            mx = 0.0
+            for c in range(ch) {
+                ym1 = buf.samples[max(0, f - 1) * ch + c]
+                y0 = buf.samples[f * ch + c]
+                y1 = buf.samples[min(frames - 1, f + 1) * ch + c]
+                y2 = buf.samples[min(frames - 1, f + 2) * ch + c]
+                if abs(y0) > mx { mx = abs(y0) }
+                for k in range(1, 4) {
+                    t = float(k) * 0.25
+                    t2 = t * t
+                    t3 = t2 * t
+                    a = -0.5 * ym1 + 1.5 * y0 - 1.5 * y1 + 0.5 * y2
+                    b = ym1 - 2.5 * y0 + 2.0 * y1 - 0.5 * y2
+                    cc = -0.5 * ym1 + 0.5 * y1
+                    v = abs(a * t3 + b * t2 + cc * t + y0)
+                    if v > mx { mx = v }
+                }
+            }
+            tp[f] = mx
+        }
+
+        out = buf.clone()
+        gain = 1.0
+        for f in range(frames) {
+            winPeak = tp[f]
+            hi = min(frames, f + la + 1)
+            for k in range(f + 1, hi) {
+                if tp[k] > winPeak { winPeak = tp[k] }
+            }
+            target = 1.0
+            if winPeak > ceilLin && winPeak > 1e-12 {
+                target = ceilLin / winPeak
+            }
+            if target < gain {
+                gain = target
+            } else {
+                gain = relCoeff * gain + (1.0 - relCoeff) * target
+            }
+            for c in range(ch) {
+                idx = f * ch + c
+                out.samples[idx] = clampF(buf.samples[idx] * gain, -ceilLin, ceilLin)
+            }
+        }
+        return out
+    }
+}
+
+## Studio noise gate attenuating signals below a threshold with attack, hold, and release envelopes.
+class NoiseGate {
+    thresholdDb: float
+    rangeDb: float
+    attackMs: float
+    holdMs: float
+    releaseMs: float
+
+    ## Construct a NoiseGate.
+    ##
+    ## @param thresholdDb Gate open threshold in dBFS (default -40.0).
+    ## @param rangeDb Maximum attenuation in dB when closed (default -60.0).
+    ## @param attackMs Gate opening time in milliseconds (default 2.0).
+    ## @param holdMs Hold duration in milliseconds before closing (default 30.0).
+    ## @param releaseMs Gate closing time in milliseconds (default 80.0).
+    func init(thresholdDb: float = -40.0, rangeDb: float = -60.0, attackMs: float = 2.0, holdMs: float = 30.0, releaseMs: float = 80.0) {
+        this.thresholdDb = thresholdDb
+        this.rangeDb = min(0.0, rangeDb)
+        this.attackMs = max(0.1, attackMs)
+        this.holdMs = max(0.0, holdMs)
+        this.releaseMs = max(1.0, releaseMs)
+    }
+
+    ## Apply noise gating to an AudioBuffer.
+    ##
+    ## @param buf Input AudioBuffer.
+    ## @return Gated AudioBuffer.
+    func process(buf: AudioBuffer) -> AudioBuffer {
+        frames = buf.frames
+        ch = buf.channels
+        sr = float(buf.sampleRate)
+        threshLin = dbToLinear(this.thresholdDb)
+        floorGain = dbToLinear(this.rangeDb)
+        holdSamples = int(math.round(this.holdMs * 0.001 * sr))
+        attCoeff = math.exp(-1.0 / max(1.0, this.attackMs * 0.001 * sr))
+        relCoeff = math.exp(-1.0 / max(1.0, this.releaseMs * 0.001 * sr))
+
+        out = buf.clone()
+        gain = floorGain
+        holdCnt = 0
+        for f in range(frames) {
+            pk = 0.0
+            for c in range(ch) {
+                v = abs(buf.samples[f * ch + c])
+                if v > pk { pk = v }
+            }
+            target = floorGain
+            if pk >= threshLin {
+                holdCnt = holdSamples
+                target = 1.0
+            } else if holdCnt > 0 {
+                holdCnt -= 1
+                target = 1.0
+            }
+            if target > gain {
+                gain = attCoeff * gain + (1.0 - attCoeff) * target
+            } else {
+                gain = relCoeff * gain + (1.0 - relCoeff) * target
+            }
+            for c in range(ch) {
+                idx = f * ch + c
+                out.samples[idx] = buf.samples[idx] * gain
+            }
+        }
+        return out
+    }
+}
+
+## Vocal de-esser attenuating high-frequency sibilance using a bandpass sidechain detector.
+class DeEsser {
+    freqHz: float
+    q: float
+    thresholdDb: float
+    ratio: float
+
+    ## Construct a DeEsser.
+    ##
+    ## @param freqHz Sibilance center frequency in Hz (default 6500.0).
+    ## @param q Sidechain bandpass Q factor (default 2.0).
+    ## @param thresholdDb Sibilance trigger threshold in dBFS (default -24.0).
+    ## @param ratio Sibilance compression ratio (default 4.0).
+    func init(freqHz: float = 6500.0, q: float = 2.0, thresholdDb: float = -24.0, ratio: float = 4.0) {
+        this.freqHz = freqHz
+        this.q = max(0.5, q)
+        this.thresholdDb = thresholdDb
+        this.ratio = max(1.0, ratio)
+    }
+
+    ## Process an AudioBuffer, selectively compressing high-frequency sibilance bursts.
+    ##
+    ## @param buf Input AudioBuffer.
+    ## @return De-essed AudioBuffer.
+    func process(buf: AudioBuffer) -> AudioBuffer {
+        sr = buf.sampleRate
+        sib = biquadBandpass(this.freqHz, this.q, sr).process(buf)
+        comp = Compressor(this.thresholdDb, this.ratio, 3.0, 2.0, 40.0, 0.0, 0.5, false)
+        attenuated = comp.processSidechain(sib, sib)
+        out = buf.clone()
+        for i in range(len(out.samples)) {
+            out.samples[i] = buf.samples[i] - (sib.samples[i] - attenuated.samples[i])
+        }
+        return out
+    }
+}
+
+## Apply a multi-stage LFO-swept allpass phaser effect to an AudioBuffer.
+##
+## @param buf Input AudioBuffer.
+## @param rateHz LFO sweep frequency in Hz (default 0.5).
+## @param minHz Minimum notch frequency in Hz (default 300.0).
+## @param maxHz Maximum notch frequency in Hz (default 2400.0).
+## @param stages Number of cascaded first-order allpass stages (default 4).
+## @param feedback Feedback amount in [-0.9, 0.9] (default 0.4).
+## @param mix Wet/dry mix in [0.0, 1.0] (default 0.5).
+## @return Phased AudioBuffer.
+func fxPhaser(buf: AudioBuffer, rateHz: float = 0.5, minHz: float = 300.0, maxHz: float = 2400.0, stages: int = 4, feedback: float = 0.4, mix: float = 0.5) -> AudioBuffer {
+    nStages = max(2, min(12, stages))
+    fb = clampF(feedback, -0.9, 0.9)
+    wet = clampF(mix, 0.0, 1.0)
+    dry = 1.0 - wet
+    sr = float(buf.sampleRate)
+    frames = buf.frames
+    ch = buf.channels
+    out = buf.clone()
+
+    for c in range(ch) {
+        zm = listFill(nStages, 0.0)
+        fbSample = 0.0
+        phaseOff = float(c) * 0.5 * AUDIO_PI
+        for f in range(frames) {
+            idx = f * ch + c
+            x = buf.samples[idx]
+            lfo = 0.5 * (1.0 + math.sin(AUDIO_TAU * rateHz * float(f) / sr + phaseOff))
+            fc = minHz + lfo * (maxHz - minHz)
+            w = math.tan(AUDIO_PI * clampF(fc, 20.0, sr * 0.45) / sr)
+            apCoeff = (w - 1.0) / (w + 1.0)
+            y = x + fbSample * fb
+            for s in range(nStages) {
+                apOut = -apCoeff * y + zm[s]
+                zm[s] = y + apCoeff * apOut
+                y = apOut
+            }
+            fbSample = y
+            out.samples[idx] = dry * x + wet * y
+        }
+    }
+    return out
+}
+
+## Adjust stereo width using Mid/Side (M/S) matrix processing.
+##
+## width = 0.0 collapses stereo to mono; width = 1.0 preserves original; width > 1.0 widens side energy.
+##
+## @param buf Input AudioBuffer (mono buffers are promoted to stereo first).
+## @param width Stereo width factor in [0.0, 2.5] (default 1.3).
+## @return Width-adjusted stereo AudioBuffer.
+func fxStereoWidener(buf: AudioBuffer, width: float = 1.3) -> AudioBuffer {
+    st = buf
+    if buf.channels == 1 { st = buf.toStereo(0.0) }
+    w = clampF(width, 0.0, 2.5)
+    out = st.clone()
+    ch = st.channels
+    for f in range(st.frames) {
+        l = st.samples[f * ch]
+        r = st.samples[f * ch + 1]
+        mid = 0.5 * (l + r)
+        sideSig = 0.5 * (l - r) * w
+        out.samples[f * ch] = mid + sideSig
+        out.samples[f * ch + 1] = mid - sideSig
+    }
+    return out
+}
+
+## Apply nonlinear waveshaping ("tanh", "softclip", "hardclip", or "foldback") to an AudioBuffer.
+##
+## @param buf Input AudioBuffer.
+## @param drive Pre-shaper input drive multiplier (default 2.5).
+## @param curve Shaping curve: "tanh", "softclip", "hardclip", or "foldback" (default "tanh").
+## @param mix Wet/dry blend in [0.0, 1.0] (default 1.0).
+## @return Waveshaped AudioBuffer.
+func fxWaveshaper(buf: AudioBuffer, drive: float = 2.5, curve: str = "tanh", mix: float = 1.0) -> AudioBuffer {
+    d = max(0.1, drive)
+    wet = clampF(mix, 0.0, 1.0)
+    dry = 1.0 - wet
+    out = buf.clone()
+    for i in range(len(buf.samples)) {
+        x = buf.samples[i]
+        xd = x * d
+        y = xd
+        if curve == "softclip" {
+            y = xd / (1.0 + abs(xd))
+        } else if curve == "hardclip" {
+            y = clampF(xd, -1.0, 1.0)
+        } else if curve == "foldback" {
+            y = math.sin(xd)
+        } else {
+            e2 = math.exp(2.0 * clampF(xd, -10.0, 10.0))
+            y = (e2 - 1.0) / (e2 + 1.0)
+        }
+        out.samples[i] = dry * x + wet * y
+    }
+    return out
+}
+
+## Apply warm asymmetric vacuum-tube triode saturation introducing even and odd harmonics.
+##
+## @param buf Input AudioBuffer.
+## @param drive Tube input drive >= 0.5 (default 3.0).
+## @param bias Asymmetric grid bias adding warm 2nd harmonic content (default 0.15).
+## @param mix Wet/dry blend in [0.0, 1.0] (default 0.8).
+## @return Tube-saturated AudioBuffer.
+func fxTubeSaturation(buf: AudioBuffer, drive: float = 3.0, bias: float = 0.15, mix: float = 0.8) -> AudioBuffer {
+    d = max(0.5, drive)
+    wet = clampF(mix, 0.0, 1.0)
+    dry = 1.0 - wet
+    # Compute DC offset at x = 0 so bias introduces zero DC drift
+    e0 = math.exp(2.0 * bias)
+    dc0 = (e0 - 1.0) / (e0 + 1.0)
+    out = buf.clone()
+    for i in range(len(buf.samples)) {
+        x = buf.samples[i]
+        z = clampF(x * d + bias, -10.0, 10.0)
+        ez = math.exp(2.0 * z)
+        y = ((ez - 1.0) / (ez + 1.0)) - dc0
+        out.samples[i] = dry * x + wet * y
+    }
+    return out
+}
+
+## 4x4 Hadamard Feedback Delay Network (FDN) algorithmic reverb with per-line lowpass damping.
+class FdnReverb {
+    roomSize: float
+    damping: float
+    wetMix: float
+
+    ## Construct an FdnReverb.
+    ##
+    ## @param roomSize Decay feedback factor in [0.1, 0.96] (default 0.78).
+    ## @param damping High-frequency absorption factor in [0.0, 0.95] (default 0.35).
+    ## @param wetMix Wet signal mix in [0.0, 1.0] (default 0.3).
+    func init(roomSize: float = 0.78, damping: float = 0.35, wetMix: float = 0.3) {
+        this.roomSize = clampF(roomSize, 0.1, 0.96)
+        this.damping = clampF(damping, 0.0, 0.95)
+        this.wetMix = clampF(wetMix, 0.0, 1.0)
+    }
+
+    ## Render an AudioBuffer through the 4-line Hadamard FDN reverberator.
+    ##
+    ## @param buf Input AudioBuffer.
+    ## @return Reverberated AudioBuffer.
+    func process(buf: AudioBuffer) -> AudioBuffer {
+        sr = float(buf.sampleRate)
+        scale = sr / 44100.0
+        d0 = max(16, int(math.round(1117.0 * scale)))
+        d1 = max(16, int(math.round(1451.0 * scale)))
+        d2 = max(16, int(math.round(1811.0 * scale)))
+        d3 = max(16, int(math.round(2237.0 * scale)))
+        b0 = listFill(d0, 0.0); b1 = listFill(d1, 0.0)
+        b2 = listFill(d2, 0.0); b3 = listFill(d3, 0.0)
+        p0 = 0; p1 = 0; p2 = 0; p3 = 0
+        lp0 = 0.0; lp1 = 0.0; lp2 = 0.0; lp3 = 0.0
+        g = this.roomSize * 0.5
+        dmp = this.damping
+        keep = 1.0 - dmp
+        wet = this.wetMix
+        dry = 1.0 - wet
+
+        out = buf.clone()
+        ch = buf.channels
+        for f in range(buf.frames) {
+            monoIn = 0.0
+            for c in range(ch) { monoIn += buf.samples[f * ch + c] }
+            monoIn = monoIn / float(ch)
+            y0 = b0[p0]; y1 = b1[p1]; y2 = b2[p2]; y3 = b3[p3]
+            lp0 = keep * y0 + dmp * lp0
+            lp1 = keep * y1 + dmp * lp1
+            lp2 = keep * y2 + dmp * lp2
+            lp3 = keep * y3 + dmp * lp3
+            # Orthogonal 4x4 Hadamard feedback mixing
+            h0 = (lp0 + lp1 + lp2 + lp3) * g + monoIn
+            h1 = (lp0 - lp1 + lp2 - lp3) * g + monoIn
+            h2 = (lp0 + lp1 - lp2 - lp3) * g + monoIn
+            h3 = (lp0 - lp1 - lp2 + lp3) * g + monoIn
+            b0[p0] = h0; b1[p1] = h1; b2[p2] = h2; b3[p3] = h3
+            p0 += 1; if p0 >= d0 { p0 = 0 }
+            p1 += 1; if p1 >= d1 { p1 = 0 }
+            p2 += 1; if p2 >= d2 { p2 = 0 }
+            p3 += 1; if p3 >= d3 { p3 = 0 }
+            wetL = 0.25 * (y0 + y1 + y2 - y3)
+            wetR = 0.25 * (y0 - y1 - y2 + y3)
+            for c in range(ch) {
+                idx = f * ch + c
+                wSig = wetL
+                if (c & 1) == 1 { wSig = wetR }
+                out.samples[idx] = dry * buf.samples[idx] + wet * wSig
+            }
+        }
+        return out
+    }
+}
+
+## Impulse-response convolution reverberator powered by partitioned FFT convolution.
+class ConvolutionReverb {
+    ir: AudioBuffer
+    wetMix: float
+    blockSize: int
+
+    ## Construct a ConvolutionReverb from an acoustic impulse response buffer.
+    ##
+    ## @param ir Impulse response AudioBuffer.
+    ## @param wetMix Wet/dry blend in [0.0, 1.0] (default 0.35).
+    ## @param blockSize Partitioned FFT block size (default 1024).
+    func init(ir: AudioBuffer, wetMix: float = 0.35, blockSize: int = 1024) {
+        this.ir = ir
+        this.wetMix = clampF(wetMix, 0.0, 1.0)
+        this.blockSize = max(64, blockSize)
+    }
+
+    ## Convolve an AudioBuffer with the stored impulse response and blend wet/dry signals.
+    ##
+    ## @param buf Input AudioBuffer.
+    ## @return Reverberated AudioBuffer (trimmed to buf.frames + tail or wet-blended over full convolved length).
+    func process(buf: AudioBuffer) -> AudioBuffer {
+        wetBuf = fftConvolve(buf, this.ir, this.blockSize)
+        # Energy-normalize IR contribution to avoid runaway gain
+        irEnergy = 0.0
+        for i in range(len(this.ir.samples)) { irEnergy += this.ir.samples[i] * this.ir.samples[i] }
+        norm = 1.0 / max(1.0, math.sqrt(irEnergy))
+        wet = this.wetMix
+        dry = 1.0 - wet
+        ch = buf.channels
+        for f in range(wetBuf.frames) {
+            for c in range(ch) {
+                idx = f * ch + c
+                d = 0.0
+                if f < buf.frames { d = buf.samples[idx] }
+                wetBuf.samples[idx] = dry * d + wet * wetBuf.samples[idx] * norm
+            }
+        }
+        return wetBuf
+    }
+}
+
+# ==================== Fluent AudioBuffer Studio FX Receiver Extensions ====================
+
+## Apply feedback echo delay directly on an AudioBuffer.
+##
+## @param delaySec Delay time in seconds (default 0.25).
+## @param feedback Feedback amount in [0.0, 0.95] (default 0.35).
+## @param mix Wet mix in [0.0, 1.0] (default 0.3).
+## @return Delayed AudioBuffer.
+func AudioBuffer.delay(delaySec: float = 0.25, feedback: float = 0.35, mix: float = 0.3) -> AudioBuffer {
+    return fxDelay(this, delaySec, feedback, mix)
+}
+
+## Apply Schroeder reverb directly on an AudioBuffer.
+##
+## @param roomSize Room size in [0.0, 0.95] (default 0.6).
+## @param damping High-frequency damping in [0.0, 0.9] (default 0.3).
+## @param wet Wet mix in [0.0, 1.0] (default 0.25).
+## @return Reverberated AudioBuffer.
+func AudioBuffer.reverb(roomSize: float = 0.6, damping: float = 0.3, wet: float = 0.25) -> AudioBuffer {
+    return fxReverb(this, roomSize, damping, wet)
+}
+
+## Apply 4x4 Hadamard FDN algorithmic reverb directly on an AudioBuffer.
+##
+## @param roomSize Decay factor (default 0.78).
+## @param damping High-frequency damping (default 0.35).
+## @param wet Wet mix (default 0.3).
+## @return Reverberated AudioBuffer.
+func AudioBuffer.fdnReverb(roomSize: float = 0.78, damping: float = 0.35, wet: float = 0.3) -> AudioBuffer {
+    return FdnReverb(roomSize, damping, wet).process(this)
+}
+
+## Apply impulse-response convolution reverb directly on an AudioBuffer.
+##
+## @param ir Impulse response AudioBuffer.
+## @param wet Wet mix (default 0.35).
+## @return Convolved reverberated AudioBuffer.
+func AudioBuffer.convolutionReverb(ir: AudioBuffer, wet: float = 0.35) -> AudioBuffer {
+    return ConvolutionReverb(ir, wet, 1024).process(this)
+}
+
+## Apply LFO chorus directly on an AudioBuffer.
+##
+## @param rateHz LFO rate in Hz (default 1.5).
+## @param depthMs Modulation depth in ms (default 3.0).
+## @param mix Wet mix (default 0.4).
+## @return Chorused AudioBuffer.
+func AudioBuffer.chorus(rateHz: float = 1.5, depthMs: float = 3.0, mix: float = 0.4) -> AudioBuffer {
+    return fxChorus(this, rateHz, depthMs, mix)
+}
+
+## Apply feedback flanger directly on an AudioBuffer.
+##
+## @param rateHz LFO rate in Hz (default 0.4).
+## @param depthMs Modulation depth in ms (default 2.0).
+## @param feedback Feedback amount (default 0.4).
+## @param mix Wet mix (default 0.5).
+## @return Flanged AudioBuffer.
+func AudioBuffer.flanger(rateHz: float = 0.4, depthMs: float = 2.0, feedback: float = 0.4, mix: float = 0.5) -> AudioBuffer {
+    return fxFlanger(this, rateHz, depthMs, feedback, mix)
+}
+
+## Apply multi-stage allpass phaser directly on an AudioBuffer.
+##
+## @param rateHz LFO sweep rate in Hz (default 0.5).
+## @param minHz Lower sweep frequency in Hz (default 300.0).
+## @param maxHz Upper sweep frequency in Hz (default 2400.0).
+## @param stages Number of allpass stages (default 4).
+## @param feedback Feedback factor (default 0.4).
+## @param mix Wet mix (default 0.5).
+## @return Phased AudioBuffer.
+func AudioBuffer.phaser(rateHz: float = 0.5, minHz: float = 300.0, maxHz: float = 2400.0, stages: int = 4, feedback: float = 0.4, mix: float = 0.5) -> AudioBuffer {
+    return fxPhaser(this, rateHz, minHz, maxHz, stages, feedback, mix)
+}
+
+## Apply studio dynamic range compression directly on an AudioBuffer.
+##
+## @param thresholdDb Threshold in dBFS (default -18.0).
+## @param ratio Compression ratio (default 4.0).
+## @param kneeDb Soft knee width in dB (default 6.0).
+## @param attackMs Attack time in ms (default 10.0).
+## @param releaseMs Release time in ms (default 100.0).
+## @param makeupDb Makeup gain in dB (default 0.0).
+## @return Compressed AudioBuffer.
+func AudioBuffer.compress(thresholdDb: float = -18.0, ratio: float = 4.0, kneeDb: float = 6.0, attackMs: float = 10.0, releaseMs: float = 100.0, makeupDb: float = 0.0) -> AudioBuffer {
+    return Compressor(thresholdDb, ratio, kneeDb, attackMs, releaseMs, makeupDb, 2.0, false).process(this)
+}
+
+## Apply sidechain-triggered compression directly on an AudioBuffer.
+##
+## @param sidechain External detector AudioBuffer.
+## @param thresholdDb Threshold in dBFS (default -20.0).
+## @param ratio Compression ratio (default 6.0).
+## @return Sidechain-compressed AudioBuffer.
+func AudioBuffer.compressSidechain(sidechain: AudioBuffer, thresholdDb: float = -20.0, ratio: float = 6.0) -> AudioBuffer {
+    return Compressor(thresholdDb, ratio, 4.0, 5.0, 80.0, 0.0, 1.0, false).processSidechain(this, sidechain)
+}
+
+## Apply 3-band multiband compression directly on an AudioBuffer.
+##
+## @param lowFreq Low/mid crossover Hz (default 200.0).
+## @param highFreq Mid/high crossover Hz (default 3000.0).
+## @return Multiband-compressed AudioBuffer.
+func AudioBuffer.multibandCompress(lowFreq: float = 200.0, highFreq: float = 3000.0) -> AudioBuffer {
+    return MultibandCompressor(lowFreq, highFreq, -20.0, -18.0, -16.0, 3.0).process(this)
+}
+
+## Apply true-peak lookahead brickwall limiting directly on an AudioBuffer.
+##
+## @param ceilingDb Maximum true-peak output ceiling in dBTP (default -1.0).
+## @return Limited AudioBuffer.
+func AudioBuffer.limiter(ceilingDb: float = -1.0) -> AudioBuffer {
+    return Limiter(ceilingDb, 3.0, 60.0).process(this)
+}
+
+## Apply a studio noise gate directly on an AudioBuffer.
+##
+## @param thresholdDb Gate threshold in dBFS (default -40.0).
+## @param rangeDb Attenuation floor in dB (default -60.0).
+## @return Gated AudioBuffer.
+func AudioBuffer.noiseGate(thresholdDb: float = -40.0, rangeDb: float = -60.0) -> AudioBuffer {
+    return NoiseGate(thresholdDb, rangeDb, 2.0, 30.0, 80.0).process(this)
+}
+
+## Apply vocal sibilance de-essing directly on an AudioBuffer.
+##
+## @param freqHz Center sibilance frequency in Hz (default 6500.0).
+## @param thresholdDb Detector threshold in dBFS (default -24.0).
+## @return De-essed AudioBuffer.
+func AudioBuffer.deEsser(freqHz: float = 6500.0, thresholdDb: float = -24.0) -> AudioBuffer {
+    return DeEsser(freqHz, 2.0, thresholdDb, 4.0).process(this)
+}
+
+## Adjust stereo width using Mid/Side processing directly on an AudioBuffer.
+##
+## @param width Width factor (0.0 mono, 1.0 unchanged, > 1.0 wider; default 1.3).
+## @return Width-adjusted stereo AudioBuffer.
+func AudioBuffer.stereoWiden(width: float = 1.3) -> AudioBuffer {
+    return fxStereoWidener(this, width)
+}
+
+## Apply warm tube saturation directly on an AudioBuffer.
+##
+## @param drive Input drive multiplier (default 2.5).
+## @param mix Wet/dry blend (default 0.8).
+## @return Saturated AudioBuffer.
+func AudioBuffer.saturate(drive: float = 2.5, mix: float = 0.8) -> AudioBuffer {
+    return fxTubeSaturation(this, drive, 0.15, mix)
+}
+
+## Apply nonlinear waveshaping directly on an AudioBuffer.
+##
+## @param drive Input drive multiplier (default 2.5).
+## @param curve Shaping curve ("tanh", "softclip", "hardclip", "foldback"; default "tanh").
+## @param mix Wet/dry blend (default 1.0).
+## @return Waveshaped AudioBuffer.
+func AudioBuffer.waveshape(drive: float = 2.5, curve: str = "tanh", mix: float = 1.0) -> AudioBuffer {
+    return fxWaveshaper(this, drive, curve, mix)
+}
+
+## Apply lo-fi bitcrushing and sample-rate decimation directly on an AudioBuffer.
+##
+## @param bitDepth Quantization bit depth (default 8).
+## @param holdFrames Sample-and-hold decimation factor (default 4).
+## @return Bitcrushed AudioBuffer.
+func AudioBuffer.bitcrush(bitDepth: int = 8, holdFrames: int = 4) -> AudioBuffer {
+    return fxBitcrush(this, bitDepth, holdFrames)
+}

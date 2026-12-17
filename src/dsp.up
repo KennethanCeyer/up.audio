@@ -149,7 +149,7 @@ func audioFftInPlace(re: List<float>, im: List<float>, inverse: bool) -> nil {
     }
 }
 
-## Time frequency magnitude matrix returned by STFT and Mel spectrogram routines.
+## Time frequency complex and magnitude matrix returned by STFT and Mel spectrogram routines.
 class Spectrogram {
     frames: int
     bins: int
@@ -157,6 +157,8 @@ class Spectrogram {
     nFft: int
     hopSize: int
     mag: List<float>
+    re: List<float>
+    im: List<float>
 
     ## Construct a Spectrogram from dimensions and row major magnitude data.
     ##
@@ -173,6 +175,8 @@ class Spectrogram {
         this.nFft = nFft
         this.hopSize = hop
         this.mag = mag
+        this.re = List<float>()
+        this.im = List<float>()
     }
 
     ## Return the magnitude value at a specific time frame and frequency bin.
@@ -182,6 +186,33 @@ class Spectrogram {
     ## @return Magnitude value at (frame, bin).
     func at(frame: int, bin: int) -> float {
         return this.mag[frame * this.bins + bin]
+    }
+
+    ## Return true when complex real and imaginary spectra are populated for exact phase ISTFT.
+    ##
+    ## @return True if complex buffers match frames * bins.
+    func hasComplex() -> bool {
+        return len(this.re) == this.frames * this.bins && len(this.im) == this.frames * this.bins
+    }
+
+    ## Return the real spectral component at (frame, bin), or magnitude if phase is absent.
+    ##
+    ## @param frame Time frame index starting at 0.
+    ## @param bin Frequency bin index starting at 0.
+    ## @return Real part value.
+    func realAt(frame: int, bin: int) -> float {
+        if this.hasComplex() { return this.re[frame * this.bins + bin] }
+        return this.mag[frame * this.bins + bin]
+    }
+
+    ## Return the imaginary spectral component at (frame, bin), or 0.0 if phase is absent.
+    ##
+    ## @param frame Time frame index starting at 0.
+    ## @param bin Frequency bin index starting at 0.
+    ## @return Imaginary part value.
+    func imagAt(frame: int, bin: int) -> float {
+        if this.hasComplex() { return this.im[frame * this.bins + bin] }
+        return 0.0
     }
 }
 
@@ -214,6 +245,8 @@ func stft(buf: AudioBuffer, nFft: int, hopSize: int) -> Spectrogram {
         nFrames = (totalFrames - nFft) / hopSize + 1
     }
     mag = listFill(nFrames * bins, 0.0)
+    outRe = listFill(nFrames * bins, 0.0)
+    outIm = listFill(nFrames * bins, 0.0)
 
     # Precompute bit-reversal table and cached twiddle table across all frames
     rev = listFill(nFft, 0)
@@ -305,10 +338,15 @@ func stft(buf: AudioBuffer, nFft: int, hopSize: int) -> Spectrogram {
         base = fi * bins
         for b in range(bins) {
             rb = re[b]; ib = im[b]
+            outRe[base + b] = rb
+            outIm[base + b] = ib
             mag[base + b] = sqrt(rb * rb + ib * ib)
         }
     }
-    return Spectrogram(nFrames, bins, buf.sampleRate, nFft, hopSize, mag)
+    sp = Spectrogram(nFrames, bins, buf.sampleRate, nFft, hopSize, mag)
+    sp.re = outRe
+    sp.im = outIm
+    return sp
 }
 
 ## Convert a frequency in Hertz to the HTK Mel scale.
@@ -493,6 +531,442 @@ func renderWaveformSvg(buf: AudioBuffer, width: int, height: int, strokeHex: str
     }
     sb.append("</svg>\n")
     return sb.str()
+}
+
+## Generate a Kaiser-Bessel analysis window of length n with shape parameter beta.
+##
+## @param n Window length in samples.
+## @param beta Shape parameter (default 5.0; larger values reduce sidelobes).
+## @return List of length n containing Kaiser window weights.
+func windowKaiser(n: int, beta: float = 5.0) -> List<float> {
+    if n <= 0 { return List<float>() }
+    if n == 1 { return [1.0] }
+    out = listFill(n, 0.0)
+    # Inline I0(x) series for zero cross-module dependency
+    halfB = beta * 0.5
+    dSum = 1.0
+    dTerm = 1.0
+    for k in range(1, 25) {
+        dTerm = dTerm * (halfB / float(k))
+        dSum += dTerm * dTerm
+    }
+    for i in range(n) {
+        t = 2.0 * float(i) / float(n - 1) - 1.0
+        arg = beta * math.sqrt(max(0.0, 1.0 - t * t))
+        h = arg * 0.5
+        s = 1.0
+        tm = 1.0
+        for k in range(1, 25) {
+            tm = tm * (h / float(k))
+            s += tm * tm
+        }
+        out[i] = s / dSum
+    }
+    return out
+}
+
+## Reconstruct a time-domain AudioBuffer from a Spectrogram via COLA-normalized overlap-add Inverse STFT.
+##
+## Uses exact complex re/im spectra when available, achieving near-machine-epsilon round-trip reconstruction
+## for Hann-windowed STFTs with hop <= nFft / 2.
+##
+## @param spec Input Spectrogram produced by stft().
+## @param hopSize Optional hop size override (defaults to spec.hopSize when <= 0).
+## @return Reconstructed mono AudioBuffer.
+func istft(spec: Spectrogram, hopSize: int = 0) -> AudioBuffer {
+    hop = hopSize
+    if hop <= 0 { hop = spec.hopSize }
+    if hop <= 0 { hop = max(1, spec.nFft / 4) }
+    nFft = spec.nFft
+    nFrames = spec.frames
+    if nFrames <= 0 || nFft <= 0 { return AudioBuffer(0, 1, spec.sampleRate, List<float>()) }
+    outLen = (nFrames - 1) * hop + nFft
+    out = listFill(outLen, 0.0)
+    wSum = listFill(outLen, 0.0)
+    win = windowHann(nFft)
+    bins = spec.bins
+    hasC = spec.hasComplex()
+
+    re = listFill(nFft, 0.0)
+    im = listFill(nFft, 0.0)
+    for fi in range(nFrames) {
+        base = fi * bins
+        for b in range(bins) {
+            if hasC {
+                re[b] = spec.re[base + b]
+                im[b] = spec.im[base + b]
+            } else {
+                re[b] = spec.mag[base + b]
+                im[b] = 0.0
+            }
+        }
+        # Conjugate symmetry for negative frequencies
+        for b in range(1, bins - 1) {
+            re[nFft - b] = re[b]
+            im[nFft - b] = -im[b]
+        }
+        audioFftInPlace(re, im, true)
+        start = fi * hop
+        for k in range(nFft) {
+            wk = win[k]
+            out[start + k] += re[k] * wk
+            wSum[start + k] += wk * wk
+        }
+    }
+    for i in range(outLen) {
+        if wSum[i] > 1e-10 {
+            out[i] = out[i] / wSum[i]
+        }
+    }
+    return AudioBuffer(outLen, 1, spec.sampleRate, out)
+}
+
+## Reconstruct a time-domain AudioBuffer from a magnitude-only Spectrogram using Fast Griffin-Lim iteration.
+##
+## @param spec Magnitude Spectrogram.
+## @param nIter Number of Griffin-Lim iterations (default 32).
+## @param momentum Perraudin fast-momentum factor in [0.0, 0.99] (default 0.99).
+## @return Reconstructed mono AudioBuffer.
+func griffinLim(spec: Spectrogram, nIter: int = 32, momentum: float = 0.99) -> AudioBuffer {
+    nFrames = spec.frames
+    bins = spec.bins
+    total = nFrames * bins
+    if total <= 0 { return AudioBuffer(0, 1, spec.sampleRate, List<float>()) }
+    mom = clamp(momentum, 0.0, 0.99)
+    # Deterministic initial phase using golden-ratio progression
+    curRe = listFill(total, 0.0)
+    curIm = listFill(total, 0.0)
+    prevRe = listFill(total, 0.0)
+    prevIm = listFill(total, 0.0)
+    for idx in range(total) {
+        ang = float(idx) * 2.399963229728653
+        m = spec.mag[idx]
+        curRe[idx] = m * math.cos(ang)
+        curIm[idx] = m * math.sin(ang)
+        prevRe[idx] = curRe[idx]
+        prevIm[idx] = curIm[idx]
+    }
+    work = Spectrogram(nFrames, bins, spec.sampleRate, spec.nFft, spec.hopSize, spec.mag.clone())
+    work.re = curRe
+    work.im = curIm
+    iters = max(1, nIter)
+    sig = istft(work, spec.hopSize)
+    for _ in range(iters) {
+        rebuilt = stft(sig, spec.nFft, spec.hopSize)
+        lim = min(total, len(rebuilt.re))
+        for idx in range(lim) {
+            r = rebuilt.re[idx]
+            imv = rebuilt.im[idx]
+            # Fast Griffin-Lim momentum extrapolation
+            er = r + mom * (r - prevRe[idx])
+            ei = imv + mom * (imv - prevIm[idx])
+            prevRe[idx] = r
+            prevIm[idx] = imv
+            em = math.sqrt(er * er + ei * ei)
+            target = spec.mag[idx]
+            if em > 1e-12 {
+                scale = target / em
+                work.re[idx] = er * scale
+                work.im[idx] = ei * scale
+            } else {
+                work.re[idx] = target
+                work.im[idx] = 0.0
+            }
+        }
+        sig = istft(work, spec.hopSize)
+    }
+    return sig
+}
+
+## Convert a frequency in Hz to the Slaney Mel scale (linear below 1000 Hz, logarithmic above 1000 Hz).
+##
+## @param hz Frequency in Hz.
+## @return Slaney Mel frequency.
+func hzToMelSlaney(hz: float) -> float {
+    fSp = 200.0 / 3.0
+    minLogHz = 1000.0
+    minLogMel = minLogHz / fSp
+    logStep = math.log(6.4) / 27.0
+    if hz >= minLogHz {
+        return minLogMel + math.log(hz / minLogHz) / logStep
+    }
+    return hz / fSp
+}
+
+## Convert a Slaney Mel frequency back to Hz.
+##
+## @param mel Slaney Mel value.
+## @return Frequency in Hz.
+func melToHzSlaney(mel: float) -> float {
+    fSp = 200.0 / 3.0
+    minLogHz = 1000.0
+    minLogMel = minLogHz / fSp
+    logStep = math.log(6.4) / 27.0
+    if mel >= minLogMel {
+        return minLogHz * math.exp(logStep * (mel - minLogMel))
+    }
+    return mel * fSp
+}
+
+## Build a triangular Mel filterbank matrix of shape [nMels][nFft/2 + 1] supporting Slaney and HTK scales.
+##
+## @param sr Sampling rate in Hz.
+## @param nFft FFT size in samples.
+## @param nMels Number of Mel bands (default 128).
+## @param fMin Minimum frequency in Hz (default 0.0).
+## @param fMax Maximum frequency in Hz (defaults to sr / 2 when <= 0.0).
+## @param htk Use HTK formula when true, or Slaney area-normalized bands when false (default false).
+## @return List of nMels rows, each of length nFft / 2 + 1.
+func melFilterbank(sr: int, nFft: int, nMels: int = 128, fMin: float = 0.0, fMax: float = 0.0, htk: bool = false) -> List<List<float>> {
+    bins = nFft / 2 + 1
+    nyq = float(sr) * 0.5
+    hi = fMax
+    if hi <= 0.0 || hi > nyq { hi = nyq }
+    lo = max(0.0, fMin)
+    mMin = hzToMelSlaney(lo)
+    mMax = hzToMelSlaney(hi)
+    if htk {
+        mMin = hzToMel(lo)
+        mMax = hzToMel(hi)
+    }
+    pts = listFill(nMels + 2, 0.0)
+    for m in range(nMels + 2) {
+        mv = mMin + (mMax - mMin) * float(m) / float(nMels + 1)
+        if htk { pts[m] = melToHz(mv) } else { pts[m] = melToHzSlaney(mv) }
+    }
+    fftFreqs = listFill(bins, 0.0)
+    for b in range(bins) {
+        fftFreqs[b] = float(b) * float(sr) / float(nFft)
+    }
+    bank = List<List<float>>()
+    for m in range(nMels) {
+        row = listFill(bins, 0.0)
+        fLeft = pts[m]
+        fCenter = pts[m + 1]
+        fRight = pts[m + 2]
+        enorm = 1.0
+        if !htk && fRight > fLeft {
+            enorm = 2.0 / (fRight - fLeft)
+        }
+        for b in range(bins) {
+            f = fftFreqs[b]
+            if f >= fLeft && f <= fCenter && fCenter > fLeft {
+                row[b] = ((f - fLeft) / (fCenter - fLeft)) * enorm
+            } else if f > fCenter && f <= fRight && fRight > fCenter {
+                row[b] = ((fRight - f) / (fRight - fCenter)) * enorm
+            }
+        }
+        bank.push(row)
+    }
+    return bank
+}
+
+## Convert a power value (or power spectrogram) to decibels 10 * log10(max(amin, p) / ref).
+##
+## @param power Non-negative power value.
+## @param ref Reference power (default 1.0).
+## @param amin Minimum floor value to prevent log(0) (default 1e-10).
+## @return Value in decibels.
+func powerToDb(power: float, ref: float = 1.0, amin: float = 1e-10) -> float {
+    p = max(amin, power)
+    r = max(amin, ref)
+    return 10.0 * math.log10(p / r)
+}
+
+## Convert an amplitude value to decibels 20 * log10(max(amin, amp) / ref).
+##
+## @param amp Non-negative amplitude value.
+## @param ref Reference amplitude (default 1.0).
+## @param amin Minimum floor value (default 1e-5).
+## @return Value in decibels.
+func amplitudeToDb(amp: float, ref: float = 1.0, amin: float = 1e-5) -> float {
+    a = max(amin, abs(amp))
+    r = max(amin, abs(ref))
+    return 20.0 * math.log10(a / r)
+}
+
+## Convert decibels back to linear power ref * 10^(db / 10).
+##
+## @param db Value in decibels.
+## @param ref Reference power (default 1.0).
+## @return Linear power value.
+func dbToPower(db: float, ref: float = 1.0) -> float {
+    return ref * pow(10.0, db / 10.0)
+}
+
+## Convert decibels back to linear amplitude ref * 10^(db / 20).
+##
+## @param db Value in decibels.
+## @param ref Reference amplitude (default 1.0).
+## @return Linear amplitude value.
+func dbToAmplitude(db: float, ref: float = 1.0) -> float {
+    return ref * pow(10.0, db / 20.0)
+}
+
+## Compute first-order Savitzky-Golay / regression delta features over a sequence of MFCC frames.
+##
+## @param features Sequence of frame feature vectors [frames][coeffs].
+## @param width Half-window span N (default 2, using frames t - N .. t + N).
+## @return Delta feature matrix with identical dimensions.
+func mfccDelta(features: List<List<float>>, width: int = 2) -> List<List<float>> {
+    nFrames = len(features)
+    if nFrames == 0 { return List<List<float>>() }
+    nCoeffs = len(features[0])
+    w = max(1, width)
+    denom = 0.0
+    for n in range(1, w + 1) { denom += float(n * n) }
+    denom = 2.0 * denom
+    out = List<List<float>>()
+    for t in range(nFrames) {
+        row = listFill(nCoeffs, 0.0)
+        for c in range(nCoeffs) {
+            num = 0.0
+            for n in range(1, w + 1) {
+                tp = min(nFrames - 1, t + n)
+                tm = max(0, t - n)
+                num += float(n) * (features[tp][c] - features[tm][c])
+            }
+            row[c] = num / denom
+        }
+        out.push(row)
+    }
+    return out
+}
+
+## Compute second-order delta-delta (acceleration) features over a sequence of MFCC frames.
+##
+## @param features Sequence of frame feature vectors [frames][coeffs].
+## @param width Half-window span N (default 2).
+## @return Delta-delta feature matrix with identical dimensions.
+func mfccDeltaDelta(features: List<List<float>>, width: int = 2) -> List<List<float>> {
+    return mfccDelta(mfccDelta(features, width), width)
+}
+
+# ==================== Fluent AudioBuffer & Spectrogram Receiver Extensions ====================
+
+## Compute the complex and magnitude STFT Spectrogram directly from an AudioBuffer.
+##
+## @param nFft Power of 2 FFT window length (default 1024).
+## @param hop Frame hop stride in samples (default 256).
+## @return Spectrogram with populated magnitude and complex re/im spectra.
+func AudioBuffer.stft(nFft: int = 1024, hop: int = 256) -> Spectrogram {
+    return stft(this, nFft, hop)
+}
+
+## Compute a log-Mel Spectrogram directly from an AudioBuffer.
+##
+## @param nFft FFT window length (default 1024).
+## @param hop Frame hop stride (default 256).
+## @param nMels Number of Mel bands (default 64).
+## @return Mel Spectrogram.
+func AudioBuffer.melSpectrogram(nFft: int = 1024, hop: int = 256, nMels: int = 64) -> Spectrogram {
+    return melSpectrogram(this, nFft, hop, nMels)
+}
+
+## Compute MFCC feature vectors directly from an AudioBuffer.
+##
+## @param nFft FFT window length (default 1024).
+## @param hop Frame hop stride (default 256).
+## @param nMels Number of Mel bands (default 40).
+## @param nMfcc Number of cepstral coefficients (default 13).
+## @return List of per-frame MFCC vectors.
+func AudioBuffer.mfcc(nFft: int = 1024, hop: int = 256, nMels: int = 40, nMfcc: int = 13) -> List<List<float>> {
+    return mfcc(this, nFft, hop, nMels, nMfcc)
+}
+
+## Reconstruct a time-domain AudioBuffer from a Spectrogram via overlap-add ISTFT.
+##
+## @param hop Optional hop override (default 0 uses spec.hopSize).
+## @return Reconstructed AudioBuffer.
+func Spectrogram.istft(hop: int = 0) -> AudioBuffer {
+    return istft(this, hop)
+}
+
+## Reconstruct a time-domain AudioBuffer from a magnitude Spectrogram via Fast Griffin-Lim.
+##
+## @param nIter Iteration count (default 32).
+## @param momentum Momentum factor (default 0.99).
+## @return Reconstructed AudioBuffer.
+func Spectrogram.griffinLim(nIter: int = 32, momentum: float = 0.99) -> AudioBuffer {
+    return griffinLim(this, nIter, momentum)
+}
+
+## Project a linear STFT Spectrogram onto a Slaney or HTK Mel filterbank.
+##
+## @param nMels Number of Mel bands (default 128).
+## @param fMin Minimum frequency in Hz (default 0.0).
+## @param fMax Maximum frequency in Hz (0.0 uses Nyquist).
+## @param htk Use HTK scale when true, Slaney when false (default false).
+## @return Mel power Spectrogram.
+func Spectrogram.toMel(nMels: int = 128, fMin: float = 0.0, fMax: float = 0.0, htk: bool = false) -> Spectrogram {
+    bank = melFilterbank(this.sampleRate, this.nFft, nMels, fMin, fMax, htk)
+    outMag = listFill(this.frames * nMels, 0.0)
+    for fi in range(this.frames) {
+        sBase = fi * this.bins
+        oBase = fi * nMels
+        for m in range(nMels) {
+            row = bank[m]
+            acc = 0.0
+            for b in range(min(this.bins, len(row))) {
+                w = row[b]
+                if w > 0.0 {
+                    v = this.mag[sBase + b]
+                    acc += (v * v) * w
+                }
+            }
+            outMag[oBase + m] = acc
+        }
+    }
+    return Spectrogram(this.frames, nMels, this.sampleRate, this.nFft, this.hopSize, outMag)
+}
+
+## Convert Spectrogram power or magnitude bins to decibels clamped by topDb below the peak.
+##
+## @param ref Reference value (default 1.0).
+## @param topDb Maximum dynamic range below peak in dB (default 80.0).
+## @return Decibel-scaled Spectrogram.
+func Spectrogram.toDb(ref: float = 1.0, topDb: float = 80.0) -> Spectrogram {
+    n = len(this.mag)
+    out = listFill(n, 0.0)
+    mx = -1000.0
+    for i in range(n) {
+        d = powerToDb(this.mag[i], ref, 1e-10)
+        out[i] = d
+        if d > mx { mx = d }
+    }
+    if topDb > 0.0 {
+        floorDb = mx - topDb
+        for i in range(n) {
+            if out[i] < floorDb { out[i] = floorDb }
+        }
+    }
+    return Spectrogram(this.frames, this.bins, this.sampleRate, this.nFft, this.hopSize, out)
+}
+
+## Raise every Spectrogram magnitude bin to an exponent (default 2.0 for power spectrogram).
+##
+## @param exponent Power exponent (default 2.0).
+## @return Transformed Spectrogram.
+func Spectrogram.toPower(exponent: float = 2.0) -> Spectrogram {
+    n = len(this.mag)
+    out = listFill(n, 0.0)
+    for i in range(n) {
+        out[i] = pow(max(0.0, this.mag[i]), exponent)
+    }
+    return Spectrogram(this.frames, this.bins, this.sampleRate, this.nFft, this.hopSize, out)
+}
+
+## Convert a decibel Spectrogram back to linear power values.
+##
+## @param ref Reference power (default 1.0).
+## @return Linear power Spectrogram.
+func Spectrogram.fromDb(ref: float = 1.0) -> Spectrogram {
+    n = len(this.mag)
+    out = listFill(n, 0.0)
+    for i in range(n) {
+        out[i] = dbToPower(this.mag[i], ref)
+    }
+    return Spectrogram(this.frames, this.bins, this.sampleRate, this.nFft, this.hopSize, out)
 }
 
 ## Compute the spectral rolloff frequency below which rollPercent of spectral energy lies.

@@ -1,9 +1,11 @@
-# up.audio: WAV (16 bit PCM and 32 bit IEEE Float), AU, and lossless compressed .upaud codecs
+# up.audio: Multi-format audio codecs (WAV PCM 8/16/24-bit & IEEE Float32, AIFF, FLAC, AU, .upaud), streaming AudioReader/AudioWriter, and receiver extensions
 
 import bytes
 import compress
 import file
-import AudioBuffer from buffer
+import math
+import AudioBuffer, audioNew, clampF, clampI from buffer
+import flacCrc8, flacCrc16, BitWriter, BitReader, flacEncode, flacDecode from codec_flac
 
 ## Write an unsigned 16 bit integer in big endian byte order into a Bytes buffer.
 ##
@@ -25,7 +27,7 @@ func readU16Be(b: Bytes, off: int) -> int {
     return (b.get(off) << 8) | b.get(off + 1)
 }
 
-## Read a signed 16 bit big endian integer from a Bytes buffer.
+## Read a signed 16 bit two's complement big endian integer from a Bytes buffer.
 ##
 ## @param b Source Bytes buffer.
 ## @param off Byte offset to read from.
@@ -36,7 +38,71 @@ func readI16Be(b: Bytes, off: int) -> int {
     return u
 }
 
-# ==================== WAV (RIFF PCM 16 bit & IEEE Float 32 bit) ====================
+## Write a 24 bit signed integer in little endian byte order into a Bytes buffer.
+##
+## @param b Destination Bytes buffer.
+## @param off Byte offset to write at.
+## @param v Signed integer in [-8388608, 8388607].
+## @return nil
+func writeI24Le(b: Bytes, off: int, v: int) -> nil {
+    u = v & 16777215
+    _ = b.set(off, u & 255)
+    _ = b.set(off + 1, (u >> 8) & 255)
+    _ = b.set(off + 2, (u >> 16) & 255)
+}
+
+## Read a 24 bit signed integer in little endian byte order from a Bytes buffer.
+##
+## @param b Source Bytes buffer.
+## @param off Byte offset to read from.
+## @return Signed integer in [-8388608, 8388607].
+func readI24Le(b: Bytes, off: int) -> int {
+    u = b.get(off) | (b.get(off + 1) << 8) | (b.get(off + 2) << 16)
+    if u >= 8388608 { return u - 16777216 }
+    return u
+}
+
+## Read a 24 bit signed integer in big endian byte order from a Bytes buffer.
+##
+## @param b Source Bytes buffer.
+## @param off Byte offset to read from.
+## @return Signed integer in [-8388608, 8388607].
+func readI24Be(b: Bytes, off: int) -> int {
+    u = (b.get(off) << 16) | (b.get(off + 1) << 8) | b.get(off + 2)
+    if u >= 8388608 { return u - 16777216 }
+    return u
+}
+
+# ==================== WAV (RIFF PCM 8/16/24-bit & IEEE Float 32-bit) ====================
+
+## Encode an AudioBuffer into RIFF WAVE 8 bit unsigned linear PCM bytes.
+##
+## @param buf Input AudioBuffer with samples in [-1.0, 1.0].
+## @return Complete 8-bit WAV file payload as Bytes.
+func wavEncode8(buf: AudioBuffer) -> Bytes {
+    n = buf.frames * buf.channels
+    dataBytes = n
+    out = bytes.alloc(44 + dataBytes)
+    _ = out.copyFrom(0, bytes.fromStr("RIFF"), 0, 4)
+    _ = out.writeU32Le(4, 36 + dataBytes)
+    _ = out.copyFrom(8, bytes.fromStr("WAVE"), 0, 4)
+    _ = out.copyFrom(12, bytes.fromStr("fmt "), 0, 4)
+    _ = out.writeU32Le(16, 16)
+    _ = out.writeU16Le(20, 1) # PCM
+    _ = out.writeU16Le(22, buf.channels)
+    _ = out.writeU32Le(24, buf.sampleRate)
+    _ = out.writeU32Le(28, buf.sampleRate * buf.channels)
+    _ = out.writeU16Le(32, buf.channels)
+    _ = out.writeU16Le(34, 8)
+    _ = out.copyFrom(36, bytes.fromStr("data"), 0, 4)
+    _ = out.writeU32Le(40, dataBytes)
+    for i in range(n) {
+        s = clampF(buf.samples[i], -1.0, 1.0)
+        u = int(round((s + 1.0) * 127.5))
+        _ = out.set(44 + i, clampI(u, 0, 255))
+    }
+    return out
+}
 
 ## Encode an AudioBuffer into RIFF WAVE 16 bit signed linear PCM bytes.
 ##
@@ -84,6 +150,35 @@ func wavEncode16(buf: AudioBuffer) -> Bytes {
     return out
 }
 
+## Encode an AudioBuffer into RIFF WAVE 24 bit signed linear PCM bytes.
+##
+## @param buf Input AudioBuffer with samples in [-1.0, 1.0].
+## @return Complete 24-bit WAV file payload as Bytes.
+func wavEncode24(buf: AudioBuffer) -> Bytes {
+    n = buf.frames * buf.channels
+    dataBytes = n * 3
+    out = bytes.alloc(44 + dataBytes)
+    _ = out.copyFrom(0, bytes.fromStr("RIFF"), 0, 4)
+    _ = out.writeU32Le(4, 36 + dataBytes)
+    _ = out.copyFrom(8, bytes.fromStr("WAVE"), 0, 4)
+    _ = out.copyFrom(12, bytes.fromStr("fmt "), 0, 4)
+    _ = out.writeU32Le(16, 16)
+    _ = out.writeU16Le(20, 1) # PCM
+    _ = out.writeU16Le(22, buf.channels)
+    _ = out.writeU32Le(24, buf.sampleRate)
+    _ = out.writeU32Le(28, buf.sampleRate * buf.channels * 3)
+    _ = out.writeU16Le(32, buf.channels * 3)
+    _ = out.writeU16Le(34, 24)
+    _ = out.copyFrom(36, bytes.fromStr("data"), 0, 4)
+    _ = out.writeU32Le(40, dataBytes)
+    for i in range(n) {
+        s = clampF(buf.samples[i], -1.0, 1.0)
+        iv = int(round(s * 8388607.0))
+        writeI24Le(out, 44 + i * 3, iv)
+    }
+    return out
+}
+
 ## Encode an AudioBuffer into RIFF WAVE 32 bit IEEE floating point bytes.
 ##
 ## @param buf Input AudioBuffer.
@@ -112,7 +207,7 @@ func wavEncodeF32(buf: AudioBuffer) -> Bytes {
     return out
 }
 
-## Decode a RIFF WAVE byte buffer supporting 16 bit integer PCM and 32 bit IEEE float.
+## Decode a RIFF WAVE byte buffer supporting 8/16/24 bit integer PCM and 32 bit IEEE float.
 ##
 ## Throws an Error on malformed headers, unsupported formats, or missing data chunks.
 ##
@@ -137,7 +232,14 @@ func wavDecode(data: Bytes) -> AudioBuffer {
             sr = data.readU32Le(body + 4)
             bits = data.readU16Le(body + 14)
         } else if tag == "data" {
-            if audioFmt == 1 && bits == 16 {
+            if audioFmt == 1 && bits == 8 {
+                n = csz
+                samples = listFill(n, 0.0)
+                for i in range(n) {
+                    samples[i] = (float(data.get(body + i)) - 128.0) / 128.0
+                }
+                return AudioBuffer(n / channels, channels, sr, samples)
+            } else if audioFmt == 1 && bits == 16 {
                 n = csz / 2
                 samples = listFill(n, 0.0)
                 p = data.ptr().offset(body)
@@ -154,6 +256,14 @@ func wavDecode(data: Bytes) -> AudioBuffer {
                 }
                 if i < n {
                     samples[i] = float(p.readI16(i << 1)) * inv
+                }
+                return AudioBuffer(n / channels, channels, sr, samples)
+            } else if audioFmt == 1 && bits == 24 {
+                n = csz / 3
+                samples = listFill(n, 0.0)
+                inv24 = 1.0 / 8388608.0
+                for i in range(n) {
+                    samples[i] = float(readI24Le(data, body + i * 3)) * inv24
                 }
                 return AudioBuffer(n / channels, channels, sr, samples)
             } else if audioFmt == 3 && bits == 32 {
@@ -173,6 +283,125 @@ func wavDecode(data: Bytes) -> AudioBuffer {
     throw Error("wavDecode: missing data chunk")
 }
 
+# ==================== AIFF (Apple/EA IFF Big-Endian 16/24-bit PCM) ====================
+
+## Write a positive sample rate into an AIFF 80 bit IEEE 754 extended float field.
+##
+## @param b Destination Bytes buffer.
+## @param off Byte offset (writes 10 bytes).
+## @param sr Positive sample rate in Hz.
+## @return nil
+func writeIeee80Sr(b: Bytes, off: int, sr: int) -> nil {
+    v = float(max(1, sr))
+    exp = 16383 + 31
+    m = v
+    while m >= 2147483648.0 {
+        m *= 0.5
+        exp += 1
+    }
+    while m < 2147483648.0 {
+        m *= 2.0
+        exp -= 1
+    }
+    mantHi = int(floor(m))
+    writeU16Be(b, off, exp & 32767)
+    _ = b.writeU32Be(off + 2, mantHi)
+    _ = b.writeU32Be(off + 6, 0)
+}
+
+## Read an integer sample rate from an AIFF 80 bit IEEE 754 extended float field.
+##
+## @param b Source Bytes buffer.
+## @param off Byte offset (reads 10 bytes).
+## @return Decoded sample rate in Hz.
+func readIeee80Sr(b: Bytes, off: int) -> int {
+    exp = readU16Be(b, off) & 32767
+    mantHi = b.readU32Be(off + 2)
+    if exp == 0 && mantHi == 0 { return 44100 }
+    e = exp - 16383 - 31
+    val = float(mantHi) * pow(2.0, float(e))
+    return max(1, int(round(val)))
+}
+
+## Encode an AudioBuffer into standard AIFF (FORM/AIFF) 16 bit big endian PCM bytes.
+##
+## @param buf Input AudioBuffer.
+## @return Complete AIFF file payload as Bytes.
+func aiffEncode16(buf: AudioBuffer) -> Bytes {
+    n = buf.frames * buf.channels
+    soundDataBytes = n * 2
+    ssndChunkSize = 8 + soundDataBytes
+    formSize = 4 + (8 + 18) + (8 + ssndChunkSize)
+    out = bytes.alloc(8 + formSize)
+    _ = out.copyFrom(0, bytes.fromStr("FORM"), 0, 4)
+    _ = out.writeU32Be(4, formSize)
+    _ = out.copyFrom(8, bytes.fromStr("AIFF"), 0, 4)
+    # COMM chunk (18 bytes)
+    _ = out.copyFrom(12, bytes.fromStr("COMM"), 0, 4)
+    _ = out.writeU32Be(16, 18)
+    writeU16Be(out, 20, buf.channels)
+    _ = out.writeU32Be(22, buf.frames)
+    writeU16Be(out, 26, 16)
+    writeIeee80Sr(out, 28, buf.sampleRate)
+    # SSND chunk
+    _ = out.copyFrom(38, bytes.fromStr("SSND"), 0, 4)
+    _ = out.writeU32Be(42, ssndChunkSize)
+    _ = out.writeU32Be(46, 0) # offset
+    _ = out.writeU32Be(50, 0) # blockSize
+    for i in range(n) {
+        iv = int(round(clampF(buf.samples[i], -1.0, 1.0) * 32767.0))
+        writeU16Be(out, 54 + i * 2, iv & 65535)
+    }
+    return out
+}
+
+## Decode an AIFF (FORM/AIFF) 16 bit or 24 bit big endian PCM byte buffer into an AudioBuffer.
+##
+## @param data Raw AIFF file bytes.
+## @return Decoded AudioBuffer.
+func aiffDecode(data: Bytes) -> AudioBuffer {
+    if data.len() < 46 || data.slice(0, 4).toStr() != "FORM" || data.slice(8, 12).toStr() != "AIFF" {
+        throw Error("aiffDecode: invalid FORM/AIFF header")
+    }
+    channels = 1
+    frames = 0
+    bits = 16
+    sr = 44100
+    pos = 12
+    while pos + 8 <= data.len() {
+        tag = data.slice(pos, pos + 4).toStr()
+        csz = data.readU32Be(pos + 4)
+        body = pos + 8
+        if tag == "COMM" {
+            channels = readU16Be(data, body)
+            frames = data.readU32Be(body + 2)
+            bits = readU16Be(data, body + 6)
+            sr = readIeee80Sr(data, body + 8)
+        } else if tag == "SSND" {
+            sOff = data.readU32Be(body)
+            pcmStart = body + 8 + sOff
+            n = frames * channels
+            samples = listFill(n, 0.0)
+            if bits == 16 {
+                for i in range(n) {
+                    samples[i] = float(readI16Be(data, pcmStart + i * 2)) / 32768.0
+                }
+                return AudioBuffer(frames, channels, sr, samples)
+            } else if bits == 24 {
+                for i in range(n) {
+                    samples[i] = float(readI24Be(data, pcmStart + i * 3)) / 8388608.0
+                }
+                return AudioBuffer(frames, channels, sr, samples)
+            } else {
+                throw Error("aiffDecode: unsupported AIFF bit depth")
+            }
+        }
+        pos = body + csz + (csz & 1)
+    }
+    throw Error("aiffDecode: missing SSND chunk")
+}
+
+
 # ==================== AU (Sun/NeXT Big-Endian 16 bit PCM) ====================
 
 ## Encode an AudioBuffer into Sun/NeXT AU big endian 16 bit linear PCM bytes.
@@ -190,7 +419,7 @@ func auEncode16(buf: AudioBuffer) -> Bytes {
     _ = out.writeU32Be(16, buf.sampleRate)
     _ = out.writeU32Be(20, buf.channels)
     for i in range(n) {
-        iv = int(round(clamp(buf.samples[i], -1.0, 1.0) * 32767.0))
+        iv = int(round(clampF(buf.samples[i], -1.0, 1.0) * 32767.0))
         writeU16Be(out, 24 + i * 2, iv & 65535)
     }
     return out
@@ -231,7 +460,7 @@ func upaudEncode(buf: AudioBuffer) -> Bytes {
     for f in range(buf.frames) {
         for c in range(buf.channels) {
             idx = f * buf.channels + c
-            cur = int(round(clamp(buf.samples[idx], -1.0, 1.0) * 32767.0))
+            cur = int(round(clampF(buf.samples[idx], -1.0, 1.0) * 32767.0))
             delta = cur - prev[c]
             prev[c] = cur
             _ = raw.writeI16Le(idx * 2, delta)
@@ -272,12 +501,221 @@ func upaudDecode(data: Bytes) -> AudioBuffer {
     return AudioBuffer(frames, ch, sr, samples)
 }
 
+# ==================== Unified Format Dispatch & Streaming I/O ====================
+
+## Auto-detect container magic bytes and decode WAV, AIFF, FLAC, AU, or .upaud payloads.
+##
+## @param data Raw encoded audio bytes.
+## @return Decoded AudioBuffer.
+func decodeAudio(data: Bytes) -> AudioBuffer {
+    if data.len() < 4 { throw Error("decodeAudio: buffer too short") }
+    magic = data.slice(0, 4).toStr()
+    if magic == "RIFF" { return wavDecode(data) }
+    if magic == "FORM" { return aiffDecode(data) }
+    if magic == "fLaC" { return flacDecode(data) }
+    if magic == ".snd" { return auDecode(data) }
+    if magic == "UPAU" { return upaudDecode(data) }
+    if magic == "OggS" { throw Error("decodeAudio: OGG/Vorbis requires external decoder (see docs/audio_parity.md)") }
+    if magic.startsWith("ID3") || (data.get(0) == 255 && (data.get(1) & 224) == 224) {
+        throw Error("decodeAudio: MP3 requires external decoder (see docs/audio_parity.md)")
+    }
+    throw Error("decodeAudio: unrecognized audio container magic")
+}
+
+## Read and automatically decode an audio file (WAV, AIFF, FLAC, AU, or .upaud) from disk.
+##
+## @param path Source filesystem path.
+## @return Decoded AudioBuffer.
+func loadAudio(path: str) -> AudioBuffer {
+    return decodeAudio(file.readBytes(path))
+}
+
+## Encode and write an AudioBuffer to disk inferring the container format from the file extension.
+##
+## Supports .wav (16-bit PCM), .aif/.aiff, .flac, .au, and .upaud.
+##
+## @param path Destination filesystem path.
+## @param buf AudioBuffer to encode and save.
+## @return Number of bytes written.
+func saveAudio(path: str, buf: AudioBuffer) -> int {
+    low = path.toLower()
+    if low.endsWith(".flac") { return saveFlac(path, buf) }
+    if low.endsWith(".aif") || low.endsWith(".aiff") { return saveAiff(path, buf) }
+    if low.endsWith(".au") { return saveAu(path, buf) }
+    if low.endsWith(".upaud") { return saveUpaud(path, buf) }
+    return saveWav(path, buf)
+}
+
+## Streaming chunked WAV audio reader that yields fixed-size AudioBuffer blocks on demand.
+class AudioReader {
+    data: Bytes
+    dataStart: int
+    dataLen: int
+    audioFmt: int
+    bits: int
+    channels: int
+    sampleRate: int
+    totalFrames: int
+    cursorFrame: int
+
+    ## Open a WAV file path for chunked streaming reads.
+    ##
+    ## @param path Source WAV file path (8/16/24-bit PCM or 32-bit IEEE float).
+    func init(path: str) {
+        this.data = file.readBytes(path)
+        this.dataStart = 44
+        this.dataLen = 0
+        this.audioFmt = 1
+        this.bits = 16
+        this.channels = 1
+        this.sampleRate = 44100
+        this.totalFrames = 0
+        this.cursorFrame = 0
+        if this.data.len() < 44 || this.data.slice(0, 4).toStr() != "RIFF" {
+            throw Error("AudioReader: invalid RIFF/WAVE header")
+        }
+        pos = 12
+        while pos + 8 <= this.data.len() {
+            tag = this.data.slice(pos, pos + 4).toStr()
+            csz = this.data.readU32Le(pos + 4)
+            body = pos + 8
+            if tag == "fmt " {
+                this.audioFmt = this.data.readU16Le(body)
+                this.channels = this.data.readU16Le(body + 2)
+                this.sampleRate = this.data.readU32Le(body + 4)
+                this.bits = this.data.readU16Le(body + 14)
+            } else if tag == "data" {
+                this.dataStart = body
+                this.dataLen = csz
+                bpf = max(1, this.channels * (this.bits / 8))
+                this.totalFrames = csz / bpf
+                break
+            }
+            pos = body + csz + (csz & 1)
+        }
+    }
+
+    ## Return true when all frames have been read.
+    ##
+    ## @return True at end of stream.
+    func eof() -> bool {
+        return this.cursorFrame >= this.totalFrames
+    }
+
+    ## Read up to maxFrames frames from the stream into a new AudioBuffer chunk.
+    ##
+    ## @param maxFrames Maximum number of frames to read in this block.
+    ## @return AudioBuffer containing the next chunk (0 frames at EOF).
+    func readChunk(maxFrames: int = 512) -> AudioBuffer {
+        rem = this.totalFrames - this.cursorFrame
+        if rem <= 0 { return audioNew(0, this.channels, this.sampleRate) }
+        nf = min(max(1, maxFrames), rem)
+        n = nf * this.channels
+        samples = listFill(n, 0.0)
+        bps = this.bits / 8
+        off = this.dataStart + this.cursorFrame * this.channels * bps
+        if this.audioFmt == 1 && this.bits == 16 {
+            p = this.data.ptr().offset(off)
+            inv = 1.0 / 32768.0
+            for i in range(n) { samples[i] = float(p.readI16(i * 2)) * inv }
+        } else if this.audioFmt == 1 && this.bits == 24 {
+            inv24 = 1.0 / 8388608.0
+            for i in range(n) { samples[i] = float(readI24Le(this.data, off + i * 3)) * inv24 }
+        } else if this.audioFmt == 1 && this.bits == 8 {
+            for i in range(n) { samples[i] = (float(this.data.get(off + i)) - 128.0) / 128.0 }
+        } else if this.audioFmt == 3 && this.bits == 32 {
+            p = this.data.ptr().offset(off)
+            for i in range(n) { samples[i] = p.readF32(i * 4) }
+        }
+        this.cursorFrame += nf
+        return AudioBuffer(nf, this.channels, this.sampleRate, samples)
+    }
+}
+
+## Streaming chunked WAV audio writer that encodes incoming blocks sequentially to disk.
+class AudioWriter {
+    path: str
+    sampleRate: int
+    channels: int
+    framesWritten: int
+    chunks: List<Bytes>
+    totalDataBytes: int
+
+    ## Create a streaming WAV writer for the given destination path and PCM geometry.
+    ##
+    ## @param path Destination WAV file path.
+    ## @param sampleRate Sampling rate in Hz (default 48000).
+    ## @param channels Channel count (default 2).
+    func init(path: str, sampleRate: int = 48000, channels: int = 2) {
+        this.path = path
+        this.sampleRate = sampleRate
+        this.channels = channels
+        this.framesWritten = 0
+        this.chunks = List<Bytes>()
+        this.totalDataBytes = 0
+    }
+
+    ## Encode and enqueue an AudioBuffer chunk as 16-bit PCM bytes.
+    ##
+    ## @param chunk AudioBuffer block to append.
+    ## @return Number of frames written in this chunk.
+    func writeChunk(chunk: AudioBuffer) -> int {
+        if chunk.frames <= 0 { return 0 }
+        n = chunk.frames * chunk.channels
+        raw = bytes.alloc(n * 2)
+        p = raw.ptr()
+        for i in range(n) {
+            s = clampF(chunk.samples[i], -1.0, 1.0)
+            iv = int(round(s * 32767.0))
+            p.writeI16(i * 2, iv)
+        }
+        this.chunks.push(raw)
+        this.framesWritten += chunk.frames
+        this.totalDataBytes += n * 2
+        return chunk.frames
+    }
+
+    ## Finalize the RIFF/WAVE header with exact chunk sizes and flush the file to disk.
+    ##
+    ## @return Total file size written in bytes.
+    func close() -> int {
+        out = bytes.alloc(44 + this.totalDataBytes)
+        _ = out.copyFrom(0, bytes.fromStr("RIFF"), 0, 4)
+        _ = out.writeU32Le(4, 36 + this.totalDataBytes)
+        _ = out.copyFrom(8, bytes.fromStr("WAVE"), 0, 4)
+        _ = out.copyFrom(12, bytes.fromStr("fmt "), 0, 4)
+        _ = out.writeU32Le(16, 16)
+        _ = out.writeU16Le(20, 1)
+        _ = out.writeU16Le(22, this.channels)
+        _ = out.writeU32Le(24, this.sampleRate)
+        _ = out.writeU32Le(28, this.sampleRate * this.channels * 2)
+        _ = out.writeU16Le(32, this.channels * 2)
+        _ = out.writeU16Le(34, 16)
+        _ = out.copyFrom(36, bytes.fromStr("data"), 0, 4)
+        _ = out.writeU32Le(40, this.totalDataBytes)
+        off = 44
+        for i in range(len(this.chunks)) {
+            c = this.chunks[i]
+            _ = out.copyFrom(off, c, 0, c.len())
+            off += c.len()
+        }
+        return file.writeBytes(this.path, out)
+    }
+}
+
 ## Encode and write an AudioBuffer to disk as a 16 bit PCM WAV file.
 ##
 ## @param path Destination filesystem path.
 ## @param buf AudioBuffer to save.
 ## @return Number of bytes written.
 func saveWav(path: str, buf: AudioBuffer) -> int { return file.writeBytes(path, wavEncode16(buf)) }
+
+## Encode and write an AudioBuffer to disk as a 24 bit PCM WAV file.
+##
+## @param path Destination filesystem path.
+## @param buf AudioBuffer to save.
+## @return Number of bytes written.
+func saveWav24(path: str, buf: AudioBuffer) -> int { return file.writeBytes(path, wavEncode24(buf)) }
 
 ## Encode and write an AudioBuffer to disk as a 32 bit IEEE float WAV file.
 ##
@@ -291,6 +729,32 @@ func saveWavFloat(path: str, buf: AudioBuffer) -> int { return file.writeBytes(p
 ## @param path Source WAV file path.
 ## @return Decoded AudioBuffer.
 func loadWav(path: str) -> AudioBuffer { return wavDecode(file.readBytes(path)) }
+
+## Encode and write an AudioBuffer to disk as a 16 bit big endian AIFF file.
+##
+## @param path Destination filesystem path.
+## @param buf AudioBuffer to save.
+## @return Number of bytes written.
+func saveAiff(path: str, buf: AudioBuffer) -> int { return file.writeBytes(path, aiffEncode16(buf)) }
+
+## Read and decode an AIFF file from disk into an AudioBuffer.
+##
+## @param path Source AIFF file path.
+## @return Decoded AudioBuffer.
+func loadAiff(path: str) -> AudioBuffer { return aiffDecode(file.readBytes(path)) }
+
+## Encode and write an AudioBuffer to disk as a lossless RFC 9639 FLAC file.
+##
+## @param path Destination filesystem path.
+## @param buf AudioBuffer to save.
+## @return Number of bytes written.
+func saveFlac(path: str, buf: AudioBuffer) -> int { return file.writeBytes(path, flacEncode(buf)) }
+
+## Read and decode a lossless FLAC file from disk into an AudioBuffer.
+##
+## @param path Source FLAC file path.
+## @return Decoded AudioBuffer.
+func loadFlac(path: str) -> AudioBuffer { return flacDecode(file.readBytes(path)) }
 
 ## Encode and write an AudioBuffer to disk as a 16 bit PCM Sun/NeXT AU file.
 ##
@@ -317,3 +781,38 @@ func saveUpaud(path: str, buf: AudioBuffer) -> int { return file.writeBytes(path
 ## @param path Source .upaud file path.
 ## @return Decoded AudioBuffer.
 func loadUpaud(path: str) -> AudioBuffer { return upaudDecode(file.readBytes(path)) }
+
+# ==================== Codec Receiver Extensions ====================
+
+## Decode raw WAV, AIFF, FLAC, AU, or .upaud bytes directly into an AudioBuffer.
+##
+## @return Decoded AudioBuffer.
+func Bytes.decodeAudio() -> AudioBuffer {
+    return decodeAudio(it)
+}
+
+## Load and auto-decode an audio file from this filesystem path string.
+##
+## @return Decoded AudioBuffer.
+func str.loadAudio() -> AudioBuffer {
+    return loadAudio(it)
+}
+
+## Save this AudioBuffer to disk inferring the codec from the filename extension.
+##
+## @param path Destination path (.wav, .aif, .aiff, .flac, .au, or .upaud).
+## @return Number of bytes written.
+func AudioBuffer.save(path: str) -> int {
+    return saveAudio(path, it)
+}
+
+## Encode this AudioBuffer into WAV bytes at the requested bit depth (8, 16, 24, or 32 float).
+##
+## @param bitDepth Target bit depth: 8, 16 (default), 24, or 32 (IEEE float).
+## @return Encoded WAV Bytes payload.
+func AudioBuffer.encodeWav(bitDepth: int = 16) -> Bytes {
+    if bitDepth == 8 { return wavEncode8(it) }
+    if bitDepth == 24 { return wavEncode24(it) }
+    if bitDepth == 32 { return wavEncodeF32(it) }
+    return wavEncode16(it)
+}

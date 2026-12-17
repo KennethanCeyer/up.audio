@@ -1,18 +1,25 @@
 # API Reference
 
-Complete API reference for up.audio across 7 modules and 125 exported symbols.
+Complete API reference for up.audio across 14 modules and 453 exported symbols.
 
 ## Modules
 
 | Module | Source | Symbols | Summary |
 | --- | --- | ---: | --- |
 | [Module Entry](#mod) | `src/mod.up` | 1 | Package metadata and unified re-exports for all up.audio submodules. |
-| [Audio Buffers](#buffer) | `src/buffer.up` | 35 | Interleaved multi-channel PCM container, mixing, panning, loudness, fades, and resampling. |
-| [Synthesis](#synth) | `src/synth.up` | 21 | PolyBLEP oscillators, FM synthesis, Karplus-Strong plucked strings, white noise, and ADSR envelopes. |
-| [Filters](#filter) | `src/filter.up` | 16 | RBJ Biquad IIR sections, 4 pole Moog ladder lowpass, windowed-sinc FIR kernels, DC block, and pre-emphasis. |
-| [Spectral DSP](#dsp) | `src/dsp.up` | 22 | Hann and Hamming windows, in-place radix 2 FFT/IFFT, STFT, Mel spectrograms, MFCC, pitch detection, and SVG waveforms. |
-| [Studio Effects](#fx) | `src/fx.up` | 13 | Delay, Schroeder reverb, LFO chorus, dynamic compressor, peak limiter, saturation, bitcrusher, and multi-track mixer. |
-| [Audio Codecs](#codec) | `src/codec.up` | 17 | RIFF WAV (16 bit PCM and 32 bit IEEE float), Sun/NeXT AU, and lossless delta plus zlib .upaud codecs. |
+| [Audio Buffers & Loudness](#buffer) | `src/buffer.up` | 60 | Interleaved multi-channel PCM container, AudioArray (NdArray interop), ITU-R BS.1770-4 LUFS metering, SNR/THD, resampling, and fluent buffer receivers. |
+| [FLAC Lossless Codec](#codec_flac) | `src/codec_flac.up` | 17 | Pure-up RFC 9639 FLAC lossless audio encoder and decoder with CRC-8/CRC-16, fixed/LPC predictors, and Rice entropy coding. |
+| [Audio Codecs & Streaming I/O](#codec) | `src/codec.up` | 46 | RIFF WAV (8/16/24 bit PCM and 32 bit IEEE float), AIFF, Sun/NeXT AU, lossless .upaud, unified decodeAudio/loadAudio/saveAudio, and streaming AudioReader/AudioWriter. |
+| [Synthesis & Music Theory](#synth) | `src/synth.up` | 44 | PolyBLEP oscillators, FM/Wavetable/Additive/Granular/Karplus-Strong synths, ADSR/AHDSR envelopes, LFO modulation, and scale/chord/tempo helpers. |
+| [Filters & Parametric EQ](#filter) | `src/filter.up` | 51 | RBJ Biquad IIR sections, SosSection/SosFilter cascades, Cytomic TPT SvfFilter, multi-band ParametricEq, 4 pole Moog ladder, FIR, DC block, and pre/de-emphasis. |
+| [Scientific Filter Design & Convolution](#filter_design) | `src/filter_design.up` | 18 | Butterworth, Chebyshev1/2, Bessel, and Elliptic SOS design, sosfilt/sosfiltfilt, lfilter, firwin (Hann/Hamming/Blackman/Kaiser), Hilbert analytic signal, and partitioned FFT convolution. |
+| [Spectral DSP & Reconstruction](#dsp) | `src/dsp.up` | 34 | Hann/Hamming/Blackman/Kaiser windows, radix 2 FFT/IFFT, complex STFT and COLA-verified ISTFT, Fast Griffin-Lim, Slaney/HTK Mel filterbanks, MFCC plus deltas, and SVG renderers. |
+| [MIR & Pitch Analysis](#mir) | `src/mir.up` | 29 | Constant-Q Transform, chromaStft, spectral descriptors, onset detection, tempo and beat tracking, HPSS source separation, phase-vocoder timeStretch/pitchShift, YIN/pYIN, VAD, and splitSilence. |
+| [Core Studio Effects](#fx) | `src/fx.up` | 13 | Delay, Schroeder reverb, LFO chorus, flanger, compressor, limiter, distortion, bitcrusher, and multi-track AudioMixer. |
+| [Mastering & Spatial FX](#fx_studio) | `src/fx_studio.up` | 44 | Sidechain/lookahead Compressor, MultibandCompressor, true-peak Limiter, NoiseGate, DeEsser, Phaser, M/S StereoWidener, TubeSaturation, FdnReverb, ConvolutionReverb, and fluent FX receivers. |
+| [Lazy Pipelines & AudioGraph](#pipeline) | `src/pipeline.up` | 45 | Single-pass cache-resident lazy block-fused DspChain (buf.lazy()) with zero intermediate full-buffer allocations and modular DAG AudioGraph routing. |
+| [upflow Parallelism & Streaming](#parallel) | `src/parallel.up` | 23 | Multi-core AudioFlowPool and AudioFlowGroup backed by up/down OS threads and Pipe queues, parallel STFT/ISTFT/batch/stem mixing, and cooperative side-routine streaming. |
+| [Reactive Automation & Metering](#reactive) | `src/reactive.up` | 28 | Watched DSP parameters (WatchParam / .stream() / .subscribe()), zipper-free linear/exponential ParamSmoother, ReactiveDspProcessor, and live AudioMeter streams. |
 
 ## Module Entry
 
@@ -37,11 +44,11 @@ func main() {
 }
 ```
 
-## Audio Buffers
+## Audio Buffers & Loudness
 
 <a id="buffer"></a>
 
-Interleaved multi-channel PCM container, mixing, panning, loudness, fades, and resampling. Source file: `src/buffer.up`.
+Interleaved multi-channel PCM container, AudioArray (NdArray interop), ITU-R BS.1770-4 LUFS metering, SNR/THD, resampling, and fluent buffer receivers. Source file: `src/buffer.up`.
 
 ### `AUDIO_PI`
 
@@ -58,6 +65,36 @@ const AUDIO_TAU: float = 6.28318530717958647692
 ```
 
 Full turn in radians (2 * pi).
+
+### `clampF`
+
+```up
+func clampF(x: float, lo: float, hi: float) -> float
+```
+
+Clamp a floating-point value to the inclusive interval [lo, hi].
+
+Parameters:
+- `x`: Input value.
+- `lo`: Lower bound.
+- `hi`: Upper bound.
+
+Returns: Value clamped to [lo, hi].
+
+### `clampI`
+
+```up
+func clampI(x: int, lo: int, hi: int) -> int
+```
+
+Clamp an integer value to the inclusive interval [lo, hi].
+
+Parameters:
+- `x`: Input integer.
+- `lo`: Lower bound.
+- `hi`: Upper bound.
+
+Returns: Integer clamped to [lo, hi].
 
 ### `dbToLinear`
 
@@ -94,6 +131,99 @@ Parameters:
 - `lin`: Linear sample or RMS amplitude.
 
 Returns: Level in decibels.
+
+### `AudioArray`
+
+```up
+class AudioArray
+```
+
+N-dimensional float64 tensor container matching up.num NdArray row-major layout.
+
+Enables seamless zero-dependency interoperability between AudioBuffer, Spectrogram, and up.num numerical arrays using identical shape, strides, and flat data fields.
+
+### `AudioArray.init`
+
+```up
+func AudioArray.init(shape: List<int>, data: List<float>)
+```
+
+Construct an AudioArray from a shape and contiguous row-major float64 data.
+
+Parameters:
+- `shape`: Dimension sizes from outermost to innermost axis.
+- `data`: Flat row-major sample list matching the product of shape.
+
+### `AudioArray.ndim`
+
+```up
+func AudioArray.ndim() -> int
+```
+
+Return the number of dimensions (rank) of this array.
+
+Returns: Number of axes in shape.
+
+### `AudioArray.size`
+
+```up
+func AudioArray.size() -> int
+```
+
+Return the total number of scalar elements stored in this array.
+
+Returns: Element count.
+
+### `AudioArray.at2d`
+
+```up
+func AudioArray.at2d(row: int, col: int) -> float
+```
+
+Read a 2D element at (row, col) using row-major strides.
+
+Parameters:
+- `row`: Zero-based row index.
+- `col`: Zero-based column index.
+
+Returns: Scalar float64 value at (row, col).
+
+### `AudioArray.reshape`
+
+```up
+func AudioArray.reshape(newShape: List<int>) -> AudioArray
+```
+
+Return a reshaped AudioArray view sharing a cloned data buffer.
+
+Parameters:
+- `newShape`: New dimension sizes whose product equals size().
+
+Returns: Reshaped AudioArray.
+
+### `LoudnessReport`
+
+```up
+class LoudnessReport
+```
+
+ITU-R BS.1770-4 / EBU R128 loudness and true-peak measurement report.
+
+### `LoudnessReport.init`
+
+```up
+func LoudnessReport.init(integratedLufs: float, shortTermMaxLufs: float, momentaryMaxLufs: float, truePeakDbfs: float, truePeakLinear: float, loudnessRangeLu: float)
+```
+
+Construct a LoudnessReport with full EBU R128 loudness metrics.
+
+Parameters:
+- `integratedLufs`: Gated integrated loudness in LUFS.
+- `shortTermMaxLufs`: Maximum 3-second short-term loudness in LUFS.
+- `momentaryMaxLufs`: Maximum 400 ms momentary loudness in LUFS.
+- `truePeakDbfs`: 4x oversampled inter-sample true peak in dBTP.
+- `truePeakLinear`: 4x oversampled linear true peak amplitude.
+- `loudnessRangeLu`: EBU R128 loudness range (LRA) in LU.
 
 ### `AudioBuffer`
 
@@ -140,8 +270,8 @@ Read a single sample at the given frame and channel index.
 Out of bounds coordinates return 0.0 without throwing.
 
 Parameters:
-- `frame`: Frame index starting at 0.
-- `ch`: Channel index starting at 0.
+- `frame`: Zero based frame index.
+- `ch`: Zero based channel index.
 
 Returns: Sample amplitude at (frame, ch), or 0.0 if out of range.
 
@@ -156,8 +286,8 @@ Write a single sample at the given frame and channel index.
 Out of bounds writes are ignored safely.
 
 Parameters:
-- `frame`: Frame index starting at 0.
-- `ch`: Channel index starting at 0.
+- `frame`: Zero based frame index.
+- `ch`: Zero based channel index.
 - `v`: New sample value.
 
 Returns: nil
@@ -185,7 +315,7 @@ Returns: Single channel AudioBuffer with the same frame count and sample rate.
 ### `AudioBuffer.toStereo`
 
 ```up
-func AudioBuffer.toStereo(pan: float) -> AudioBuffer
+func AudioBuffer.toStereo(pan: float = 0.0) -> AudioBuffer
 ```
 
 Convert the buffer to stereo using constant power panning.
@@ -227,7 +357,7 @@ Returns: Combined AudioBuffer with length frames + other.frames.
 ### `AudioBuffer.mixAt`
 
 ```up
-func AudioBuffer.mixAt(other: AudioBuffer, offsetFrames: int, gain: float) -> AudioBuffer
+func AudioBuffer.mixAt(other: AudioBuffer, offsetFrames: int = 0, gain: float = 1.0) -> AudioBuffer
 ```
 
 Mix another AudioBuffer into this buffer at a frame offset with a linear gain.
@@ -287,7 +417,7 @@ Returns: RMS level in dBFS.
 ### `AudioBuffer.normalize`
 
 ```up
-func AudioBuffer.normalize(targetPeak: float) -> AudioBuffer
+func AudioBuffer.normalize(targetPeak: float = 0.95) -> AudioBuffer
 ```
 
 Peak normalize the buffer so its highest sample equals targetPeak.
@@ -339,7 +469,7 @@ Returns: Resampled AudioBuffer at targetSr.
 ### `AudioBuffer.trimSilence`
 
 ```up
-func AudioBuffer.trimSilence(threshDb: float) -> AudioBuffer
+func AudioBuffer.trimSilence(threshDb: float = -50.0) -> AudioBuffer
 ```
 
 Remove leading and trailing frames whose amplitude stays below threshDb.
@@ -352,7 +482,7 @@ Returns: Trimmed AudioBuffer, or an empty buffer if all frames are silent.
 ### `AudioBuffer.resampleSinc`
 
 ```up
-func AudioBuffer.resampleSinc(targetSr: int, halfWidth: int) -> AudioBuffer
+func AudioBuffer.resampleSinc(targetSr: int, halfWidth: int = 8) -> AudioBuffer
 ```
 
 Resample the buffer using a Hann windowed sinc interpolation kernel.
@@ -368,7 +498,7 @@ Returns: Resampled AudioBuffer at targetSr.
 ### `AudioBuffer.normalizeRms`
 
 ```up
-func AudioBuffer.normalizeRms(targetDb: float) -> AudioBuffer
+func AudioBuffer.normalizeRms(targetDb: float = -16.0) -> AudioBuffer
 ```
 
 Normalize the buffer so its RMS loudness matches targetDb in dBFS.
@@ -381,12 +511,12 @@ Returns: Gain adjusted AudioBuffer, or a clone if the buffer is silent.
 ### `AudioBuffer.normalizeLufs`
 
 ```up
-func AudioBuffer.normalizeLufs(targetLufs: float) -> AudioBuffer
+func AudioBuffer.normalizeLufs(targetLufs: float = -14.0) -> AudioBuffer
 ```
 
-Normalize the buffer to an integrated K weighted loudness target in LUFS.
+Normalize the buffer to an integrated ITU-R BS.1770-4 / EBU R128 loudness target in LUFS.
 
-Applies a first order highpass pre-weighting at 60 Hz to approximate ITU-R BS.1770 perceptual loudness before scaling the original signal cleanly.
+Uses the two-stage K-weighting filter cascade (high-shelf head acoustics plus RLB high-pass) and dual-threshold gating (-70 LUFS absolute, -10 LU relative).
 
 Parameters:
 - `targetLufs`: Target integrated loudness in LUFS (for example -14.0).
@@ -406,7 +536,7 @@ Returns: Time reversed AudioBuffer.
 ### `AudioBuffer.pan`
 
 ```up
-func AudioBuffer.pan(position: float) -> AudioBuffer
+func AudioBuffer.pan(position: float = 0.0) -> AudioBuffer
 ```
 
 Apply constant power stereo panning to a mono or stereo AudioBuffer.
@@ -416,20 +546,131 @@ Parameters:
 
 Returns: Stereo AudioBuffer with constant power pan applied.
 
+### `measureTruePeakLinear`
+
+```up
+func measureTruePeakLinear(buf: AudioBuffer) -> float
+```
+
+Measure 4x oversampled inter-sample true peak amplitude using a windowed-sinc interpolator.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+
+Returns: Linear true-peak amplitude across all channels.
+
+### `measureLoudness`
+
+```up
+func measureLoudness(buf: AudioBuffer) -> LoudnessReport
+```
+
+Measure full ITU-R BS.1770-4 / EBU R128 loudness (integrated, short-term, momentary, LRA, and true peak).
+
+Applies two-stage K-weighting (head acoustics high-shelf + RLB high-pass), computes 400 ms momentary blocks at 100 ms hop and 3-second short-term blocks, and applies BS.1770-4 dual gating (-70 LUFS absolute and -10 LU relative).
+
+Parameters:
+- `buf`: Input AudioBuffer.
+
+Returns: LoudnessReport containing integrated, short-term, momentary, LRA, and true-peak values.
+
+```up
+import up.audio
+func main() {
+    tone = oscSine(1000.0, 1.0, 48000, 0.5).toStereo(0.0)
+    rep = measureLoudness(tone)
+    print(formatFloat(rep.integratedLufs, 2), formatFloat(rep.truePeakDbfs, 2))
+}
+```
+
+### `snrDb`
+
+```up
+func snrDb(clean: AudioBuffer, noisy: AudioBuffer) -> float
+```
+
+Compute the Signal-to-Noise Ratio (SNR) in decibels between a clean reference and a noisy buffer.
+
+Parameters:
+- `clean`: Reference clean AudioBuffer.
+- `noisy`: Degraded or reconstructed AudioBuffer.
+
+Returns: SNR in dB (returns 240.0 when error energy is below 1e-18).
+
+### `thdPercent`
+
+```up
+func thdPercent(buf: AudioBuffer, fundamentalHz: float, harmonics: int = 5) -> float
+```
+
+Estimate Total Harmonic Distortion (THD) as a percentage at a given fundamental frequency.
+
+Measures harmonic powers via Goertzel DFT evaluation at k * fundamentalHz for k = 1..harmonics.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `fundamentalHz`: Fundamental tone frequency in Hz.
+- `harmonics`: Highest harmonic order to include (default 5).
+
+Returns: THD percentage (0.0 for a pure sine wave).
+
+### `detrend`
+
+```up
+func detrend(buf: AudioBuffer, mode: str = "linear") -> AudioBuffer
+```
+
+Remove constant mean or linear trend from each channel (scipy.signal.detrend parity).
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `mode`: Detrend mode: "linear" (default) or "constant".
+
+Returns: Detrended AudioBuffer.
+
+### `decimate`
+
+```up
+func decimate(buf: AudioBuffer, factor: int) -> AudioBuffer
+```
+
+Decimate an AudioBuffer by an integer factor after anti-aliasing lowpass filtering (scipy.signal.decimate parity).
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `factor`: Integer downsampling factor (>= 2).
+
+Returns: Decimated AudioBuffer at sampleRate / factor.
+
+### `resamplePoly`
+
+```up
+func resamplePoly(buf: AudioBuffer, upFactor: int, downFactor: int) -> AudioBuffer
+```
+
+Resample an AudioBuffer by a rational up/down ratio using polyphase windowed-sinc interpolation (scipy.signal.resample_poly parity).
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `upFactor`: Integer upsampling factor (>= 1).
+- `downFactor`: Integer downsampling factor (>= 1).
+
+Returns: Resampled AudioBuffer at sampleRate * upFactor / downFactor.
+
 ### `audioNew`
 
 ```up
 func audioNew(frames: int, channels: int, sampleRate: int) -> AudioBuffer
 ```
 
-Allocate a silent AudioBuffer filled with 0.0 samples for the given geometry.
+Allocate a silent zero filled AudioBuffer with the given geometry.
 
 Parameters:
 - `frames`: Number of frames to allocate.
 - `channels`: Number of interleaved channels.
 - `sampleRate`: Sampling rate in Hz.
 
-Returns: Silent AudioBuffer initialized to 0.0.
+Returns: Zero initialized AudioBuffer.
 
 ```up
 import up.audio
@@ -442,7 +683,7 @@ func main() {
 ### `audioFromMono`
 
 ```up
-func audioFromMono(samples: List<float>, sampleRate: int) -> AudioBuffer
+func audioFromMono(samples: List<float>, sampleRate: int = 48000) -> AudioBuffer
 ```
 
 Create a mono AudioBuffer by cloning a list of floating point samples.
@@ -456,7 +697,7 @@ Returns: Single channel AudioBuffer.
 ### `monoToStereo`
 
 ```up
-func monoToStereo(buf: AudioBuffer, panPos: float) -> AudioBuffer
+func monoToStereo(buf: AudioBuffer, panPos: float = 0.0) -> AudioBuffer
 ```
 
 Convert an AudioBuffer to stereo using constant power panning.
@@ -483,7 +724,7 @@ Returns: Single channel AudioBuffer.
 ### `normalizePeak`
 
 ```up
-func normalizePeak(buf: AudioBuffer, targetPeak: float) -> AudioBuffer
+func normalizePeak(buf: AudioBuffer, targetPeak: float = 0.95) -> AudioBuffer
 ```
 
 Peak normalize an AudioBuffer to a target linear amplitude.
@@ -508,11 +749,919 @@ Parameters:
 
 Returns: Resampled AudioBuffer at targetSr.
 
-## Synthesis
+### `List<float>.toAudio`
+
+```up
+func List<float>.toAudio(sampleRate: int = 48000, channels: int = 1) -> AudioBuffer
+```
+
+Convert a float sample list directly into an AudioBuffer via a receiver extension.
+
+Parameters:
+- `sampleRate`: Sampling rate in Hz (default 48000).
+- `channels`: Number of interleaved channels (default 1).
+
+Returns: AudioBuffer wrapping the cloned samples.
+
+```up
+import up.audio
+func main() {
+    buf = [0.0, 0.5, 1.0, 0.5, 0.0, -0.5].toAudio(sampleRate = 48000)
+    print(buf.frames, buf.sampleRate)
+}
+```
+
+### `AudioBuffer.toNdArray`
+
+```up
+func AudioBuffer.toNdArray() -> AudioArray
+```
+
+Convert an AudioBuffer into an up.num-compatible AudioArray of shape [frames, channels].
+
+Returns: AudioArray with shape [frames] for mono or [frames, channels] for multi-channel audio.
+
+### `AudioArray.toAudio`
+
+```up
+func AudioArray.toAudio(sampleRate: int = 48000) -> AudioBuffer
+```
+
+Convert an up.num-compatible AudioArray back into an AudioBuffer.
+
+Parameters:
+- `sampleRate`: Sampling rate in Hz (default 48000).
+
+Returns: AudioBuffer matching the array dimensions.
+
+### `AudioBuffer.measureLoudness`
+
+```up
+func AudioBuffer.measureLoudness() -> LoudnessReport
+```
+
+Measure full ITU-R BS.1770-4 / EBU R128 loudness metrics on an AudioBuffer.
+
+Returns: LoudnessReport with integrated, short-term, momentary, LRA, and true-peak dBTP.
+
+### `AudioBuffer.lufs`
+
+```up
+func AudioBuffer.lufs() -> float
+```
+
+Return the integrated ITU-R BS.1770-4 loudness of an AudioBuffer in LUFS.
+
+Returns: Integrated gated loudness in LUFS.
+
+### `AudioBuffer.truePeakDb`
+
+```up
+func AudioBuffer.truePeakDb() -> float
+```
+
+Return the 4x oversampled inter-sample true peak of an AudioBuffer in dBTP.
+
+Returns: True peak in dBTP.
+
+### `AudioBuffer.gain`
+
+```up
+func AudioBuffer.gain(factor: float) -> AudioBuffer
+```
+
+Multiply all samples in an AudioBuffer by a linear gain factor and return a new AudioBuffer.
+
+Parameters:
+- `factor`: Linear gain multiplier.
+
+Returns: Gain-scaled AudioBuffer.
+
+### `AudioBuffer.gainDb`
+
+```up
+func AudioBuffer.gainDb(db: float) -> AudioBuffer
+```
+
+Adjust an AudioBuffer level by gainDb decibels and return a new AudioBuffer.
+
+Parameters:
+- `db`: Gain adjustment in decibels.
+
+Returns: Gain-adjusted AudioBuffer.
+
+## FLAC Lossless Codec
+
+<a id="codec_flac"></a>
+
+Pure-up RFC 9639 FLAC lossless audio encoder and decoder with CRC-8/CRC-16, fixed/LPC predictors, and Rice entropy coding. Source file: `src/codec_flac.up`.
+
+### `flacCrc8`
+
+```up
+func flacCrc8(data: Bytes, start: int, end: int) -> int
+```
+
+Compute FLAC CRC-8 checksum (polynomial x^8 + x^2 + x + 1, 0x07) over a byte slice.
+
+Parameters:
+- `data`: Source Bytes buffer.
+- `start`: Inclusive start offset.
+- `end`: Exclusive end offset.
+
+Returns: 8-bit CRC integer in [0, 255].
+
+### `flacCrc16`
+
+```up
+func flacCrc16(data: Bytes, start: int, end: int) -> int
+```
+
+Compute FLAC CRC-16 checksum (polynomial x^16 + x^15 + x^2 + 1, 0x8005) over a byte slice.
+
+Parameters:
+- `data`: Source Bytes buffer.
+- `start`: Inclusive start offset.
+- `end`: Exclusive end offset.
+
+Returns: 16-bit CRC integer in [0, 65535].
+
+### `BitWriter`
+
+```up
+class BitWriter
+```
+
+Bitstream writer helper for RFC 9639 FLAC frame encoding.
+
+### `BitWriter.init`
+
+```up
+func BitWriter.init()
+```
+
+Initialize an empty BitWriter.
+
+### `BitWriter.writeBits`
+
+```up
+func BitWriter.writeBits(val: int, nBits: int) -> nil
+```
+
+Write the lowest nBits bits of val in MSB-first order.
+
+Parameters:
+- `val`: Unsigned integer value.
+- `nBits`: Number of bits to write (1..32).
+
+Returns: nil
+
+### `BitWriter.alignByte`
+
+```up
+func BitWriter.alignByte() -> nil
+```
+
+Pad the current partial byte with zero bits to align on a byte boundary.
+
+Returns: nil
+
+### `BitWriter.writeUtf8Num`
+
+```up
+func BitWriter.writeUtf8Num(v: int) -> nil
+```
+
+Write a FLAC UTF-8 style variable-length frame/sample number.
+
+Parameters:
+- `v`: Non-negative integer to encode.
+
+Returns: nil
+
+### `BitWriter.toBytes`
+
+```up
+func BitWriter.toBytes() -> Bytes
+```
+
+Materialize all written bytes into a Bytes buffer.
+
+Returns: Bytes containing the encoded bitstream.
+
+### `BitReader`
+
+```up
+class BitReader
+```
+
+Bitstream reader helper for RFC 9639 FLAC frame decoding.
+
+### `BitReader.init`
+
+```up
+func BitReader.init(data: Bytes, startByte: int)
+```
+
+Construct a BitReader starting at a byte offset in data.
+
+Parameters:
+- `data`: Source Bytes buffer.
+- `startByte`: Starting byte offset.
+
+### `BitReader.readBits`
+
+```up
+func BitReader.readBits(nBits: int) -> int
+```
+
+Read nBits unsigned bits in MSB-first order.
+
+Parameters:
+- `nBits`: Number of bits to read.
+
+Returns: Unsigned integer value.
+
+### `BitReader.readSignedBits`
+
+```up
+func BitReader.readSignedBits(nBits: int) -> int
+```
+
+Read nBits signed two's complement bits in MSB-first order.
+
+Parameters:
+- `nBits`: Bit width of the signed integer.
+
+Returns: Signed integer value.
+
+### `BitReader.alignByte`
+
+```up
+func BitReader.alignByte() -> nil
+```
+
+Advance to the next byte boundary if currently mid-byte.
+
+Returns: nil
+
+### `BitReader.readUtf8Num`
+
+```up
+func BitReader.readUtf8Num() -> int
+```
+
+Read a FLAC UTF-8 style variable-length frame/sample number.
+
+Returns: Decoded integer value.
+
+### `BitReader.readUnary`
+
+```up
+func BitReader.readUnary() -> int
+```
+
+Read a unary-coded quotient (count of leading zeros terminated by a 1 bit).
+
+Returns: Non-negative quotient integer.
+
+### `flacEncode`
+
+```up
+func flacEncode(buf: AudioBuffer, blockSize: int = 1024) -> Bytes
+```
+
+Encode an AudioBuffer into a compliant RFC 9639 lossless FLAC bitstream (16-bit PCM).
+
+Writes standard `fLaC` magic, 34-byte `STREAMINFO` metadata block, and CRC-8/CRC-16 protected frames using constant or fixed-order-1 Rice-coded subframes (with automatic verbatim fallback when residuals are incompressible).
+
+Parameters:
+- `buf`: Input AudioBuffer (1..8 channels).
+- `blockSize`: Samples per FLAC frame (default 1024).
+
+Returns: Complete lossless FLAC file payload as Bytes.
+
+### `flacDecode`
+
+```up
+func flacDecode(data: Bytes) -> AudioBuffer
+```
+
+Decode a lossless RFC 9639 FLAC byte buffer (constant, verbatim, and fixed-order 0..4 subframes).
+
+Parameters:
+- `data`: Raw FLAC file bytes starting with `fLaC`.
+
+Returns: Decoded AudioBuffer.
+
+## Audio Codecs & Streaming I/O
+
+<a id="codec"></a>
+
+RIFF WAV (8/16/24 bit PCM and 32 bit IEEE float), AIFF, Sun/NeXT AU, lossless .upaud, unified decodeAudio/loadAudio/saveAudio, and streaming AudioReader/AudioWriter. Source file: `src/codec.up`.
+
+### `writeU16Be`
+
+```up
+func writeU16Be(b: Bytes, off: int, v: int) -> nil
+```
+
+Write an unsigned 16 bit integer in big endian byte order into a Bytes buffer.
+
+Parameters:
+- `b`: Destination Bytes buffer.
+- `off`: Byte offset to write at.
+- `v`: Integer value whose lower 16 bits are written.
+
+Returns: nil
+
+### `readU16Be`
+
+```up
+func readU16Be(b: Bytes, off: int) -> int
+```
+
+Read an unsigned 16 bit big endian integer from a Bytes buffer.
+
+Parameters:
+- `b`: Source Bytes buffer.
+- `off`: Byte offset to read from.
+
+Returns: Unsigned integer in [0, 65535].
+
+### `readI16Be`
+
+```up
+func readI16Be(b: Bytes, off: int) -> int
+```
+
+Read a signed 16 bit two's complement big endian integer from a Bytes buffer.
+
+Parameters:
+- `b`: Source Bytes buffer.
+- `off`: Byte offset to read from.
+
+Returns: Signed integer in [-32768, 32767].
+
+### `writeI24Le`
+
+```up
+func writeI24Le(b: Bytes, off: int, v: int) -> nil
+```
+
+Write a 24 bit signed integer in little endian byte order into a Bytes buffer.
+
+Parameters:
+- `b`: Destination Bytes buffer.
+- `off`: Byte offset to write at.
+- `v`: Signed integer in [-8388608, 8388607].
+
+Returns: nil
+
+### `readI24Le`
+
+```up
+func readI24Le(b: Bytes, off: int) -> int
+```
+
+Read a 24 bit signed integer in little endian byte order from a Bytes buffer.
+
+Parameters:
+- `b`: Source Bytes buffer.
+- `off`: Byte offset to read from.
+
+Returns: Signed integer in [-8388608, 8388607].
+
+### `readI24Be`
+
+```up
+func readI24Be(b: Bytes, off: int) -> int
+```
+
+Read a 24 bit signed integer in big endian byte order from a Bytes buffer.
+
+Parameters:
+- `b`: Source Bytes buffer.
+- `off`: Byte offset to read from.
+
+Returns: Signed integer in [-8388608, 8388607].
+
+### `wavEncode8`
+
+```up
+func wavEncode8(buf: AudioBuffer) -> Bytes
+```
+
+Encode an AudioBuffer into RIFF WAVE 8 bit unsigned linear PCM bytes.
+
+Parameters:
+- `buf`: Input AudioBuffer with samples in [-1.0, 1.0].
+
+Returns: Complete 8-bit WAV file payload as Bytes.
+
+### `wavEncode16`
+
+```up
+func wavEncode16(buf: AudioBuffer) -> Bytes
+```
+
+Encode an AudioBuffer into RIFF WAVE 16 bit signed linear PCM bytes.
+
+Parameters:
+- `buf`: Input AudioBuffer with samples in [-1.0, 1.0].
+
+Returns: Complete WAV file payload as Bytes.
+
+### `wavEncode24`
+
+```up
+func wavEncode24(buf: AudioBuffer) -> Bytes
+```
+
+Encode an AudioBuffer into RIFF WAVE 24 bit signed linear PCM bytes.
+
+Parameters:
+- `buf`: Input AudioBuffer with samples in [-1.0, 1.0].
+
+Returns: Complete 24-bit WAV file payload as Bytes.
+
+### `wavEncodeF32`
+
+```up
+func wavEncodeF32(buf: AudioBuffer) -> Bytes
+```
+
+Encode an AudioBuffer into RIFF WAVE 32 bit IEEE floating point bytes.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+
+Returns: Complete IEEE float WAV payload as Bytes.
+
+### `wavDecode`
+
+```up
+func wavDecode(data: Bytes) -> AudioBuffer
+```
+
+Decode a RIFF WAVE byte buffer supporting 8/16/24 bit integer PCM and 32 bit IEEE float.
+
+Throws an Error on malformed headers, unsupported formats, or missing data chunks.
+
+Parameters:
+- `data`: Raw WAV file bytes.
+
+Returns: Decoded AudioBuffer.
+
+### `writeIeee80Sr`
+
+```up
+func writeIeee80Sr(b: Bytes, off: int, sr: int) -> nil
+```
+
+Write a positive sample rate into an AIFF 80 bit IEEE 754 extended float field.
+
+Parameters:
+- `b`: Destination Bytes buffer.
+- `off`: Byte offset (writes 10 bytes).
+- `sr`: Positive sample rate in Hz.
+
+Returns: nil
+
+### `readIeee80Sr`
+
+```up
+func readIeee80Sr(b: Bytes, off: int) -> int
+```
+
+Read an integer sample rate from an AIFF 80 bit IEEE 754 extended float field.
+
+Parameters:
+- `b`: Source Bytes buffer.
+- `off`: Byte offset (reads 10 bytes).
+
+Returns: Decoded sample rate in Hz.
+
+### `aiffEncode16`
+
+```up
+func aiffEncode16(buf: AudioBuffer) -> Bytes
+```
+
+Encode an AudioBuffer into standard AIFF (FORM/AIFF) 16 bit big endian PCM bytes.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+
+Returns: Complete AIFF file payload as Bytes.
+
+### `aiffDecode`
+
+```up
+func aiffDecode(data: Bytes) -> AudioBuffer
+```
+
+Decode an AIFF (FORM/AIFF) 16 bit or 24 bit big endian PCM byte buffer into an AudioBuffer.
+
+Parameters:
+- `data`: Raw AIFF file bytes.
+
+Returns: Decoded AudioBuffer.
+
+### `auEncode16`
+
+```up
+func auEncode16(buf: AudioBuffer) -> Bytes
+```
+
+Encode an AudioBuffer into Sun/NeXT AU big endian 16 bit linear PCM bytes.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+
+Returns: Complete AU file payload as Bytes.
+
+### `auDecode`
+
+```up
+func auDecode(data: Bytes) -> AudioBuffer
+```
+
+Decode a Sun/NeXT AU 16 bit linear PCM byte buffer into an AudioBuffer.
+
+Parameters:
+- `data`: Raw AU file bytes.
+
+Returns: Decoded AudioBuffer.
+
+### `upaudEncode`
+
+```up
+func upaudEncode(buf: AudioBuffer) -> Bytes
+```
+
+Encode an AudioBuffer into the lossless delta plus zlib compressed .upaud format.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+
+Returns: Compressed .upaud payload as Bytes.
+
+### `upaudDecode`
+
+```up
+func upaudDecode(data: Bytes) -> AudioBuffer
+```
+
+Decode a lossless compressed .upaud byte buffer back into an AudioBuffer.
+
+Parameters:
+- `data`: Raw .upaud file bytes.
+
+Returns: Decoded AudioBuffer.
+
+### `decodeAudio`
+
+```up
+func decodeAudio(data: Bytes) -> AudioBuffer
+```
+
+Auto-detect container magic bytes and decode WAV, AIFF, FLAC, AU, or .upaud payloads.
+
+Parameters:
+- `data`: Raw encoded audio bytes.
+
+Returns: Decoded AudioBuffer.
+
+### `loadAudio`
+
+```up
+func loadAudio(path: str) -> AudioBuffer
+```
+
+Read and automatically decode an audio file (WAV, AIFF, FLAC, AU, or .upaud) from disk.
+
+Parameters:
+- `path`: Source filesystem path.
+
+Returns: Decoded AudioBuffer.
+
+### `saveAudio`
+
+```up
+func saveAudio(path: str, buf: AudioBuffer) -> int
+```
+
+Encode and write an AudioBuffer to disk inferring the container format from the file extension.
+
+Supports .wav (16-bit PCM), .aif/.aiff, .flac, .au, and .upaud.
+
+Parameters:
+- `path`: Destination filesystem path.
+- `buf`: AudioBuffer to encode and save.
+
+Returns: Number of bytes written.
+
+### `AudioReader`
+
+```up
+class AudioReader
+```
+
+Streaming chunked WAV audio reader that yields fixed-size AudioBuffer blocks on demand.
+
+### `AudioReader.init`
+
+```up
+func AudioReader.init(path: str)
+```
+
+Open a WAV file path for chunked streaming reads.
+
+Parameters:
+- `path`: Source WAV file path (8/16/24-bit PCM or 32-bit IEEE float).
+
+### `AudioReader.eof`
+
+```up
+func AudioReader.eof() -> bool
+```
+
+Return true when all frames have been read.
+
+Returns: True at end of stream.
+
+### `AudioReader.readChunk`
+
+```up
+func AudioReader.readChunk(maxFrames: int = 512) -> AudioBuffer
+```
+
+Read up to maxFrames frames from the stream into a new AudioBuffer chunk.
+
+Parameters:
+- `maxFrames`: Maximum number of frames to read in this block.
+
+Returns: AudioBuffer containing the next chunk (0 frames at EOF).
+
+### `AudioWriter`
+
+```up
+class AudioWriter
+```
+
+Streaming chunked WAV audio writer that encodes incoming blocks sequentially to disk.
+
+### `AudioWriter.init`
+
+```up
+func AudioWriter.init(path: str, sampleRate: int = 48000, channels: int = 2)
+```
+
+Create a streaming WAV writer for the given destination path and PCM geometry.
+
+Parameters:
+- `path`: Destination WAV file path.
+- `sampleRate`: Sampling rate in Hz (default 48000).
+- `channels`: Channel count (default 2).
+
+### `AudioWriter.writeChunk`
+
+```up
+func AudioWriter.writeChunk(chunk: AudioBuffer) -> int
+```
+
+Encode and enqueue an AudioBuffer chunk as 16-bit PCM bytes.
+
+Parameters:
+- `chunk`: AudioBuffer block to append.
+
+Returns: Number of frames written in this chunk.
+
+### `AudioWriter.close`
+
+```up
+func AudioWriter.close() -> int
+```
+
+Finalize the RIFF/WAVE header with exact chunk sizes and flush the file to disk.
+
+Returns: Total file size written in bytes.
+
+### `saveWav`
+
+```up
+func saveWav(path: str, buf: AudioBuffer) -> int
+```
+
+Encode and write an AudioBuffer to disk as a 16 bit PCM WAV file.
+
+Parameters:
+- `path`: Destination filesystem path.
+- `buf`: AudioBuffer to save.
+
+Returns: Number of bytes written.
+
+### `saveWav24`
+
+```up
+func saveWav24(path: str, buf: AudioBuffer) -> int
+```
+
+Encode and write an AudioBuffer to disk as a 24 bit PCM WAV file.
+
+Parameters:
+- `path`: Destination filesystem path.
+- `buf`: AudioBuffer to save.
+
+Returns: Number of bytes written.
+
+### `saveWavFloat`
+
+```up
+func saveWavFloat(path: str, buf: AudioBuffer) -> int
+```
+
+Encode and write an AudioBuffer to disk as a 32 bit IEEE float WAV file.
+
+Parameters:
+- `path`: Destination filesystem path.
+- `buf`: AudioBuffer to save.
+
+Returns: Number of bytes written.
+
+### `loadWav`
+
+```up
+func loadWav(path: str) -> AudioBuffer
+```
+
+Read and decode a WAV file from disk into an AudioBuffer.
+
+Parameters:
+- `path`: Source WAV file path.
+
+Returns: Decoded AudioBuffer.
+
+### `saveAiff`
+
+```up
+func saveAiff(path: str, buf: AudioBuffer) -> int
+```
+
+Encode and write an AudioBuffer to disk as a 16 bit big endian AIFF file.
+
+Parameters:
+- `path`: Destination filesystem path.
+- `buf`: AudioBuffer to save.
+
+Returns: Number of bytes written.
+
+### `loadAiff`
+
+```up
+func loadAiff(path: str) -> AudioBuffer
+```
+
+Read and decode an AIFF file from disk into an AudioBuffer.
+
+Parameters:
+- `path`: Source AIFF file path.
+
+Returns: Decoded AudioBuffer.
+
+### `saveFlac`
+
+```up
+func saveFlac(path: str, buf: AudioBuffer) -> int
+```
+
+Encode and write an AudioBuffer to disk as a lossless RFC 9639 FLAC file.
+
+Parameters:
+- `path`: Destination filesystem path.
+- `buf`: AudioBuffer to save.
+
+Returns: Number of bytes written.
+
+### `loadFlac`
+
+```up
+func loadFlac(path: str) -> AudioBuffer
+```
+
+Read and decode a lossless FLAC file from disk into an AudioBuffer.
+
+Parameters:
+- `path`: Source FLAC file path.
+
+Returns: Decoded AudioBuffer.
+
+### `saveAu`
+
+```up
+func saveAu(path: str, buf: AudioBuffer) -> int
+```
+
+Encode and write an AudioBuffer to disk as a 16 bit PCM Sun/NeXT AU file.
+
+Parameters:
+- `path`: Destination filesystem path.
+- `buf`: AudioBuffer to save.
+
+Returns: Number of bytes written.
+
+### `loadAu`
+
+```up
+func loadAu(path: str) -> AudioBuffer
+```
+
+Read and decode a Sun/NeXT AU file from disk into an AudioBuffer.
+
+Parameters:
+- `path`: Source AU file path.
+
+Returns: Decoded AudioBuffer.
+
+### `saveUpaud`
+
+```up
+func saveUpaud(path: str, buf: AudioBuffer) -> int
+```
+
+Encode and write an AudioBuffer to disk in the lossless .upaud format.
+
+Parameters:
+- `path`: Destination filesystem path.
+- `buf`: AudioBuffer to save.
+
+Returns: Number of bytes written.
+
+### `loadUpaud`
+
+```up
+func loadUpaud(path: str) -> AudioBuffer
+```
+
+Read and decode a lossless .upaud file from disk into an AudioBuffer.
+
+Parameters:
+- `path`: Source .upaud file path.
+
+Returns: Decoded AudioBuffer.
+
+### `Bytes.decodeAudio`
+
+```up
+func Bytes.decodeAudio() -> AudioBuffer
+```
+
+Decode raw WAV, AIFF, FLAC, AU, or .upaud bytes directly into an AudioBuffer.
+
+Returns: Decoded AudioBuffer.
+
+### `str.loadAudio`
+
+```up
+func str.loadAudio() -> AudioBuffer
+```
+
+Load and auto-decode an audio file from this filesystem path string.
+
+Returns: Decoded AudioBuffer.
+
+### `AudioBuffer.save`
+
+```up
+func AudioBuffer.save(path: str) -> int
+```
+
+Save this AudioBuffer to disk inferring the codec from the filename extension.
+
+Parameters:
+- `path`: Destination path (.wav, .aif, .aiff, .flac, .au, or .upaud).
+
+Returns: Number of bytes written.
+
+### `AudioBuffer.encodeWav`
+
+```up
+func AudioBuffer.encodeWav(bitDepth: int = 16) -> Bytes
+```
+
+Encode this AudioBuffer into WAV bytes at the requested bit depth (8, 16, 24, or 32 float).
+
+Parameters:
+- `bitDepth`: Target bit depth: 8, 16 (default), 24, or 32 (IEEE float).
+
+Returns: Encoded WAV Bytes payload.
+
+## Synthesis & Music Theory
 
 <a id="synth"></a>
 
-PolyBLEP oscillators, FM synthesis, Karplus-Strong plucked strings, white noise, and ADSR envelopes. Source file: `src/synth.up`.
+PolyBLEP oscillators, FM/Wavetable/Additive/Granular/Karplus-Strong synths, ADSR/AHDSR envelopes, LFO modulation, and scale/chord/tempo helpers. Source file: `src/synth.up`.
 
 ### `midiToFreq`
 
@@ -721,6 +1870,282 @@ func main() {
 }
 ```
 
+### `bpmToMs`
+
+```up
+func bpmToMs(bpm: float, beats: float = 1.0) -> float
+```
+
+Convert a tempo in BPM and beat count into milliseconds for tempo-synced delays and LFOs.
+
+Parameters:
+- `bpm`: Tempo in beats per minute (> 0).
+- `beats`: Number of quarter-note beats (default 1.0; e.g. 0.5 for eighth note, 0.75 for dotted eighth).
+
+Returns: Duration in milliseconds.
+
+### `noteDurationSec`
+
+```up
+func noteDurationSec(bpm: float, division: float = 4.0) -> float
+```
+
+Convert a tempo in BPM and musical note division into seconds (division = 4 for quarter, 8 for eighth, 16 for sixteenth).
+
+Parameters:
+- `bpm`: Tempo in beats per minute (> 0).
+- `division`: Note division denominator (default 4.0 for quarter note).
+
+Returns: Duration in seconds.
+
+### `AhdsrEnvelope`
+
+```up
+class AhdsrEnvelope
+```
+
+Five-stage Attack-Hold-Decay-Sustain-Release (AHDSR) amplitude envelope generator.
+
+### `AhdsrEnvelope.init`
+
+```up
+func AhdsrEnvelope.init(attack: float = 0.01, hold: float = 0.02, decay: float = 0.1, sustain: float = 0.7, release: float = 0.15)
+```
+
+Construct an AhdsrEnvelope with stage timings in seconds and sustain level in [0.0, 1.0].
+
+Parameters:
+- `attack`: Attack rise duration in seconds (default 0.01).
+- `hold`: Full-peak hold duration in seconds (default 0.02).
+- `decay`: Decay duration in seconds (default 0.1).
+- `sustain`: Sustain level in [0.0, 1.0] (default 0.7).
+- `release`: Release fade duration in seconds (default 0.15).
+
+### `AhdsrEnvelope.apply`
+
+```up
+func AhdsrEnvelope.apply(buf: AudioBuffer) -> AudioBuffer
+```
+
+Apply this AHDSR envelope in place to a cloned copy of an AudioBuffer.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+
+Returns: Envelope-shaped AudioBuffer.
+
+### `Lfo`
+
+```up
+class Lfo
+```
+
+Low-Frequency Oscillator (LFO) modulation source supporting sine, triangle, saw, and square shapes.
+
+### `Lfo.init`
+
+```up
+func Lfo.init(rateHz: float = 2.0, waveform: str = "sine", phaseOffset: float = 0.0)
+```
+
+Construct an Lfo.
+
+Parameters:
+- `rateHz`: Modulation rate in Hz (default 2.0).
+- `waveform`: Waveform shape: "sine", "triangle", "saw", or "square" (default "sine").
+- `phaseOffset`: Initial phase in [0.0, 1.0) (default 0.0).
+
+### `Lfo.valueAt`
+
+```up
+func Lfo.valueAt(tSec: float) -> float
+```
+
+Evaluate the LFO value in [-1.0, 1.0] at time tSec seconds.
+
+Parameters:
+- `tSec`: Time position in seconds.
+
+Returns: Bipolar modulation value in [-1.0, 1.0].
+
+### `WavetableSynth`
+
+```up
+class WavetableSynth
+```
+
+Class-based wavetable synthesizer supporting custom single-cycle tables and AHDSR shaping.
+
+### `WavetableSynth.init`
+
+```up
+func WavetableSynth.init(table: List<float>, sampleRate: int = 48000)
+```
+
+Construct a WavetableSynth with a wavetable cycle, sample rate, and optional AHDSR envelope.
+
+Parameters:
+- `table`: Single-cycle wavetable samples (length >= 2).
+- `sampleRate`: Sampling rate in Hz (default 48000).
+
+### `WavetableSynth.render`
+
+```up
+func WavetableSynth.render(freqHz: float, durationSec: float, amp: float = 0.7) -> AudioBuffer
+```
+
+Render a note at frequency freqHz for durationSec seconds.
+
+Parameters:
+- `freqHz`: Fundamental frequency in Hz.
+- `durationSec`: Note duration in seconds.
+- `amp`: Peak amplitude (default 0.7).
+
+Returns: Rendered mono AudioBuffer.
+
+### `FmSynth`
+
+```up
+class FmSynth
+```
+
+Class-based 2-operator FM synthesizer with configurable modulator ratio, index, and AHDSR envelope.
+
+### `FmSynth.init`
+
+```up
+func FmSynth.init(modRatio: float = 2.0, modIndex: float = 3.0, sampleRate: int = 48000)
+```
+
+Construct an FmSynth.
+
+Parameters:
+- `modRatio`: Modulator-to-carrier frequency ratio (default 2.0).
+- `modIndex`: Modulation index controlling harmonic brightness (default 3.0).
+- `sampleRate`: Sampling rate in Hz (default 48000).
+
+### `FmSynth.render`
+
+```up
+func FmSynth.render(carrierHz: float, durationSec: float, amp: float = 0.7) -> AudioBuffer
+```
+
+Render an FM tone at carrierHz for durationSec seconds.
+
+Parameters:
+- `carrierHz`: Carrier frequency in Hz.
+- `durationSec`: Note duration in seconds.
+- `amp`: Peak amplitude (default 0.7).
+
+Returns: Rendered mono AudioBuffer.
+
+### `AdditiveSynth`
+
+```up
+class AdditiveSynth
+```
+
+Harmonic additive synthesizer summing weighted sinusoidal partials below Nyquist.
+
+### `AdditiveSynth.init`
+
+```up
+func AdditiveSynth.init(partials: List<float>, sampleRate: int = 48000)
+```
+
+Construct an AdditiveSynth from a list of harmonic partial amplitudes [h1, h2, h3, ...].
+
+Parameters:
+- `partials`: Harmonic amplitudes starting at fundamental (index 0 = 1st harmonic).
+- `sampleRate`: Sampling rate in Hz (default 48000).
+
+### `AdditiveSynth.render`
+
+```up
+func AdditiveSynth.render(freqHz: float, durationSec: float, amp: float = 0.7) -> AudioBuffer
+```
+
+Synthesize an additive tone at freqHz for durationSec seconds.
+
+Parameters:
+- `freqHz`: Fundamental frequency in Hz.
+- `durationSec`: Duration in seconds.
+- `amp`: Overall amplitude scaling (default 0.7).
+
+Returns: Rendered mono AudioBuffer.
+
+### `GranularSynth`
+
+```up
+class GranularSynth
+```
+
+Overlap-add granular synthesizer extracting Hann-windowed micro-grains from a source AudioBuffer.
+
+### `GranularSynth.init`
+
+```up
+func GranularSynth.init(source: AudioBuffer, grainMs: float = 40.0, densityHz: float = 35.0, pitchRatio: float = 1.0)
+```
+
+Construct a GranularSynth bound to a source AudioBuffer.
+
+Parameters:
+- `source`: Source sample AudioBuffer.
+- `grainMs`: Grain duration in milliseconds (default 40.0).
+- `densityHz`: Number of grains spawned per second (default 35.0).
+- `pitchRatio`: Grain playback speed multiplier (default 1.0).
+
+### `GranularSynth.render`
+
+```up
+func GranularSynth.render(durationSec: float, scatter: float = 0.1, seed: int = 42) -> AudioBuffer
+```
+
+Render a granular cloud of durationSec seconds scanning smoothly across the source buffer.
+
+Parameters:
+- `durationSec`: Output duration in seconds.
+- `scatter`: Normalized random position scatter in [0.0, 1.0] (default 0.1).
+- `seed`: Deterministic PRNG seed (default 42).
+
+Returns: Granular synthesized mono AudioBuffer.
+
+### `KarplusStrong`
+
+```up
+class KarplusStrong
+```
+
+Physical-modeling Karplus-Strong plucked string synthesizer class.
+
+### `KarplusStrong.init`
+
+```up
+func KarplusStrong.init(sampleRate: int = 48000, decay: float = 0.996, seed: int = 1337)
+```
+
+Construct a KarplusStrong plucked-string instrument.
+
+Parameters:
+- `sampleRate`: Sampling rate in Hz (default 48000).
+- `decay`: Loop lowpass damping factor in [0.9, 0.9999] (default 0.996).
+- `seed`: Deterministic excitation burst seed (default 1337).
+
+### `KarplusStrong.pluck`
+
+```up
+func KarplusStrong.pluck(freqHz: float, durationSec: float) -> AudioBuffer
+```
+
+Pluck the string at freqHz for durationSec seconds.
+
+Parameters:
+- `freqHz`: Fundamental pitch in Hz.
+- `durationSec`: Pluck decay duration in seconds.
+
+Returns: Rendered mono AudioBuffer.
+
 ### `noisePink`
 
 ```up
@@ -855,11 +2280,11 @@ Parameters:
 
 Returns: Mono AudioBuffer containing the summed polyphonic chord.
 
-## Filters
+## Filters & Parametric EQ
 
 <a id="filter"></a>
 
-RBJ Biquad IIR sections, 4 pole Moog ladder lowpass, windowed-sinc FIR kernels, DC block, and pre-emphasis. Source file: `src/filter.up`.
+RBJ Biquad IIR sections, SosSection/SosFilter cascades, Cytomic TPT SvfFilter, multi-band ParametricEq, 4 pole Moog ladder, FIR, DC block, and pre/de-emphasis. Source file: `src/filter.up`.
 
 ### `BiquadFilter`
 
@@ -1058,23 +2483,6 @@ Parameters:
 
 Returns: Filtered AudioBuffer clamped to [-1.0, 1.0].
 
-### `firLowpassKernel`
-
-```up
-func firLowpassKernel(cutoffHz: float, sr: int, taps: int) -> List<float>
-```
-
-Design a linear phase Hamming windowed sinc lowpass FIR filter kernel.
-
-Even tap counts are rounded up by 1 so the impulse response stays symmetric.
-
-Parameters:
-- `cutoffHz`: Cutoff frequency in Hz.
-- `sr`: Sampling rate in Hz.
-- `taps`: Desired number of filter taps (odd length enforced).
-
-Returns: Normalized FIR impulse response kernel summing to 1.0.
-
 ### `applyFir`
 
 ```up
@@ -1105,7 +2513,7 @@ Returns: DC blocked AudioBuffer.
 ### `preEmphasis`
 
 ```up
-func preEmphasis(buf: AudioBuffer, coeff: float) -> AudioBuffer
+func preEmphasis(buf: AudioBuffer, coeff: float = 0.97) -> AudioBuffer
 ```
 
 Apply a first order high frequency pre-emphasis filter y[n] = x[n] - coeff * x[n - 1].
@@ -1114,56 +2522,738 @@ Commonly used with coeff around 0.97 before speech MFCC extraction.
 
 Parameters:
 - `buf`: Input AudioBuffer.
-- `coeff`: Pre-emphasis coefficient (typically 0.95 to 0.97).
+- `coeff`: Pre-emphasis coefficient (typically 0.95 to 0.97, default 0.97).
 
 Returns: Pre-emphasized AudioBuffer.
 
-## Spectral DSP
+### `deEmphasis`
+
+```up
+func deEmphasis(buf: AudioBuffer, coeff: float = 0.97) -> AudioBuffer
+```
+
+Invert a first order pre-emphasis filter via y[n] = x[n] + coeff * y[n - 1].
+
+Parameters:
+- `buf`: Pre-emphasized AudioBuffer.
+- `coeff`: De-emphasis coefficient matching the prior preEmphasis call (default 0.97).
+
+Returns: Restored AudioBuffer.
+
+### `SosSection`
+
+```up
+class SosSection
+```
+
+Normalized second-order section (SOS) storing biquad transfer coefficients [b0, b1, b2, 1.0, a1, a2].
+
+### `SosSection.init`
+
+```up
+func SosSection.init(b0: float, b1: float, b2: float, a1: float, a2: float)
+```
+
+Construct a normalized SosSection.
+
+Parameters:
+- `b0`: Feedforward coefficient b0.
+- `b1`: Feedforward coefficient b1.
+- `b2`: Feedforward coefficient b2.
+- `a1`: Feedback coefficient a1 (normalized by a0 = 1).
+- `a2`: Feedback coefficient a2 (normalized by a0 = 1).
+
+### `SosSection.toBiquad`
+
+```up
+func SosSection.toBiquad() -> BiquadFilter
+```
+
+Convert this SosSection into a stateful BiquadFilter ready for sample or buffer processing.
+
+Returns: Initialized BiquadFilter with identical transfer coefficients.
+
+### `SosFilter`
+
+```up
+class SosFilter
+```
+
+Stateful cascade of second-order IIR sections (SOS) for high-order numerically stable filtering.
+
+### `SosFilter.init`
+
+```up
+func SosFilter.init(sections: List<SosSection>)
+```
+
+Construct a SosFilter from a list of SosSection descriptors.
+
+Parameters:
+- `sections`: Ordered cascade of second-order sections.
+
+### `SosFilter.reset`
+
+```up
+func SosFilter.reset() -> nil
+```
+
+Clear internal delay states across all cascaded sections.
+
+Returns: nil
+
+### `SosFilter.processSample`
+
+```up
+func SosFilter.processSample(x: float) -> float
+```
+
+Process a single sample through the full cascaded SOS chain using Direct Form II Transposed.
+
+Parameters:
+- `x`: Input sample.
+
+Returns: Filtered output sample.
+
+### `SosFilter.processBuffer`
+
+```up
+func SosFilter.processBuffer(buf: AudioBuffer) -> AudioBuffer
+```
+
+Process an entire AudioBuffer independently per channel through this SOS cascade.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+
+Returns: Filtered AudioBuffer.
+
+### `SvfFilter`
+
+```up
+class SvfFilter
+```
+
+Topology-preserving transform (Cytomic TPT) zero-delay-feedback state-variable filter.
+
+Supports smooth real-time cutoff and resonance modulation without zipper artifacts.
+
+### `SvfFilter.init`
+
+```up
+func SvfFilter.init(mode: str = "lowpass", cutoffHz: float = 1000.0, q: float = 0.70710678, sampleRate: int = 48000)
+```
+
+Create an SvfFilter configured for a given mode, cutoff, Q, and sample rate.
+
+Parameters:
+- `mode`: Filter mode: "lowpass", "highpass", "bandpass", "notch", "peak", or "allpass".
+- `cutoffHz`: Cutoff or center frequency in Hz.
+- `q`: Resonance Q factor (default 0.707).
+- `sampleRate`: Sampling rate in Hz (default 48000).
+
+### `SvfFilter.setParams`
+
+```up
+func SvfFilter.setParams(cutoffHz: float, q: float) -> nil
+```
+
+Recompute TPT SVF coefficients for a new cutoff frequency and Q factor without clearing state.
+
+Parameters:
+- `cutoffHz`: New cutoff frequency in Hz.
+- `q`: New resonance Q factor.
+
+Returns: nil
+
+### `SvfFilter.reset`
+
+```up
+func SvfFilter.reset() -> nil
+```
+
+Reset integrator states to 0.
+
+Returns: nil
+
+### `SvfFilter.processSample`
+
+```up
+func SvfFilter.processSample(v0: float) -> float
+```
+
+Process a single input sample through the zero-delay-feedback SVF topology.
+
+Parameters:
+- `v0`: Input sample.
+
+Returns: Filtered output sample for the active mode.
+
+### `SvfFilter.processBuffer`
+
+```up
+func SvfFilter.processBuffer(buf: AudioBuffer) -> AudioBuffer
+```
+
+Process an AudioBuffer through this SVF filter independently per channel.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+
+Returns: Filtered AudioBuffer.
+
+### `ParametricEq`
+
+```up
+class ParametricEq
+```
+
+Multi-band parametric equalizer chaining arbitrary shelf, peaking, notch, lowpass, and highpass bands.
+
+### `ParametricEq.init`
+
+```up
+func ParametricEq.init(sampleRate: int = 48000)
+```
+
+Create an empty ParametricEq bound to a sampling rate.
+
+Parameters:
+- `sampleRate`: Sampling rate in Hz (default 48000).
+
+### `ParametricEq.addBand`
+
+```up
+func ParametricEq.addBand(kind: str, freqHz: float, q: float = 0.70710678, gainDb: float = 0.0) -> ParametricEq
+```
+
+Append a filter band by kind ("lowpass", "highpass", "bandpass", "notch", "peaking", "lowshelf", "highshelf").
+
+Parameters:
+- `kind`: Filter band type string.
+- `freqHz`: Band frequency in Hz.
+- `q`: Band Q factor (default 0.707).
+- `gainDb`: Band gain in dB for peaking and shelf bands (default 0.0).
+
+Returns: This ParametricEq for fluent chaining.
+
+### `ParametricEq.addPeaking`
+
+```up
+func ParametricEq.addPeaking(freqHz: float, gainDb: float, q: float = 1.0) -> ParametricEq
+```
+
+Append a peaking bell EQ band.
+
+Parameters:
+- `freqHz`: Center frequency in Hz.
+- `gainDb`: Boost or cut in dB.
+- `q`: Quality factor (default 1.0).
+
+Returns: This ParametricEq for fluent chaining.
+
+### `ParametricEq.addLowShelf`
+
+```up
+func ParametricEq.addLowShelf(freqHz: float, gainDb: float) -> ParametricEq
+```
+
+Append a low-shelf EQ band.
+
+Parameters:
+- `freqHz`: Shelf corner frequency in Hz.
+- `gainDb`: Boost or cut in dB.
+
+Returns: This ParametricEq for fluent chaining.
+
+### `ParametricEq.addHighShelf`
+
+```up
+func ParametricEq.addHighShelf(freqHz: float, gainDb: float) -> ParametricEq
+```
+
+Append a high-shelf EQ band.
+
+Parameters:
+- `freqHz`: Shelf corner frequency in Hz.
+- `gainDb`: Boost or cut in dB.
+
+Returns: This ParametricEq for fluent chaining.
+
+### `ParametricEq.addHighpass`
+
+```up
+func ParametricEq.addHighpass(freqHz: float, q: float = 0.70710678) -> ParametricEq
+```
+
+Append a highpass cut band.
+
+Parameters:
+- `freqHz`: Cutoff frequency in Hz.
+- `q`: Quality factor (default 0.707).
+
+Returns: This ParametricEq for fluent chaining.
+
+### `ParametricEq.addLowpass`
+
+```up
+func ParametricEq.addLowpass(freqHz: float, q: float = 0.70710678) -> ParametricEq
+```
+
+Append a lowpass cut band.
+
+Parameters:
+- `freqHz`: Cutoff frequency in Hz.
+- `q`: Quality factor (default 0.707).
+
+Returns: This ParametricEq for fluent chaining.
+
+### `ParametricEq.process`
+
+```up
+func ParametricEq.process(buf: AudioBuffer) -> AudioBuffer
+```
+
+Process an AudioBuffer through all configured parametric EQ bands in series.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+
+Returns: Equalized AudioBuffer.
+
+### `AudioBuffer.lowpass`
+
+```up
+func AudioBuffer.lowpass(cutoffHz: float, q: float = 0.70710678) -> AudioBuffer
+```
+
+Apply a second-order RBJ lowpass filter to an AudioBuffer.
+
+Parameters:
+- `cutoffHz`: Cutoff frequency in Hz.
+- `q`: Quality factor (default 0.707).
+
+Returns: Filtered AudioBuffer.
+
+### `AudioBuffer.highpass`
+
+```up
+func AudioBuffer.highpass(cutoffHz: float, q: float = 0.70710678) -> AudioBuffer
+```
+
+Apply a second-order RBJ highpass filter to an AudioBuffer.
+
+Parameters:
+- `cutoffHz`: Cutoff frequency in Hz.
+- `q`: Quality factor (default 0.707).
+
+Returns: Filtered AudioBuffer.
+
+### `AudioBuffer.bandpass`
+
+```up
+func AudioBuffer.bandpass(centerHz: float, q: float = 1.0) -> AudioBuffer
+```
+
+Apply a second-order RBJ bandpass filter to an AudioBuffer.
+
+Parameters:
+- `centerHz`: Center frequency in Hz.
+- `q`: Quality factor (default 1.0).
+
+Returns: Filtered AudioBuffer.
+
+### `AudioBuffer.notch`
+
+```up
+func AudioBuffer.notch(centerHz: float, q: float = 4.0) -> AudioBuffer
+```
+
+Apply a second-order RBJ notch filter to an AudioBuffer.
+
+Parameters:
+- `centerHz`: Notch frequency in Hz.
+- `q`: Quality factor (default 4.0).
+
+Returns: Filtered AudioBuffer.
+
+### `AudioBuffer.peaking`
+
+```up
+func AudioBuffer.peaking(centerHz: float, gainDb: float, q: float = 1.0) -> AudioBuffer
+```
+
+Apply a peaking bell EQ band to an AudioBuffer.
+
+Parameters:
+- `centerHz`: Center frequency in Hz.
+- `gainDb`: Gain in dB.
+- `q`: Quality factor (default 1.0).
+
+Returns: Filtered AudioBuffer.
+
+### `AudioBuffer.lowShelf`
+
+```up
+func AudioBuffer.lowShelf(cutoffHz: float, gainDb: float) -> AudioBuffer
+```
+
+Apply a low-shelf EQ filter to an AudioBuffer.
+
+Parameters:
+- `cutoffHz`: Shelf corner frequency in Hz.
+- `gainDb`: Gain in dB.
+
+Returns: Filtered AudioBuffer.
+
+### `AudioBuffer.highShelf`
+
+```up
+func AudioBuffer.highShelf(cutoffHz: float, gainDb: float) -> AudioBuffer
+```
+
+Apply a high-shelf EQ filter to an AudioBuffer.
+
+Parameters:
+- `cutoffHz`: Shelf corner frequency in Hz.
+- `gainDb`: Gain in dB.
+
+Returns: Filtered AudioBuffer.
+
+### `AudioBuffer.moogLowpass`
+
+```up
+func AudioBuffer.moogLowpass(cutoffHz: float, resonance: float = 0.5) -> AudioBuffer
+```
+
+Apply a 4 pole resonant Moog ladder lowpass filter to an AudioBuffer.
+
+Parameters:
+- `cutoffHz`: Cutoff frequency in Hz.
+- `resonance`: Resonance feedback factor in [0.0, 4.0] (default 0.5).
+
+Returns: Filtered AudioBuffer.
+
+### `AudioBuffer.dcBlock`
+
+```up
+func AudioBuffer.dcBlock() -> AudioBuffer
+```
+
+Remove constant DC offset from an AudioBuffer.
+
+Returns: DC blocked AudioBuffer.
+
+### `AudioBuffer.preEmphasis`
+
+```up
+func AudioBuffer.preEmphasis(coeff: float = 0.97) -> AudioBuffer
+```
+
+Apply first-order pre-emphasis to an AudioBuffer.
+
+Parameters:
+- `coeff`: Pre-emphasis coefficient (default 0.97).
+
+Returns: Pre-emphasized AudioBuffer.
+
+### `AudioBuffer.deEmphasis`
+
+```up
+func AudioBuffer.deEmphasis(coeff: float = 0.97) -> AudioBuffer
+```
+
+Apply first-order de-emphasis to an AudioBuffer.
+
+Parameters:
+- `coeff`: De-emphasis coefficient (default 0.97).
+
+Returns: Restored AudioBuffer.
+
+### `AudioBuffer.eqThreeBand`
+
+```up
+func AudioBuffer.eqThreeBand(lowGainDb: float, midGainDb: float, highGainDb: float, lowFreq: float = 200.0, highFreq: float = 3500.0) -> AudioBuffer
+```
+
+Apply 3 band shelving and peaking EQ to an AudioBuffer.
+
+Parameters:
+- `lowGainDb`: Low shelf gain in dB.
+- `midGainDb`: Mid peaking gain in dB.
+- `highGainDb`: High shelf gain in dB.
+- `lowFreq`: Low shelf crossover Hz (default 200.0).
+- `highFreq`: High shelf crossover Hz (default 3500.0).
+
+Returns: Equalized AudioBuffer.
+
+## Scientific Filter Design & Convolution
+
+<a id="filter_design"></a>
+
+Butterworth, Chebyshev1/2, Bessel, and Elliptic SOS design, sosfilt/sosfiltfilt, lfilter, firwin (Hann/Hamming/Blackman/Kaiser), Hilbert analytic signal, and partitioned FFT convolution. Source file: `src/filter_design.up`.
+
+### `besselI0`
+
+```up
+func besselI0(x: float) -> float
+```
+
+Compute the modified Bessel function of the first kind I0(x) via rapidly converging power series.
+
+Parameters:
+- `x`: Non-negative argument.
+
+Returns: Approximated value of I0(x).
+
+### `sosSectionGainAt`
+
+```up
+func sosSectionGainAt(s: SosSection, w: float) -> float
+```
+
+Evaluate normalized magnitude response |H(e^jw)| of a second-order section at digital radian frequency w.
+
+Parameters:
+- `s`: Second-order section.
+- `w`: Digital radian frequency in [0, pi].
+
+Returns: Linear gain magnitude |H(e^jw)|.
+
+### `bilinearAnalogBiquad`
+
+```up
+func bilinearAnalogBiquad(b2s: float, b1s: float, b0s: float, a2s: float, a1s: float, a0s: float) -> SosSection
+```
+
+Bilinear transform of a continuous-time biquad (b2*s^2 + b1*s + b0) / (a2*s^2 + a1*s + a0) into a normalized SosSection.
+
+Uses K = 2.0 matching prewarped analog frequencies W = 2 * tan(pi * fc / sr).
+
+Parameters:
+- `b2s`: Analog numerator s^2 coefficient.
+- `b1s`: Analog numerator s^1 coefficient.
+- `b0s`: Analog numerator s^0 coefficient.
+- `a2s`: Analog denominator s^2 coefficient.
+- `a1s`: Analog denominator s^1 coefficient.
+- `a0s`: Analog denominator s^0 coefficient.
+
+Returns: Normalized discrete-time SosSection.
+
+### `pushPrototypeSection`
+
+```up
+func pushPrototypeSection(pr: float, pi: float, hasZero: bool, wz: float, ftype: str, w1: float, w2: float, out: List<SosSection>) -> nil
+```
+
+Transform a normalized prototype conjugate pole pair (pr +/- j*pi) and optional imaginary zero pair (+/- j*wz) into digital SOS sections.
+
+Parameters:
+- `pr`: Prototype pole real part (< 0 for stability).
+- `pi`: Prototype pole imaginary part (>= 0; 0 for real pole).
+- `hasZero`: True if prototype has finite imaginary zero pair at +/- j*wz.
+- `wz`: Prototype imaginary zero frequency (used when hasZero is true).
+- `ftype`: Filter type: "lowpass", "highpass", "bandpass", or "bandstop".
+- `w1`: Prewarped primary analog frequency 2*tan(pi*fc/sr).
+- `w2`: Prewarped upper analog frequency for bandpass/bandstop.
+- `out`: Destination SosSection list.
+
+Returns: nil
+
+### `passbandRefOmega`
+
+```up
+func passbandRefOmega(ftype: str, fc1: float, fc2: float, sr: int) -> float
+```
+
+Compute the passband reference digital frequency (in radians) for gain normalization.
+
+Parameters:
+- `ftype`: Filter type ("lowpass", "highpass", "bandpass", "bandstop").
+- `fc1`: Primary cutoff frequency in Hz.
+- `fc2`: Upper cutoff frequency in Hz (for bandpass/bandstop).
+- `sr`: Sampling rate in Hz.
+
+Returns: Reference digital radian frequency in [0, pi].
+
+### `sosfilt`
+
+```up
+func sosfilt(buf: AudioBuffer, sos: List<SosSection>) -> AudioBuffer
+```
+
+Filter an AudioBuffer forward through a cascade of second-order sections (SOS).
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `sos`: List of SosSection descriptors.
+
+Returns: Filtered AudioBuffer.
+
+### `sosfiltfilt`
+
+```up
+func sosfiltfilt(buf: AudioBuffer, sos: List<SosSection>) -> AudioBuffer
+```
+
+Apply zero-phase forward-backward SOS filtering with odd-reflected boundary padding (matching scipy.signal.sosfiltfilt).
+
+Eliminates phase distortion while squaring the filter magnitude response.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `sos`: List of SosSection descriptors.
+
+Returns: Zero-phase filtered AudioBuffer.
+
+### `lfilter`
+
+```up
+func lfilter(b: List<float>, a: List<float>, buf: AudioBuffer) -> AudioBuffer
+```
+
+Filter an AudioBuffer with a general Direct Form II Transposed IIR/FIR rational transfer function B(z)/A(z).
+
+Parameters:
+- `b`: Feedforward numerator coefficients [b0, b1, ...].
+- `a`: Feedback denominator coefficients [a0, a1, ...] (a0 != 0).
+- `buf`: Input AudioBuffer.
+
+Returns: Filtered AudioBuffer.
+
+### `AnalyticSignal`
+
+```up
+class AnalyticSignal
+```
+
+Analytic signal container returned by hilbert(), holding real and quadrature (Hilbert) components.
+
+### `AnalyticSignal.init`
+
+```up
+func AnalyticSignal.init(real: List<float>, imag: List<float>, sampleRate: int)
+```
+
+Construct an AnalyticSignal from real and imaginary sample lists.
+
+Parameters:
+- `real`: Real signal samples.
+- `imag`: Quadrature (90-degree shifted) imaginary samples.
+- `sampleRate`: Sampling rate in Hz.
+
+### `hilbert`
+
+```up
+func hilbert(buf: AudioBuffer) -> AnalyticSignal
+```
+
+Compute the discrete analytic signal via FFT Hilbert transform (matching scipy.signal.hilbert).
+
+Parameters:
+- `buf`: Input AudioBuffer (mixed to mono if multi-channel).
+
+Returns: AnalyticSignal providing envelope(), phase(), and instantaneousFrequency().
+
+### `fftConvolve`
+
+```up
+func fftConvolve(buf: AudioBuffer, ir: AudioBuffer, blockSize: int = 1024) -> AudioBuffer
+```
+
+Perform fast overlap-add partitioned FFT convolution of an AudioBuffer with an impulse response (IR).
+
+Scales cleanly to long acoustic room impulse responses in O(N log B) time.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `ir`: Impulse response AudioBuffer (mono or matching channel count).
+- `blockSize`: Partition block size in samples (power of 2, default 1024).
+
+Returns: Convolved AudioBuffer of length buf.frames + ir.frames - 1.
+
+### `AudioBuffer.sosfilt`
+
+```up
+func AudioBuffer.sosfilt(sos: List<SosSection>) -> AudioBuffer
+```
+
+Apply forward SOS filtering directly to an AudioBuffer.
+
+Parameters:
+- `sos`: Cascade of SosSection descriptors.
+
+Returns: Filtered AudioBuffer.
+
+### `AudioBuffer.sosfiltfilt`
+
+```up
+func AudioBuffer.sosfiltfilt(sos: List<SosSection>) -> AudioBuffer
+```
+
+Apply zero-phase forward-backward SOS filtering directly to an AudioBuffer.
+
+Parameters:
+- `sos`: Cascade of SosSection descriptors.
+
+Returns: Zero-phase filtered AudioBuffer.
+
+### `AudioBuffer.lfilter`
+
+```up
+func AudioBuffer.lfilter(b: List<float>, a: List<float>) -> AudioBuffer
+```
+
+Apply general rational IIR/FIR filtering directly to an AudioBuffer.
+
+Parameters:
+- `b`: Feedforward numerator coefficients.
+- `a`: Feedback denominator coefficients.
+
+Returns: Filtered AudioBuffer.
+
+### `AudioBuffer.fir`
+
+```up
+func AudioBuffer.fir(kernel: List<float>) -> AudioBuffer
+```
+
+Apply an FIR kernel directly to an AudioBuffer.
+
+Parameters:
+- `kernel`: FIR impulse response weights.
+
+Returns: Filtered AudioBuffer.
+
+### `AudioBuffer.hilbert`
+
+```up
+func AudioBuffer.hilbert() -> AnalyticSignal
+```
+
+Compute the Hilbert analytic signal of an AudioBuffer.
+
+Returns: AnalyticSignal with envelope(), phase(), and instantaneousFrequency().
+
+### `AudioBuffer.fftConvolve`
+
+```up
+func AudioBuffer.fftConvolve(ir: AudioBuffer, blockSize: int = 1024) -> AudioBuffer
+```
+
+Convolve an AudioBuffer with an impulse response via fast partitioned FFT convolution.
+
+Parameters:
+- `ir`: Impulse response AudioBuffer.
+- `blockSize`: FFT partition size (default 1024).
+
+Returns: Convolved AudioBuffer.
+
+## Spectral DSP & Reconstruction
 
 <a id="dsp"></a>
 
-Hann and Hamming windows, in-place radix 2 FFT/IFFT, STFT, Mel spectrograms, MFCC, pitch detection, and SVG waveforms. Source file: `src/dsp.up`.
-
-### `windowHann`
-
-```up
-func windowHann(n: int) -> List<float>
-```
-
-Generate a symmetric Hann analysis window of length n.
-
-Parameters:
-- `n`: Window length in samples.
-
-Returns: List of n Hann window weights in [0.0, 1.0].
-
-### `windowHamming`
-
-```up
-func windowHamming(n: int) -> List<float>
-```
-
-Generate a symmetric Hamming analysis window of length n.
-
-Parameters:
-- `n`: Window length in samples.
-
-Returns: List of n Hamming window weights.
-
-### `windowBlackman`
-
-```up
-func windowBlackman(n: int) -> List<float>
-```
-
-Generate a symmetric Blackman analysis window of length n.
-
-Offers stronger sidelobe suppression than Hann or Hamming windows at a wider main lobe.
-
-Parameters:
-- `n`: Window length in samples.
-
-Returns: List of n Blackman window weights.
+Hann/Hamming/Blackman/Kaiser windows, radix 2 FFT/IFFT, complex STFT and COLA-verified ISTFT, Fast Griffin-Lim, Slaney/HTK Mel filterbanks, MFCC plus deltas, and SVG renderers. Source file: `src/dsp.up`.
 
 ### `audioFftInPlace`
 
@@ -1198,7 +3288,7 @@ func main() {
 class Spectrogram
 ```
 
-Time frequency magnitude matrix returned by STFT and Mel spectrogram routines.
+Time frequency complex and magnitude matrix returned by STFT and Mel spectrogram routines.
 
 ### `Spectrogram.init`
 
@@ -1229,6 +3319,44 @@ Parameters:
 - `bin`: Frequency bin index starting at 0.
 
 Returns: Magnitude value at (frame, bin).
+
+### `Spectrogram.hasComplex`
+
+```up
+func Spectrogram.hasComplex() -> bool
+```
+
+Return true when complex real and imaginary spectra are populated for exact phase ISTFT.
+
+Returns: True if complex buffers match frames * bins.
+
+### `Spectrogram.realAt`
+
+```up
+func Spectrogram.realAt(frame: int, bin: int) -> float
+```
+
+Return the real spectral component at (frame, bin), or magnitude if phase is absent.
+
+Parameters:
+- `frame`: Time frame index starting at 0.
+- `bin`: Frequency bin index starting at 0.
+
+Returns: Real part value.
+
+### `Spectrogram.imagAt`
+
+```up
+func Spectrogram.imagAt(frame: int, bin: int) -> float
+```
+
+Return the imaginary spectral component at (frame, bin), or 0.0 if phase is absent.
+
+Parameters:
+- `frame`: Time frame index starting at 0.
+- `bin`: Frequency bin index starting at 0.
+
+Returns: Imaginary part value.
 
 ### `stft`
 
@@ -1298,34 +3426,6 @@ Parameters:
 
 Returns: Spectrogram whose bins hold log Mel energies per frame.
 
-### `mfcc`
-
-```up
-func mfcc(buf: AudioBuffer, nFft: int, hopSize: int, nMels: int, nMfcc: int) -> List<List<float>>
-```
-
-Extract Mel-Frequency Cepstral Coefficients (MFCC) per analysis frame.
-
-Applies a Type II Discrete Cosine Transform across the log Mel spectrogram bands.
-
-Parameters:
-- `buf`: Input AudioBuffer.
-- `nFft`: Power of 2 FFT window length in samples.
-- `hopSize`: Frame hop stride in samples.
-- `nMels`: Number of Mel filterbank channels.
-- `nMfcc`: Number of cepstral coefficients to return per frame.
-
-Returns: List of frames, each containing nMfcc float coefficients.
-
-```up
-import up.audio
-func main() {
-    buf = oscFm(440.0, 2.0, 2.0, 0.25, 44100, 0.7)
-    coeffs = mfcc(buf, 1024, 512, 40, 13)
-    print(len(coeffs), len(coeffs[0]))
-}
-```
-
 ### `zeroCrossingRate`
 
 ```up
@@ -1385,6 +3485,233 @@ Parameters:
 
 Returns: Complete SVG markup string.
 
+### `istft`
+
+```up
+func istft(spec: Spectrogram, hopSize: int = 0) -> AudioBuffer
+```
+
+Reconstruct a time-domain AudioBuffer from a Spectrogram via COLA-normalized overlap-add Inverse STFT.
+
+Uses exact complex re/im spectra when available, achieving near-machine-epsilon round-trip reconstruction for Hann-windowed STFTs with hop <= nFft / 2.
+
+Parameters:
+- `spec`: Input Spectrogram produced by stft().
+- `hopSize`: Optional hop size override (defaults to spec.hopSize when <= 0).
+
+Returns: Reconstructed mono AudioBuffer.
+
+### `griffinLim`
+
+```up
+func griffinLim(spec: Spectrogram, nIter: int = 32, momentum: float = 0.99) -> AudioBuffer
+```
+
+Reconstruct a time-domain AudioBuffer from a magnitude-only Spectrogram using Fast Griffin-Lim iteration.
+
+Parameters:
+- `spec`: Magnitude Spectrogram.
+- `nIter`: Number of Griffin-Lim iterations (default 32).
+- `momentum`: Perraudin fast-momentum factor in [0.0, 0.99] (default 0.99).
+
+Returns: Reconstructed mono AudioBuffer.
+
+### `hzToMelSlaney`
+
+```up
+func hzToMelSlaney(hz: float) -> float
+```
+
+Convert a frequency in Hz to the Slaney Mel scale (linear below 1000 Hz, logarithmic above 1000 Hz).
+
+Parameters:
+- `hz`: Frequency in Hz.
+
+Returns: Slaney Mel frequency.
+
+### `melToHzSlaney`
+
+```up
+func melToHzSlaney(mel: float) -> float
+```
+
+Convert a Slaney Mel frequency back to Hz.
+
+Parameters:
+- `mel`: Slaney Mel value.
+
+Returns: Frequency in Hz.
+
+### `powerToDb`
+
+```up
+func powerToDb(power: float, ref: float = 1.0, amin: float = 1e-10) -> float
+```
+
+Convert a power value (or power spectrogram) to decibels 10 * log10(max(amin, p) / ref).
+
+Parameters:
+- `power`: Non-negative power value.
+- `ref`: Reference power (default 1.0).
+- `amin`: Minimum floor value to prevent log(0) (default 1e-10).
+
+Returns: Value in decibels.
+
+### `amplitudeToDb`
+
+```up
+func amplitudeToDb(amp: float, ref: float = 1.0, amin: float = 1e-5) -> float
+```
+
+Convert an amplitude value to decibels 20 * log10(max(amin, amp) / ref).
+
+Parameters:
+- `amp`: Non-negative amplitude value.
+- `ref`: Reference amplitude (default 1.0).
+- `amin`: Minimum floor value (default 1e-5).
+
+Returns: Value in decibels.
+
+### `dbToPower`
+
+```up
+func dbToPower(db: float, ref: float = 1.0) -> float
+```
+
+Convert decibels back to linear power ref * 10^(db / 10).
+
+Parameters:
+- `db`: Value in decibels.
+- `ref`: Reference power (default 1.0).
+
+Returns: Linear power value.
+
+### `dbToAmplitude`
+
+```up
+func dbToAmplitude(db: float, ref: float = 1.0) -> float
+```
+
+Convert decibels back to linear amplitude ref * 10^(db / 20).
+
+Parameters:
+- `db`: Value in decibels.
+- `ref`: Reference amplitude (default 1.0).
+
+Returns: Linear amplitude value.
+
+### `AudioBuffer.stft`
+
+```up
+func AudioBuffer.stft(nFft: int = 1024, hop: int = 256) -> Spectrogram
+```
+
+Compute the complex and magnitude STFT Spectrogram directly from an AudioBuffer.
+
+Parameters:
+- `nFft`: Power of 2 FFT window length (default 1024).
+- `hop`: Frame hop stride in samples (default 256).
+
+Returns: Spectrogram with populated magnitude and complex re/im spectra.
+
+### `AudioBuffer.melSpectrogram`
+
+```up
+func AudioBuffer.melSpectrogram(nFft: int = 1024, hop: int = 256, nMels: int = 64) -> Spectrogram
+```
+
+Compute a log-Mel Spectrogram directly from an AudioBuffer.
+
+Parameters:
+- `nFft`: FFT window length (default 1024).
+- `hop`: Frame hop stride (default 256).
+- `nMels`: Number of Mel bands (default 64).
+
+Returns: Mel Spectrogram.
+
+### `Spectrogram.istft`
+
+```up
+func Spectrogram.istft(hop: int = 0) -> AudioBuffer
+```
+
+Reconstruct a time-domain AudioBuffer from a Spectrogram via overlap-add ISTFT.
+
+Parameters:
+- `hop`: Optional hop override (default 0 uses spec.hopSize).
+
+Returns: Reconstructed AudioBuffer.
+
+### `Spectrogram.griffinLim`
+
+```up
+func Spectrogram.griffinLim(nIter: int = 32, momentum: float = 0.99) -> AudioBuffer
+```
+
+Reconstruct a time-domain AudioBuffer from a magnitude Spectrogram via Fast Griffin-Lim.
+
+Parameters:
+- `nIter`: Iteration count (default 32).
+- `momentum`: Momentum factor (default 0.99).
+
+Returns: Reconstructed AudioBuffer.
+
+### `Spectrogram.toMel`
+
+```up
+func Spectrogram.toMel(nMels: int = 128, fMin: float = 0.0, fMax: float = 0.0, htk: bool = false) -> Spectrogram
+```
+
+Project a linear STFT Spectrogram onto a Slaney or HTK Mel filterbank.
+
+Parameters:
+- `nMels`: Number of Mel bands (default 128).
+- `fMin`: Minimum frequency in Hz (default 0.0).
+- `fMax`: Maximum frequency in Hz (0.0 uses Nyquist).
+- `htk`: Use HTK scale when true, Slaney when false (default false).
+
+Returns: Mel power Spectrogram.
+
+### `Spectrogram.toDb`
+
+```up
+func Spectrogram.toDb(ref: float = 1.0, topDb: float = 80.0) -> Spectrogram
+```
+
+Convert Spectrogram power or magnitude bins to decibels clamped by topDb below the peak.
+
+Parameters:
+- `ref`: Reference value (default 1.0).
+- `topDb`: Maximum dynamic range below peak in dB (default 80.0).
+
+Returns: Decibel-scaled Spectrogram.
+
+### `Spectrogram.toPower`
+
+```up
+func Spectrogram.toPower(exponent: float = 2.0) -> Spectrogram
+```
+
+Raise every Spectrogram magnitude bin to an exponent (default 2.0 for power spectrogram).
+
+Parameters:
+- `exponent`: Power exponent (default 2.0).
+
+Returns: Transformed Spectrogram.
+
+### `Spectrogram.fromDb`
+
+```up
+func Spectrogram.fromDb(ref: float = 1.0) -> Spectrogram
+```
+
+Convert a decibel Spectrogram back to linear power values.
+
+Parameters:
+- `ref`: Reference power (default 1.0).
+
+Returns: Linear power Spectrogram.
+
 ### `spectralRolloff`
 
 ```up
@@ -1399,63 +3726,6 @@ Parameters:
 - `rollPercent`: Cumulative energy fraction in (0.0, 1.0], typically 0.85.
 
 Returns: Rolloff frequency in Hz, or 0.0 for silent input.
-
-### `spectralFlux`
-
-```up
-func spectralFlux(buf: AudioBuffer, nFft: int, hopSize: int) -> List<float>
-```
-
-Compute frame by frame half wave rectified spectral flux from an STFT.
-
-Positive changes in magnitude across frequency bins highlight percussive transients and note attacks.
-
-Parameters:
-- `buf`: Input AudioBuffer.
-- `nFft`: Power of 2 FFT window length.
-- `hopSize`: Frame hop stride in samples.
-
-Returns: List of non-negative spectral flux values, 1 per STFT frame.
-
-### `onsetStrength`
-
-```up
-func onsetStrength(buf: AudioBuffer, nFft: int, hopSize: int) -> List<float>
-```
-
-Compute a normalized onset strength envelope in [0.0, 1.0] per STFT frame.
-
-Parameters:
-- `buf`: Input AudioBuffer.
-- `nFft`: Power of 2 FFT window length.
-- `hopSize`: Frame hop stride in samples.
-
-Returns: Normalized onset strength curve across all frames.
-
-### `detectOnsets`
-
-```up
-func detectOnsets(buf: AudioBuffer, nFft: int, hopSize: int, threshold: float) -> List<float>
-```
-
-Detect note and transient onset timestamps in seconds using peak picking on onsetStrength.
-
-Parameters:
-- `buf`: Input AudioBuffer.
-- `nFft`: Power of 2 FFT window length.
-- `hopSize`: Frame hop stride in samples.
-- `threshold`: Relative peak threshold in (0.0, 1.0), for example 0.35.
-
-Returns: List of detected onset timestamps in seconds.
-
-```up
-import up.audio
-func main() {
-    buf = karplusStrong(220.0, 0.5, 44100, 0.996, 42)
-    onsets = detectOnsets(buf, 1024, 256, 0.35)
-    print(len(onsets))
-}
-```
 
 ### `pitchEstimateYin`
 
@@ -1502,11 +3772,418 @@ Parameters:
 
 Returns: Complete SVG markup string.
 
-## Studio Effects
+## MIR & Pitch Analysis
+
+<a id="mir"></a>
+
+Constant-Q Transform, chromaStft, spectral descriptors, onset detection, tempo and beat tracking, HPSS source separation, phase-vocoder timeStretch/pitchShift, YIN/pYIN, VAD, and splitSilence. Source file: `src/mir.up`.
+
+### `HpssResult`
+
+```up
+class HpssResult
+```
+
+Pair of harmonic and percussive AudioBuffers returned by hpss().
+
+### `HpssResult.init`
+
+```up
+func HpssResult.init(harmonic: AudioBuffer, percussive: AudioBuffer)
+```
+
+Construct an HpssResult from separated harmonic and percussive buffers.
+
+Parameters:
+- `harmonic`: Sustained tonal component buffer.
+- `percussive`: Transient percussive component buffer.
+
+### `BeatResult`
+
+```up
+class BeatResult
+```
+
+Estimated tempo and beat timestamps returned by beatTrack().
+
+### `BeatResult.init`
+
+```up
+func BeatResult.init(bpm: float, beatTimesSec: List<float>, beatFrames: List<int>)
+```
+
+Construct a BeatResult.
+
+Parameters:
+- `bpm`: Estimated tempo in beats per minute.
+- `beatTimesSec`: Beat onset timestamps in seconds.
+- `beatFrames`: Beat onset STFT frame indices.
+
+### `PitchTrack`
+
+```up
+class PitchTrack
+```
+
+Frame-by-frame pitch contour and voicing confidence returned by yin() and pyin().
+
+### `PitchTrack.init`
+
+```up
+func PitchTrack.init(f0Hz: List<float>, voiced: List<bool>, voicedProb: List<float>, sampleRate: int, hopSize: int)
+```
+
+Construct a PitchTrack.
+
+Parameters:
+- `f0Hz`: Per-frame fundamental frequency in Hz (0.0 when unvoiced).
+- `voiced`: Per-frame boolean voicing decision.
+- `voicedProb`: Per-frame voicing probability in [0.0, 1.0].
+- `sampleRate`: Audio sample rate in Hz.
+- `hopSize`: Frame hop stride in samples.
+
+### `AudioInterval`
+
+```up
+class AudioInterval
+```
+
+Sample-index interval [startFrame, endFrame) returned by splitSilence().
+
+### `AudioInterval.init`
+
+```up
+func AudioInterval.init(startFrame: int, endFrame: int)
+```
+
+Construct an AudioInterval.
+
+Parameters:
+- `startFrame`: Inclusive start sample frame.
+- `endFrame`: Exclusive end sample frame.
+
+### `cqt`
+
+```up
+func cqt(buf: AudioBuffer, hopSize: int = 512, fMin: float = 32.70319566, nBins: int = 60, binsPerOctave: int = 12) -> Spectrogram
+```
+
+Compute the Constant-Q Transform (CQT) magnitude spectrogram with logarithmically spaced frequency bins.
+
+Parameters:
+- `buf`: Input AudioBuffer (mixed to mono if multi-channel).
+- `hopSize`: Frame hop stride in samples (default 512).
+- `fMin`: Lowest bin frequency in Hz (default 32.703 for C1).
+- `nBins`: Total number of logarithmically spaced bins (default 60, 5 octaves).
+- `binsPerOctave`: Number of bins per octave (default 12 for semitone resolution).
+
+Returns: Spectrogram whose bins correspond to Constant-Q frequencies.
+
+### `chromaStft`
+
+```up
+func chromaStft(buf: AudioBuffer, nFft: int = 2048, hopSize: int = 512, nChroma: int = 12) -> Spectrogram
+```
+
+Compute a normalized 12-class (or nChroma-class) pitch chromagram from an STFT magnitude spectrogram.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `nFft`: FFT window length (default 2048).
+- `hopSize`: Frame hop stride (default 512).
+- `nChroma`: Number of pitch classes per octave (default 12).
+
+Returns: Spectrogram with bins = nChroma normalized per frame.
+
+### `spectralBandwidth`
+
+```up
+func spectralBandwidth(buf: AudioBuffer, nFft: int = 1024, p: float = 2.0) -> float
+```
+
+Compute p-norm spectral bandwidth in Hz around the spectral centroid.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `nFft`: FFT window length (default 1024).
+- `p`: Norm order (default 2.0).
+
+Returns: Mean spectral bandwidth in Hz across frames.
+
+### `spectralFlatness`
+
+```up
+func spectralFlatness(buf: AudioBuffer, nFft: int = 1024) -> float
+```
+
+Compute spectral flatness (Wiener entropy: ratio of geometric mean to arithmetic mean of power spectrum).
+
+Values near 1.0 indicate noise-like spectra; values near 0.0 indicate tonal sinusoidal spectra.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `nFft`: FFT window length (default 1024).
+
+Returns: Mean spectral flatness in [0.0, 1.0].
+
+### `tempo`
+
+```up
+func tempo(buf: AudioBuffer, nFft: int = 1024, hopSize: int = 256, minBpm: float = 60.0, maxBpm: float = 180.0) -> float
+```
+
+Estimate global musical tempo in BPM via onset-strength autocorrelation with Gaussian tempo prior.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `nFft`: FFT window length (default 1024).
+- `hopSize`: Hop stride in samples (default 256).
+- `minBpm`: Minimum candidate tempo in BPM (default 60.0).
+- `maxBpm`: Maximum candidate tempo in BPM (default 180.0).
+
+Returns: Estimated tempo in beats per minute (BPM).
+
+### `beatTrack`
+
+```up
+func beatTrack(buf: AudioBuffer, nFft: int = 1024, hopSize: int = 256, minBpm: float = 60.0, maxBpm: float = 180.0) -> BeatResult
+```
+
+Estimate tempo and track beat locations using Ellis dynamic programming over onset strength.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `nFft`: FFT window length (default 1024).
+- `hopSize`: Hop stride in samples (default 256).
+- `minBpm`: Minimum tempo in BPM (default 60.0).
+- `maxBpm`: Maximum tempo in BPM (default 180.0).
+
+Returns: BeatResult containing BPM, beat times in seconds, and beat frame indices.
+
+### `medianFloat`
+
+```up
+func medianFloat(vals: List<float>) -> float
+```
+
+Compute the median value of a small float list via insertion sort.
+
+Parameters:
+- `vals`: Input list of floats.
+
+Returns: Median value.
+
+### `hpss`
+
+```up
+func hpss(buf: AudioBuffer, nFft: int = 1024, hopSize: int = 256, kernelSize: int = 17, power: float = 2.0) -> HpssResult
+```
+
+Separate an AudioBuffer into harmonic (sustained) and percussive (transient) components via FitzGerald median-filter HPSS.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `nFft`: STFT window length (default 1024).
+- `hopSize`: STFT hop stride (default 256).
+- `kernelSize`: Odd median filter length along time and frequency axes (default 17).
+- `power`: Wiener soft-mask power exponent (default 2.0).
+
+Returns: HpssResult containing harmonic and percussive AudioBuffers.
+
+### `timeStretch`
+
+```up
+func timeStretch(buf: AudioBuffer, rate: float, nFft: int = 1024, hopSize: int = 256) -> AudioBuffer
+```
+
+Time-stretch an AudioBuffer without changing pitch using a phase vocoder.
+
+Rate > 1.0 speeds up playback (shorter duration); rate < 1.0 slows down playback (longer duration).
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `rate`: Speed multiplier (> 0.1, e.g. 1.25 faster or 0.75 slower).
+- `nFft`: STFT window length (default 1024).
+- `hopSize`: Analysis and synthesis hop stride (default 256).
+
+Returns: Time-stretched mono AudioBuffer.
+
+### `pitchShift`
+
+```up
+func pitchShift(buf: AudioBuffer, semitones: float, nFft: int = 1024, hopSize: int = 256) -> AudioBuffer
+```
+
+Pitch-shift an AudioBuffer by semitones while preserving original duration using phase vocoder + resampling.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `semitones`: Pitch shift in semitones (positive shifts up, negative shifts down).
+- `nFft`: STFT window length (default 1024).
+- `hopSize`: Hop stride in samples (default 256).
+
+Returns: Pitch-shifted mono AudioBuffer matching buf.frames.
+
+### `yin`
+
+```up
+func yin(buf: AudioBuffer, frameLen: int = 2048, hopSize: int = 512, minHz: float = 60.0, maxHz: float = 1000.0, threshold: float = 0.15) -> PitchTrack
+```
+
+Track frame-by-frame fundamental frequency (F0) across an AudioBuffer using the YIN estimator.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `frameLen`: Analysis frame length in samples (default 2048).
+- `hopSize`: Frame hop stride in samples (default 512).
+- `minHz`: Minimum candidate F0 in Hz (default 60.0).
+- `maxHz`: Maximum candidate F0 in Hz (default 1000.0).
+- `threshold`: CMNDF voicing threshold (default 0.15).
+
+Returns: PitchTrack containing per-frame F0, voiced flags, and confidence probabilities.
+
+### `pyin`
+
+```up
+func pyin(buf: AudioBuffer, frameLen: int = 2048, hopSize: int = 512, minHz: float = 60.0, maxHz: float = 1000.0) -> PitchTrack
+```
+
+Probabilistic YIN (pYIN) pitch tracker evaluating multi-threshold voicing probabilities and median contour smoothing.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `frameLen`: Analysis frame length in samples (default 2048).
+- `hopSize`: Frame hop stride in samples (default 512).
+- `minHz`: Minimum candidate F0 in Hz (default 60.0).
+- `maxHz`: Maximum candidate F0 in Hz (default 1000.0).
+
+Returns: PitchTrack with smoothed F0, voiced flags, and calibrated voicing probabilities in [0.0, 1.0].
+
+### `AudioBuffer.cqt`
+
+```up
+func AudioBuffer.cqt(hopSize: int = 512, fMin: float = 32.70319566, nBins: int = 60, binsPerOctave: int = 12) -> Spectrogram
+```
+
+Compute the Constant-Q Transform spectrogram directly on an AudioBuffer.
+
+Parameters:
+- `hopSize`: Frame hop stride (default 512).
+- `fMin`: Lowest bin frequency in Hz (default 32.703).
+- `nBins`: Number of CQT bins (default 60).
+- `binsPerOctave`: Bins per octave (default 12).
+
+Returns: Constant-Q Spectrogram.
+
+### `AudioBuffer.chromaStft`
+
+```up
+func AudioBuffer.chromaStft(nFft: int = 2048, hopSize: int = 512, nChroma: int = 12) -> Spectrogram
+```
+
+Compute the pitch chromagram directly on an AudioBuffer.
+
+Parameters:
+- `nFft`: FFT length (default 2048).
+- `hopSize`: Hop stride (default 512).
+- `nChroma`: Pitch classes per octave (default 12).
+
+Returns: Chroma Spectrogram.
+
+### `AudioBuffer.hpss`
+
+```up
+func AudioBuffer.hpss(nFft: int = 1024, hopSize: int = 256, kernelSize: int = 17) -> HpssResult
+```
+
+Separate an AudioBuffer into harmonic and percussive components via HPSS.
+
+Parameters:
+- `nFft`: FFT length (default 1024).
+- `hopSize`: Hop stride (default 256).
+- `kernelSize`: Median filter length (default 17).
+
+Returns: HpssResult with harmonic and percussive AudioBuffers.
+
+### `AudioBuffer.timeStretch`
+
+```up
+func AudioBuffer.timeStretch(rate: float) -> AudioBuffer
+```
+
+Time-stretch an AudioBuffer without changing pitch.
+
+Parameters:
+- `rate`: Speed multiplier (> 1.0 faster, < 1.0 slower).
+
+Returns: Time-stretched AudioBuffer.
+
+### `AudioBuffer.pitchShift`
+
+```up
+func AudioBuffer.pitchShift(semitones: float) -> AudioBuffer
+```
+
+Pitch-shift an AudioBuffer by semitones while preserving duration.
+
+Parameters:
+- `semitones`: Semitone shift.
+
+Returns: Pitch-shifted AudioBuffer.
+
+### `AudioBuffer.tempo`
+
+```up
+func AudioBuffer.tempo() -> float
+```
+
+Estimate global tempo in BPM on an AudioBuffer.
+
+Returns: Tempo in beats per minute.
+
+### `AudioBuffer.beatTrack`
+
+```up
+func AudioBuffer.beatTrack() -> BeatResult
+```
+
+Run dynamic-programming beat tracking on an AudioBuffer.
+
+Returns: BeatResult with BPM and beat timestamps.
+
+### `AudioBuffer.yin`
+
+```up
+func AudioBuffer.yin(minHz: float = 60.0, maxHz: float = 1000.0) -> PitchTrack
+```
+
+Run frame-by-frame YIN pitch tracking on an AudioBuffer.
+
+Parameters:
+- `minHz`: Minimum F0 in Hz (default 60.0).
+- `maxHz`: Maximum F0 in Hz (default 1000.0).
+
+Returns: PitchTrack contour.
+
+### `AudioBuffer.pyin`
+
+```up
+func AudioBuffer.pyin(minHz: float = 60.0, maxHz: float = 1000.0) -> PitchTrack
+```
+
+Run probabilistic pYIN pitch tracking on an AudioBuffer.
+
+Parameters:
+- `minHz`: Minimum F0 in Hz (default 60.0).
+- `maxHz`: Maximum F0 in Hz (default 1000.0).
+
+Returns: PitchTrack contour with voicing probabilities.
+
+## Core Studio Effects
 
 <a id="fx"></a>
 
-Delay, Schroeder reverb, LFO chorus, dynamic compressor, peak limiter, saturation, bitcrusher, and multi-track mixer. Source file: `src/fx.up`.
+Delay, Schroeder reverb, LFO chorus, flanger, compressor, limiter, distortion, bitcrusher, and multi-track AudioMixer. Source file: `src/fx.up`.
 
 ### `fxDelay`
 
@@ -1719,239 +4396,1890 @@ func main() {
 }
 ```
 
-## Audio Codecs
+## Mastering & Spatial FX
 
-<a id="codec"></a>
+<a id="fx_studio"></a>
 
-RIFF WAV (16 bit PCM and 32 bit IEEE float), Sun/NeXT AU, and lossless delta plus zlib .upaud codecs. Source file: `src/codec.up`.
+Sidechain/lookahead Compressor, MultibandCompressor, true-peak Limiter, NoiseGate, DeEsser, Phaser, M/S StereoWidener, TubeSaturation, FdnReverb, ConvolutionReverb, and fluent FX receivers. Source file: `src/fx_studio.up`.
 
-### `writeU16Be`
+### `Compressor`
 
 ```up
-func writeU16Be(b: Bytes, off: int, v: int) -> nil
+class Compressor
 ```
 
-Write an unsigned 16 bit integer in big endian byte order into a Bytes buffer.
+Studio dynamic range compressor supporting peak/RMS detection, soft knee, lookahead, and sidechain input.
+
+### `Compressor.init`
+
+```up
+func Compressor.init(thresholdDb: float = -18.0, ratio: float = 4.0, kneeDb: float = 6.0, attackMs: float = 10.0, releaseMs: float = 100.0, makeupDb: float = 0.0, lookaheadMs: float = 2.0, useRms: bool = false)
+```
+
+Construct a Compressor with studio dynamics controls.
 
 Parameters:
-- `b`: Destination Bytes buffer.
-- `off`: Byte offset to write at.
-- `v`: Integer value whose lower 16 bits are written.
+- `thresholdDb`: Compression threshold in dBFS (default -18.0).
+- `ratio`: Compression ratio >= 1.0 (default 4.0).
+- `kneeDb`: Soft knee width in dB (0.0 for hard knee, default 6.0).
+- `attackMs`: Attack time constant in milliseconds (default 10.0).
+- `releaseMs`: Release time constant in milliseconds (default 100.0).
+- `makeupDb`: Post-compression makeup gain in dB (default 0.0).
+- `lookaheadMs`: Lookahead delay in milliseconds (default 2.0).
+- `useRms`: Use RMS envelope detector when true, peak detector when false (default false).
+
+### `Compressor.gainReductionDb`
+
+```up
+func Compressor.gainReductionDb(levelDb: float) -> float
+```
+
+Compute gain reduction in dB for an input level in dB with smooth soft-knee transition.
+
+Parameters:
+- `levelDb`: Detected envelope level in dBFS.
+
+Returns: Attenuation in dB (<= 0.0).
+
+### `Compressor.processSidechain`
+
+```up
+func Compressor.processSidechain(buf: AudioBuffer, sidechain: AudioBuffer) -> AudioBuffer
+```
+
+Compress an AudioBuffer using a separate sidechain AudioBuffer as the level detector trigger.
+
+Parameters:
+- `buf`: Main AudioBuffer to attenuate.
+- `sidechain`: External trigger AudioBuffer (truncated or zero-padded to buf.frames).
+
+Returns: Compressed AudioBuffer.
+
+### `Compressor.process`
+
+```up
+func Compressor.process(buf: AudioBuffer) -> AudioBuffer
+```
+
+Compress an AudioBuffer using its own signal for level detection.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+
+Returns: Compressed AudioBuffer.
+
+### `MultibandCompressor`
+
+```up
+class MultibandCompressor
+```
+
+3-band mastering multiband compressor splitting audio at lowFreq and highFreq crossovers.
+
+### `MultibandCompressor.init`
+
+```up
+func MultibandCompressor.init(lowFreq: float = 200.0, highFreq: float = 3000.0, lowThreshDb: float = -20.0, midThreshDb: float = -18.0, highThreshDb: float = -16.0, ratio: float = 3.0)
+```
+
+Create a 3-band MultibandCompressor with configurable crossovers and per-band dynamics.
+
+Parameters:
+- `lowFreq`: Low/mid crossover frequency in Hz (default 200.0).
+- `highFreq`: Mid/high crossover frequency in Hz (default 3000.0).
+- `lowThreshDb`: Low band threshold in dBFS (default -20.0).
+- `midThreshDb`: Mid band threshold in dBFS (default -18.0).
+- `highThreshDb`: High band threshold in dBFS (default -16.0).
+- `ratio`: Shared compression ratio across bands (default 3.0).
+
+### `MultibandCompressor.process`
+
+```up
+func MultibandCompressor.process(buf: AudioBuffer) -> AudioBuffer
+```
+
+Process an AudioBuffer through all 3 crossover bands and recombine cleanly.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+
+Returns: Multiband-compressed AudioBuffer.
+
+### `Limiter`
+
+```up
+class Limiter
+```
+
+True-peak lookahead brickwall mastering limiter estimating inter-sample peaks via Catmull-Rom cubic interpolation.
+
+### `Limiter.init`
+
+```up
+func Limiter.init(ceilingDb: float = -1.0, lookaheadMs: float = 3.0, releaseMs: float = 60.0)
+```
+
+Construct a true-peak lookahead Limiter.
+
+Parameters:
+- `ceilingDb`: Maximum true-peak output ceiling in dBTP (default -1.0).
+- `lookaheadMs`: Lookahead window in milliseconds (default 3.0).
+- `releaseMs`: Gain recovery time constant in milliseconds (default 60.0).
+
+### `Limiter.process`
+
+```up
+func Limiter.process(buf: AudioBuffer) -> AudioBuffer
+```
+
+Apply true-peak lookahead limiting to an AudioBuffer.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+
+Returns: Brickwall-limited AudioBuffer guaranteed within ceilingDb.
+
+### `NoiseGate`
+
+```up
+class NoiseGate
+```
+
+Studio noise gate attenuating signals below a threshold with attack, hold, and release envelopes.
+
+### `NoiseGate.init`
+
+```up
+func NoiseGate.init(thresholdDb: float = -40.0, rangeDb: float = -60.0, attackMs: float = 2.0, holdMs: float = 30.0, releaseMs: float = 80.0)
+```
+
+Construct a NoiseGate.
+
+Parameters:
+- `thresholdDb`: Gate open threshold in dBFS (default -40.0).
+- `rangeDb`: Maximum attenuation in dB when closed (default -60.0).
+- `attackMs`: Gate opening time in milliseconds (default 2.0).
+- `holdMs`: Hold duration in milliseconds before closing (default 30.0).
+- `releaseMs`: Gate closing time in milliseconds (default 80.0).
+
+### `NoiseGate.process`
+
+```up
+func NoiseGate.process(buf: AudioBuffer) -> AudioBuffer
+```
+
+Apply noise gating to an AudioBuffer.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+
+Returns: Gated AudioBuffer.
+
+### `DeEsser`
+
+```up
+class DeEsser
+```
+
+Vocal de-esser attenuating high-frequency sibilance using a bandpass sidechain detector.
+
+### `DeEsser.init`
+
+```up
+func DeEsser.init(freqHz: float = 6500.0, q: float = 2.0, thresholdDb: float = -24.0, ratio: float = 4.0)
+```
+
+Construct a DeEsser.
+
+Parameters:
+- `freqHz`: Sibilance center frequency in Hz (default 6500.0).
+- `q`: Sidechain bandpass Q factor (default 2.0).
+- `thresholdDb`: Sibilance trigger threshold in dBFS (default -24.0).
+- `ratio`: Sibilance compression ratio (default 4.0).
+
+### `DeEsser.process`
+
+```up
+func DeEsser.process(buf: AudioBuffer) -> AudioBuffer
+```
+
+Process an AudioBuffer, selectively compressing high-frequency sibilance bursts.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+
+Returns: De-essed AudioBuffer.
+
+### `fxPhaser`
+
+```up
+func fxPhaser(buf: AudioBuffer, rateHz: float = 0.5, minHz: float = 300.0, maxHz: float = 2400.0, stages: int = 4, feedback: float = 0.4, mix: float = 0.5) -> AudioBuffer
+```
+
+Apply a multi-stage LFO-swept allpass phaser effect to an AudioBuffer.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `rateHz`: LFO sweep frequency in Hz (default 0.5).
+- `minHz`: Minimum notch frequency in Hz (default 300.0).
+- `maxHz`: Maximum notch frequency in Hz (default 2400.0).
+- `stages`: Number of cascaded first-order allpass stages (default 4).
+- `feedback`: Feedback amount in [-0.9, 0.9] (default 0.4).
+- `mix`: Wet/dry mix in [0.0, 1.0] (default 0.5).
+
+Returns: Phased AudioBuffer.
+
+### `fxStereoWidener`
+
+```up
+func fxStereoWidener(buf: AudioBuffer, width: float = 1.3) -> AudioBuffer
+```
+
+Adjust stereo width using Mid/Side (M/S) matrix processing.
+
+width = 0.0 collapses stereo to mono; width = 1.0 preserves original; width > 1.0 widens side energy.
+
+Parameters:
+- `buf`: Input AudioBuffer (mono buffers are promoted to stereo first).
+- `width`: Stereo width factor in [0.0, 2.5] (default 1.3).
+
+Returns: Width-adjusted stereo AudioBuffer.
+
+### `fxWaveshaper`
+
+```up
+func fxWaveshaper(buf: AudioBuffer, drive: float = 2.5, curve: str = "tanh", mix: float = 1.0) -> AudioBuffer
+```
+
+Apply nonlinear waveshaping ("tanh", "softclip", "hardclip", or "foldback") to an AudioBuffer.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `drive`: Pre-shaper input drive multiplier (default 2.5).
+- `curve`: Shaping curve: "tanh", "softclip", "hardclip", or "foldback" (default "tanh").
+- `mix`: Wet/dry blend in [0.0, 1.0] (default 1.0).
+
+Returns: Waveshaped AudioBuffer.
+
+### `fxTubeSaturation`
+
+```up
+func fxTubeSaturation(buf: AudioBuffer, drive: float = 3.0, bias: float = 0.15, mix: float = 0.8) -> AudioBuffer
+```
+
+Apply warm asymmetric vacuum-tube triode saturation introducing even and odd harmonics.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `drive`: Tube input drive >= 0.5 (default 3.0).
+- `bias`: Asymmetric grid bias adding warm 2nd harmonic content (default 0.15).
+- `mix`: Wet/dry blend in [0.0, 1.0] (default 0.8).
+
+Returns: Tube-saturated AudioBuffer.
+
+### `FdnReverb`
+
+```up
+class FdnReverb
+```
+
+4x4 Hadamard Feedback Delay Network (FDN) algorithmic reverb with per-line lowpass damping.
+
+### `FdnReverb.init`
+
+```up
+func FdnReverb.init(roomSize: float = 0.78, damping: float = 0.35, wetMix: float = 0.3)
+```
+
+Construct an FdnReverb.
+
+Parameters:
+- `roomSize`: Decay feedback factor in [0.1, 0.96] (default 0.78).
+- `damping`: High-frequency absorption factor in [0.0, 0.95] (default 0.35).
+- `wetMix`: Wet signal mix in [0.0, 1.0] (default 0.3).
+
+### `FdnReverb.process`
+
+```up
+func FdnReverb.process(buf: AudioBuffer) -> AudioBuffer
+```
+
+Render an AudioBuffer through the 4-line Hadamard FDN reverberator.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+
+Returns: Reverberated AudioBuffer.
+
+### `ConvolutionReverb`
+
+```up
+class ConvolutionReverb
+```
+
+Impulse-response convolution reverberator powered by partitioned FFT convolution.
+
+### `ConvolutionReverb.init`
+
+```up
+func ConvolutionReverb.init(ir: AudioBuffer, wetMix: float = 0.35, blockSize: int = 1024)
+```
+
+Construct a ConvolutionReverb from an acoustic impulse response buffer.
+
+Parameters:
+- `ir`: Impulse response AudioBuffer.
+- `wetMix`: Wet/dry blend in [0.0, 1.0] (default 0.35).
+- `blockSize`: Partitioned FFT block size (default 1024).
+
+### `ConvolutionReverb.process`
+
+```up
+func ConvolutionReverb.process(buf: AudioBuffer) -> AudioBuffer
+```
+
+Convolve an AudioBuffer with the stored impulse response and blend wet/dry signals.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+
+Returns: Reverberated AudioBuffer (trimmed to buf.frames + tail or wet-blended over full convolved length).
+
+### `AudioBuffer.delay`
+
+```up
+func AudioBuffer.delay(delaySec: float = 0.25, feedback: float = 0.35, mix: float = 0.3) -> AudioBuffer
+```
+
+Apply feedback echo delay directly on an AudioBuffer.
+
+Parameters:
+- `delaySec`: Delay time in seconds (default 0.25).
+- `feedback`: Feedback amount in [0.0, 0.95] (default 0.35).
+- `mix`: Wet mix in [0.0, 1.0] (default 0.3).
+
+Returns: Delayed AudioBuffer.
+
+### `AudioBuffer.reverb`
+
+```up
+func AudioBuffer.reverb(roomSize: float = 0.6, damping: float = 0.3, wet: float = 0.25) -> AudioBuffer
+```
+
+Apply Schroeder reverb directly on an AudioBuffer.
+
+Parameters:
+- `roomSize`: Room size in [0.0, 0.95] (default 0.6).
+- `damping`: High-frequency damping in [0.0, 0.9] (default 0.3).
+- `wet`: Wet mix in [0.0, 1.0] (default 0.25).
+
+Returns: Reverberated AudioBuffer.
+
+### `AudioBuffer.fdnReverb`
+
+```up
+func AudioBuffer.fdnReverb(roomSize: float = 0.78, damping: float = 0.35, wet: float = 0.3) -> AudioBuffer
+```
+
+Apply 4x4 Hadamard FDN algorithmic reverb directly on an AudioBuffer.
+
+Parameters:
+- `roomSize`: Decay factor (default 0.78).
+- `damping`: High-frequency damping (default 0.35).
+- `wet`: Wet mix (default 0.3).
+
+Returns: Reverberated AudioBuffer.
+
+### `AudioBuffer.convolutionReverb`
+
+```up
+func AudioBuffer.convolutionReverb(ir: AudioBuffer, wet: float = 0.35) -> AudioBuffer
+```
+
+Apply impulse-response convolution reverb directly on an AudioBuffer.
+
+Parameters:
+- `ir`: Impulse response AudioBuffer.
+- `wet`: Wet mix (default 0.35).
+
+Returns: Convolved reverberated AudioBuffer.
+
+### `AudioBuffer.chorus`
+
+```up
+func AudioBuffer.chorus(rateHz: float = 1.5, depthMs: float = 3.0, mix: float = 0.4) -> AudioBuffer
+```
+
+Apply LFO chorus directly on an AudioBuffer.
+
+Parameters:
+- `rateHz`: LFO rate in Hz (default 1.5).
+- `depthMs`: Modulation depth in ms (default 3.0).
+- `mix`: Wet mix (default 0.4).
+
+Returns: Chorused AudioBuffer.
+
+### `AudioBuffer.flanger`
+
+```up
+func AudioBuffer.flanger(rateHz: float = 0.4, depthMs: float = 2.0, feedback: float = 0.4, mix: float = 0.5) -> AudioBuffer
+```
+
+Apply feedback flanger directly on an AudioBuffer.
+
+Parameters:
+- `rateHz`: LFO rate in Hz (default 0.4).
+- `depthMs`: Modulation depth in ms (default 2.0).
+- `feedback`: Feedback amount (default 0.4).
+- `mix`: Wet mix (default 0.5).
+
+Returns: Flanged AudioBuffer.
+
+### `AudioBuffer.phaser`
+
+```up
+func AudioBuffer.phaser(rateHz: float = 0.5, minHz: float = 300.0, maxHz: float = 2400.0, stages: int = 4, feedback: float = 0.4, mix: float = 0.5) -> AudioBuffer
+```
+
+Apply multi-stage allpass phaser directly on an AudioBuffer.
+
+Parameters:
+- `rateHz`: LFO sweep rate in Hz (default 0.5).
+- `minHz`: Lower sweep frequency in Hz (default 300.0).
+- `maxHz`: Upper sweep frequency in Hz (default 2400.0).
+- `stages`: Number of allpass stages (default 4).
+- `feedback`: Feedback factor (default 0.4).
+- `mix`: Wet mix (default 0.5).
+
+Returns: Phased AudioBuffer.
+
+### `AudioBuffer.compress`
+
+```up
+func AudioBuffer.compress(thresholdDb: float = -18.0, ratio: float = 4.0, kneeDb: float = 6.0, attackMs: float = 10.0, releaseMs: float = 100.0, makeupDb: float = 0.0) -> AudioBuffer
+```
+
+Apply studio dynamic range compression directly on an AudioBuffer.
+
+Parameters:
+- `thresholdDb`: Threshold in dBFS (default -18.0).
+- `ratio`: Compression ratio (default 4.0).
+- `kneeDb`: Soft knee width in dB (default 6.0).
+- `attackMs`: Attack time in ms (default 10.0).
+- `releaseMs`: Release time in ms (default 100.0).
+- `makeupDb`: Makeup gain in dB (default 0.0).
+
+Returns: Compressed AudioBuffer.
+
+### `AudioBuffer.compressSidechain`
+
+```up
+func AudioBuffer.compressSidechain(sidechain: AudioBuffer, thresholdDb: float = -20.0, ratio: float = 6.0) -> AudioBuffer
+```
+
+Apply sidechain-triggered compression directly on an AudioBuffer.
+
+Parameters:
+- `sidechain`: External detector AudioBuffer.
+- `thresholdDb`: Threshold in dBFS (default -20.0).
+- `ratio`: Compression ratio (default 6.0).
+
+Returns: Sidechain-compressed AudioBuffer.
+
+### `AudioBuffer.multibandCompress`
+
+```up
+func AudioBuffer.multibandCompress(lowFreq: float = 200.0, highFreq: float = 3000.0) -> AudioBuffer
+```
+
+Apply 3-band multiband compression directly on an AudioBuffer.
+
+Parameters:
+- `lowFreq`: Low/mid crossover Hz (default 200.0).
+- `highFreq`: Mid/high crossover Hz (default 3000.0).
+
+Returns: Multiband-compressed AudioBuffer.
+
+### `AudioBuffer.limiter`
+
+```up
+func AudioBuffer.limiter(ceilingDb: float = -1.0) -> AudioBuffer
+```
+
+Apply true-peak lookahead brickwall limiting directly on an AudioBuffer.
+
+Parameters:
+- `ceilingDb`: Maximum true-peak output ceiling in dBTP (default -1.0).
+
+Returns: Limited AudioBuffer.
+
+### `AudioBuffer.noiseGate`
+
+```up
+func AudioBuffer.noiseGate(thresholdDb: float = -40.0, rangeDb: float = -60.0) -> AudioBuffer
+```
+
+Apply a studio noise gate directly on an AudioBuffer.
+
+Parameters:
+- `thresholdDb`: Gate threshold in dBFS (default -40.0).
+- `rangeDb`: Attenuation floor in dB (default -60.0).
+
+Returns: Gated AudioBuffer.
+
+### `AudioBuffer.deEsser`
+
+```up
+func AudioBuffer.deEsser(freqHz: float = 6500.0, thresholdDb: float = -24.0) -> AudioBuffer
+```
+
+Apply vocal sibilance de-essing directly on an AudioBuffer.
+
+Parameters:
+- `freqHz`: Center sibilance frequency in Hz (default 6500.0).
+- `thresholdDb`: Detector threshold in dBFS (default -24.0).
+
+Returns: De-essed AudioBuffer.
+
+### `AudioBuffer.stereoWiden`
+
+```up
+func AudioBuffer.stereoWiden(width: float = 1.3) -> AudioBuffer
+```
+
+Adjust stereo width using Mid/Side processing directly on an AudioBuffer.
+
+Parameters:
+- `width`: Width factor (0.0 mono, 1.0 unchanged, > 1.0 wider; default 1.3).
+
+Returns: Width-adjusted stereo AudioBuffer.
+
+### `AudioBuffer.saturate`
+
+```up
+func AudioBuffer.saturate(drive: float = 2.5, mix: float = 0.8) -> AudioBuffer
+```
+
+Apply warm tube saturation directly on an AudioBuffer.
+
+Parameters:
+- `drive`: Input drive multiplier (default 2.5).
+- `mix`: Wet/dry blend (default 0.8).
+
+Returns: Saturated AudioBuffer.
+
+### `AudioBuffer.waveshape`
+
+```up
+func AudioBuffer.waveshape(drive: float = 2.5, curve: str = "tanh", mix: float = 1.0) -> AudioBuffer
+```
+
+Apply nonlinear waveshaping directly on an AudioBuffer.
+
+Parameters:
+- `drive`: Input drive multiplier (default 2.5).
+- `curve`: Shaping curve ("tanh", "softclip", "hardclip", "foldback"; default "tanh").
+- `mix`: Wet/dry blend (default 1.0).
+
+Returns: Waveshaped AudioBuffer.
+
+### `AudioBuffer.bitcrush`
+
+```up
+func AudioBuffer.bitcrush(bitDepth: int = 8, holdFrames: int = 4) -> AudioBuffer
+```
+
+Apply lo-fi bitcrushing and sample-rate decimation directly on an AudioBuffer.
+
+Parameters:
+- `bitDepth`: Quantization bit depth (default 8).
+- `holdFrames`: Sample-and-hold decimation factor (default 4).
+
+Returns: Bitcrushed AudioBuffer.
+
+## Lazy Pipelines & AudioGraph
+
+<a id="pipeline"></a>
+
+Single-pass cache-resident lazy block-fused DspChain (buf.lazy()) with zero intermediate full-buffer allocations and modular DAG AudioGraph routing. Source file: `src/pipeline.up`.
+
+### `DspStage`
+
+```up
+class DspStage
+```
+
+Descriptor for a single fused stage inside a lazy DspChain pipeline.
+
+### `DspStage.init`
+
+```up
+func DspStage.init(kind: int, p0: float, p1: float, p2: float, p3: float, p4: float, s0: str)
+```
+
+Construct a DspStage descriptor.
+
+Parameters:
+- `kind`: Stage opcode (1=gain, 2=pan, 3=biquad, 4=waveshaper, 5=compress, 6=limiter, 7=delay, 8=reverb).
+- `p0`: Primary parameter (e.g. gain, pan, b0, drive, thresholdDb, ceilingDb, delaySec, roomSize).
+- `p1`: Secondary parameter (e.g. b1, mix, ratio, feedback, damping).
+- `p2`: Third parameter (e.g. b2, attackMs, mix, wet).
+- `p3`: Fourth parameter (e.g. a1, releaseMs).
+- `p4`: Fifth parameter (e.g. a2, makeupDb).
+- `s0`: Optional mode string (e.g. waveshaper curve).
+
+### `DspChain`
+
+```up
+class DspChain
+```
+
+Lazy block-fused DSP pipeline executing chained processors in a single cache-resident block pass with zero intermediate full-buffer allocations.
+
+### `DspChain.init`
+
+```up
+func DspChain.init(source: AudioBuffer, blockSize: int = 512)
+```
+
+Construct a DspChain bound to a source AudioBuffer and processing block size.
+
+Parameters:
+- `source`: Source AudioBuffer.
+- `blockSize`: Cache-resident block size in frames (default 512).
+
+### `DspChain.stageCount`
+
+```up
+func DspChain.stageCount() -> int
+```
+
+Return the number of fused DSP stages currently queued in this lazy chain.
+
+Returns: Stage count.
+
+### `DspChain.gain`
+
+```up
+func DspChain.gain(factor: float) -> DspChain
+```
+
+Queue linear gain multiplication in the fused block pass.
+
+Parameters:
+- `factor`: Linear gain multiplier.
+
+Returns: This DspChain for fluent chaining.
+
+### `DspChain.gainDb`
+
+```up
+func DspChain.gainDb(db: float) -> DspChain
+```
+
+Queue decibel gain adjustment in the fused block pass.
+
+Parameters:
+- `db`: Gain in decibels.
+
+Returns: This DspChain for fluent chaining.
+
+### `DspChain.pan`
+
+```up
+func DspChain.pan(position: float = 0.0) -> DspChain
+```
+
+Queue equal-power stereo panning (-1.0 left, 0.0 center, +1.0 right) in the fused block pass.
+
+Parameters:
+- `position`: Pan position in [-1.0, 1.0].
+
+Returns: This DspChain for fluent chaining.
+
+### `DspChain.biquad`
+
+```up
+func DspChain.biquad(bq: BiquadFilter) -> DspChain
+```
+
+Queue a pre-computed BiquadFilter section into the fused block pass.
+
+Parameters:
+- `bq`: BiquadFilter coefficients.
+
+Returns: This DspChain for fluent chaining.
+
+### `DspChain.sos`
+
+```up
+func DspChain.sos(sections: List<SosSection>) -> DspChain
+```
+
+Queue an entire cascade of SosSection IIR filters into the fused block pass.
+
+Parameters:
+- `sections`: List of SosSection descriptors.
+
+Returns: This DspChain for fluent chaining.
+
+### `DspChain.lowpass`
+
+```up
+func DspChain.lowpass(cutoffHz: float, q: float = 0.70710678) -> DspChain
+```
+
+Queue a second-order RBJ lowpass filter into the fused block pass.
+
+Parameters:
+- `cutoffHz`: Cutoff frequency in Hz.
+- `q`: Quality factor (default 0.707).
+
+Returns: This DspChain for fluent chaining.
+
+### `DspChain.highpass`
+
+```up
+func DspChain.highpass(cutoffHz: float, q: float = 0.70710678) -> DspChain
+```
+
+Queue a second-order RBJ highpass filter into the fused block pass.
+
+Parameters:
+- `cutoffHz`: Cutoff frequency in Hz.
+- `q`: Quality factor (default 0.707).
+
+Returns: This DspChain for fluent chaining.
+
+### `DspChain.bandpass`
+
+```up
+func DspChain.bandpass(centerHz: float, q: float = 1.0) -> DspChain
+```
+
+Queue a second-order RBJ bandpass filter into the fused block pass.
+
+Parameters:
+- `centerHz`: Center frequency in Hz.
+- `q`: Quality factor (default 1.0).
+
+Returns: This DspChain for fluent chaining.
+
+### `DspChain.notch`
+
+```up
+func DspChain.notch(centerHz: float, q: float = 4.0) -> DspChain
+```
+
+Queue a second-order RBJ notch filter into the fused block pass.
+
+Parameters:
+- `centerHz`: Notch frequency in Hz.
+- `q`: Quality factor (default 4.0).
+
+Returns: This DspChain for fluent chaining.
+
+### `DspChain.peaking`
+
+```up
+func DspChain.peaking(centerHz: float, gainDb: float, q: float = 1.0) -> DspChain
+```
+
+Queue a peaking bell EQ filter into the fused block pass.
+
+Parameters:
+- `centerHz`: Center frequency in Hz.
+- `gainDb`: Gain in dB.
+- `q`: Quality factor (default 1.0).
+
+Returns: This DspChain for fluent chaining.
+
+### `DspChain.waveshaper`
+
+```up
+func DspChain.waveshaper(drive: float = 2.0, curve: str = "tanh", mix: float = 1.0) -> DspChain
+```
+
+Queue nonlinear waveshaping saturation into the fused block pass.
+
+Parameters:
+- `drive`: Pre-shaper input drive (default 2.0).
+- `curve`: Shaping curve: "tanh", "softclip", "hardclip", or "foldback" (default "tanh").
+- `mix`: Wet/dry mix in [0.0, 1.0] (default 1.0).
+
+Returns: This DspChain for fluent chaining.
+
+### `DspChain.compress`
+
+```up
+func DspChain.compress(thresholdDb: float = -18.0, ratio: float = 4.0, attackMs: float = 10.0, releaseMs: float = 100.0, makeupDb: float = 0.0) -> DspChain
+```
+
+Queue dynamic range compression into the fused block pass.
+
+Parameters:
+- `thresholdDb`: Threshold in dBFS (default -18.0).
+- `ratio`: Compression ratio >= 1.0 (default 4.0).
+- `attackMs`: Attack time in ms (default 10.0).
+- `releaseMs`: Release time in ms (default 100.0).
+- `makeupDb`: Makeup gain in dB (default 0.0).
+
+Returns: This DspChain for fluent chaining.
+
+### `DspChain.limiter`
+
+```up
+func DspChain.limiter(ceilingDb: float = -1.0) -> DspChain
+```
+
+Queue brickwall ceiling limiting into the fused block pass.
+
+Parameters:
+- `ceilingDb`: Ceiling in dBFS (default -1.0).
+
+Returns: This DspChain for fluent chaining.
+
+### `DspChain.delay`
+
+```up
+func DspChain.delay(delaySec: float = 0.25, feedback: float = 0.35, mix: float = 0.3) -> DspChain
+```
+
+Queue feedback delay line processing into the fused block pass.
+
+Parameters:
+- `delaySec`: Delay time in seconds (default 0.25).
+- `feedback`: Feedback amount in [0.0, 0.95] (default 0.35).
+- `mix`: Wet mix in [0.0, 1.0] (default 0.3).
+
+Returns: This DspChain for fluent chaining.
+
+### `DspChain.reverb`
+
+```up
+func DspChain.reverb(roomSize: float = 0.6, damping: float = 0.3, wet: float = 0.25) -> DspChain
+```
+
+Queue lightweight Schroeder/comb reverb into the fused block pass.
+
+Parameters:
+- `roomSize`: Feedback decay in [0.1, 0.95] (default 0.6).
+- `damping`: High-frequency damping in [0.0, 0.9] (default 0.3).
+- `wet`: Wet mix in [0.0, 1.0] (default 0.25).
+
+Returns: This DspChain for fluent chaining.
+
+### `DspChain.collect`
+
+```up
+func DspChain.collect() -> AudioBuffer
+```
+
+Execute all queued stages in a single block-by-block streaming pass with zero intermediate full-buffer allocations.
+
+Returns: Final materialized AudioBuffer.
+
+### `AudioBuffer.lazy`
+
+```up
+func AudioBuffer.lazy(blockSize: int = 512) -> DspChain
+```
+
+Begin a lazy block-fused DSP pipeline over an AudioBuffer with zero intermediate full-buffer allocations.
+
+Parameters:
+- `blockSize`: Cache-resident processing block size in frames (default 512).
+
+Returns: DspChain ready for fluent stage chaining and .collect().
+
+### `AnalyzerSnapshot`
+
+```up
+class AnalyzerSnapshot
+```
+
+Live spectral and loudness snapshot captured by an Analyzer node inside an AudioGraph.
+
+### `AnalyzerSnapshot.init`
+
+```up
+func AnalyzerSnapshot.init(rmsDb: float, peakDb: float, centroidHz: float, frames: int)
+```
+
+Construct an AnalyzerSnapshot.
+
+Parameters:
+- `rmsDb`: Root-mean-square level in dBFS.
+- `peakDb`: Peak sample amplitude in dBFS.
+- `centroidHz`: Spectral centroid in Hz.
+- `frames`: Total analyzed frames.
+
+### `AudioGraphNode`
+
+```up
+class AudioGraphNode
+```
+
+Node descriptor inside a modular AudioGraph DAG.
+
+### `AudioGraphNode.init`
+
+```up
+func AudioGraphNode.init(id: int, kind: str, s0: str, p0: float, p1: float, p2: float, p3: float, buf: AudioBuffer, eq: ParametricEq)
+```
+
+Construct an AudioGraphNode.
+
+Parameters:
+- `id`: Unique integer node identifier.
+- `kind`: Node type ("oscillator", "sampler", "gain", "panner", "biquad", "svf", "eq", "delay", "reverb", "compressor", "limiter", "analyzer").
+- `s0`: String subtype (waveform or filter mode).
+- `p0`: Parameter 0.
+- `p1`: Parameter 1.
+- `p2`: Parameter 2.
+- `p3`: Parameter 3.
+- `buf`: Optional sampler source AudioBuffer.
+- `eq`: Optional ParametricEq instance.
+
+### `AudioGraph`
+
+```up
+class AudioGraph
+```
+
+Modular Web-Audio / JUCE style audio routing graph supporting multi-source fan-in, DSP nodes, and analyzers.
+
+### `AudioGraph.init`
+
+```up
+func AudioGraph.init(sampleRate: int = 48000, channels: int = 2)
+```
+
+Construct an empty AudioGraph.
+
+Parameters:
+- `sampleRate`: Graph sample rate in Hz (default 48000).
+- `channels`: Output channel count (1 or 2, default 2).
+
+### `AudioGraph.addOscillator`
+
+```up
+func AudioGraph.addOscillator(wave: str = "saw", freqHz: float = 220.0, amp: float = 0.5) -> int
+```
+
+Add a synthesis Oscillator source node ("sine", "saw", "square", "triangle").
+
+Parameters:
+- `wave`: Waveform string (default "saw").
+- `freqHz`: Frequency in Hz (default 220.0).
+- `amp`: Peak amplitude (default 0.5).
+
+Returns: Node ID.
+
+### `AudioGraph.addSampler`
+
+```up
+func AudioGraph.addSampler(buf: AudioBuffer, gain: float = 1.0) -> int
+```
+
+Add a Sampler playback source node backed by an AudioBuffer.
+
+Parameters:
+- `buf`: AudioBuffer to emit from this node.
+- `gain`: Playback gain multiplier (default 1.0).
+
+Returns: Node ID.
+
+### `AudioGraph.addGain`
+
+```up
+func AudioGraph.addGain(gain: float = 1.0) -> int
+```
+
+Add a linear Gain node.
+
+Parameters:
+- `gain`: Linear gain multiplier (default 1.0).
+
+Returns: Node ID.
+
+### `AudioGraph.addPanner`
+
+```up
+func AudioGraph.addPanner(pan: float = 0.0) -> int
+```
+
+Add an equal-power stereo Panner node.
+
+Parameters:
+- `pan`: Pan position in [-1.0, 1.0] (default 0.0).
+
+Returns: Node ID.
+
+### `AudioGraph.addBiquad`
+
+```up
+func AudioGraph.addBiquad(mode: str = "lowpass", freqHz: float = 1200.0, q: float = 0.70710678, gainDb: float = 0.0) -> int
+```
+
+Add a BiquadFilter node ("lowpass", "highpass", "bandpass", "notch", "peaking", "lowshelf", "highshelf").
+
+Parameters:
+- `mode`: Filter mode string (default "lowpass").
+- `freqHz`: Cutoff or center frequency in Hz (default 1200.0).
+- `q`: Quality factor (default 0.707).
+- `gainDb`: Gain in dB for peaking/shelf modes (default 0.0).
+
+Returns: Node ID.
+
+### `AudioGraph.addSvf`
+
+```up
+func AudioGraph.addSvf(mode: str = "lowpass", cutoffHz: float = 1200.0, q: float = 0.70710678) -> int
+```
+
+Add a zero-delay-feedback TPT SvfFilter node.
+
+Parameters:
+- `mode`: Filter mode ("lowpass", "highpass", "bandpass", "notch", "peak", "allpass"; default "lowpass").
+- `cutoffHz`: Cutoff frequency in Hz (default 1200.0).
+- `q`: Resonance Q factor (default 0.707).
+
+Returns: Node ID.
+
+### `AudioGraph.addParametricEq`
+
+```up
+func AudioGraph.addParametricEq(eq: ParametricEq) -> int
+```
+
+Add a multi-band ParametricEq node.
+
+Parameters:
+- `eq`: Configured ParametricEq instance.
+
+Returns: Node ID.
+
+### `AudioGraph.addDelay`
+
+```up
+func AudioGraph.addDelay(delaySec: float = 0.25, feedback: float = 0.35, mix: float = 0.25) -> int
+```
+
+Add a feedback Delay node.
+
+Parameters:
+- `delaySec`: Delay time in seconds (default 0.25).
+- `feedback`: Feedback amount (default 0.35).
+- `mix`: Wet mix (default 0.25).
+
+Returns: Node ID.
+
+### `AudioGraph.addReverb`
+
+```up
+func AudioGraph.addReverb(roomSize: float = 0.6, damping: float = 0.3, wet: float = 0.25) -> int
+```
+
+Add an algorithmic Reverb node.
+
+Parameters:
+- `roomSize`: Room decay in [0.1, 0.95] (default 0.6).
+- `damping`: High-frequency damping (default 0.3).
+- `wet`: Wet mix (default 0.25).
+
+Returns: Node ID.
+
+### `AudioGraph.addCompressor`
+
+```up
+func AudioGraph.addCompressor(thresholdDb: float = -18.0, ratio: float = 4.0, makeupDb: float = 0.0) -> int
+```
+
+Add a dynamics Compressor node.
+
+Parameters:
+- `thresholdDb`: Threshold in dBFS (default -18.0).
+- `ratio`: Compression ratio (default 4.0).
+- `makeupDb`: Makeup gain in dB (default 0.0).
+
+Returns: Node ID.
+
+### `AudioGraph.addLimiter`
+
+```up
+func AudioGraph.addLimiter(ceilingDb: float = -1.0) -> int
+```
+
+Add a brickwall Limiter node.
+
+Parameters:
+- `ceilingDb`: Maximum ceiling in dBFS (default -1.0).
+
+Returns: Node ID.
+
+### `AudioGraph.addAnalyzer`
+
+```up
+func AudioGraph.addAnalyzer() -> int
+```
+
+Add a pass-through Analyzer node recording RMS, peak, and spectral centroid during render().
+
+Returns: Node ID.
+
+### `AudioGraph.connect`
+
+```up
+func AudioGraph.connect(srcId: int, dstId: int) -> AudioGraph
+```
+
+Connect the output of source node srcId into destination node dstId.
+
+Parameters:
+- `srcId`: Source node ID.
+- `dstId`: Destination node ID.
+
+Returns: This AudioGraph for fluent chaining.
+
+### `AudioGraph.setOutput`
+
+```up
+func AudioGraph.setOutput(nodeId: int) -> AudioGraph
+```
+
+Explicitly choose which node ID serves as the graph's master output.
+
+Parameters:
+- `nodeId`: Master output node ID.
+
+Returns: This AudioGraph for fluent chaining.
+
+### `AudioGraph.analyzerReport`
+
+```up
+func AudioGraph.analyzerReport(nodeId: int) -> AnalyzerSnapshot
+```
+
+Retrieve the recorded AnalyzerSnapshot for a given Analyzer node ID after render().
+
+Parameters:
+- `nodeId`: Analyzer node ID.
+
+Returns: AnalyzerSnapshot (zeroed if nodeId has not been rendered yet).
+
+### `AudioGraph.render`
+
+```up
+func AudioGraph.render(durationSec: float) -> AudioBuffer
+```
+
+Render the AudioGraph DAG for durationSec seconds and return the master output AudioBuffer.
+
+Parameters:
+- `durationSec`: Render length in seconds.
+
+Returns: Rendered AudioBuffer with graph sampleRate and channels.
+
+### `audioGraph`
+
+```up
+func audioGraph(sampleRate: int = 48000, channels: int = 2, build: (AudioGraph) -> nil) -> AudioGraph
+```
+
+Construct and configure a modular AudioGraph using ergonomic builder callback syntax.
+
+Parameters:
+- `sampleRate`: Graph sample rate in Hz (default 48000).
+- `channels`: Output channel count (default 2).
+- `build`: Graph configuration callback (AudioGraph) -> nil.
+
+Returns: Configured AudioGraph ready for .render(durationSec).
+
+## upflow Parallelism & Streaming
+
+<a id="parallel"></a>
+
+Multi-core AudioFlowPool and AudioFlowGroup backed by up/down OS threads and Pipe queues, parallel STFT/ISTFT/batch/stem mixing, and cooperative side-routine streaming. Source file: `src/parallel.up`.
+
+### `floatsToCmem`
+
+```up
+func floatsToCmem(xs: List<float>) -> CMem
+```
+
+Copy a List<float> into a scope-owned CMem raw float64 buffer.
+
+Parameters:
+- `xs`: Source float list.
+
+Returns: Scope-owned CMem containing len(xs) * 8 bytes.
+
+### `stftFrameWorker`
+
+```up
+func stftFrameWorker(sigPtr: Ptr, totalFrames: int, winPtr: Ptr, revPtr: Ptr, twRePtr: Ptr, twImPtr: Ptr, outMagPtr: Ptr, outRePtr: Ptr, outImPtr: Ptr, nFft: int, hopSize: int, fStart: int, fEnd: int) -> int
+```
+
+Parallel upflow worker computing STFT frames [fStart, fEnd) directly into raw CMem magnitude/real/imag buffers.
+
+Parameters:
+- `sigPtr`: Raw float64 pointer to mono input samples.
+- `totalFrames`: Total number of input samples.
+- `winPtr`: Raw float64 pointer to Hann window of length nFft.
+- `revPtr`: Raw int32 pointer to bit-reversal permutation table of length nFft.
+- `twRePtr`: Raw float64 pointer to twiddle cosine table of length nFft.
+- `twImPtr`: Raw float64 pointer to twiddle sine table of length nFft.
+- `outMagPtr`: Output raw float64 magnitude matrix pointer.
+- `outRePtr`: Output raw float64 real matrix pointer.
+- `outImPtr`: Output raw float64 imaginary matrix pointer.
+- `nFft`: Power-of-2 FFT window length.
+- `hopSize`: Hop stride in samples.
+- `fStart`: Inclusive starting frame index.
+- `fEnd`: Exclusive ending frame index.
+
+Returns: Number of STFT frames computed by this worker.
+
+### `stftParallel`
+
+```up
+func stftParallel(buf: AudioBuffer, nFft: int = 1024, hopSize: int = 256, workers: int = 4) -> Spectrogram
+```
+
+Compute the Short-Time Fourier Transform (STFT) in parallel across multi-core upflow threads.
+
+Produces deterministic output bit-for-bit identical to single-threaded stft().
+
+Parameters:
+- `buf`: Input AudioBuffer (downmixed to mono automatically).
+- `nFft`: Power-of-2 FFT window length (default 1024).
+- `hopSize`: Hop advance between frames (default 256).
+- `workers`: Number of parallel worker flows (1, 2, or 4; default 4).
+
+Returns: Complex and magnitude Spectrogram.
+
+### `istftFrameWorker`
+
+```up
+func istftFrameWorker(inRePtr: Ptr, inImPtr: Ptr, winPtr: Ptr, revPtr: Ptr, twRePtr: Ptr, twImPtr: Ptr, frameOutPtr: Ptr, nFft: int, bins: int, fStart: int, fEnd: int) -> int
+```
+
+Parallel upflow worker computing inverse FFT frames [fStart, fEnd) weighted by the synthesis Hann window.
+
+Parameters:
+- `inRePtr`: Input real spectrum pointer.
+- `inImPtr`: Input imaginary spectrum pointer.
+- `winPtr`: Hann window pointer.
+- `revPtr`: Bit-reversal table pointer.
+- `twRePtr`: Inverse twiddle cosine pointer.
+- `twImPtr`: Inverse twiddle sine pointer.
+- `frameOutPtr`: Output pointer storing nFrames * nFft windowed time-domain frames.
+- `nFft`: FFT length.
+- `bins`: Frequency bin count (nFft / 2 + 1).
+- `fStart`: Inclusive frame start.
+- `fEnd`: Exclusive frame end.
+
+Returns: Number of frames inverted.
+
+### `istftParallel`
+
+```up
+func istftParallel(spec: Spectrogram, hopSize: int = 0, workers: int = 4) -> AudioBuffer
+```
+
+Reconstruct a time-domain AudioBuffer from a Spectrogram in parallel across upflow workers.
+
+Parameters:
+- `spec`: Input Spectrogram.
+- `hopSize`: Optional hop size override (0 uses spec.hopSize).
+- `workers`: Parallel worker count (1, 2, or 4; default 4).
+
+Returns: Reconstructed mono AudioBuffer matching single-threaded istft().
+
+### `mixStemStripWorker`
+
+```up
+func mixStemStripWorker(srcPtr: Ptr, srcCh: int, srcFrames: int, dstPtr: Ptr, gainL: float, gainR: float, fStart: int, fEnd: int) -> int
+```
+
+Parallel upflow worker mixing a stereo stem buffer slice [fStart, fEnd) into a shared stereo bus.
+
+Parameters:
+- `srcPtr`: Input stem float64 pointer.
+- `srcCh`: Input stem channel count.
+- `srcFrames`: Input stem frame count.
+- `dstPtr`: Destination stereo master float64 pointer.
+- `gainL`: Left channel gain.
+- `gainR`: Right channel gain.
+- `fStart`: Inclusive start frame.
+- `fEnd`: Exclusive end frame.
+
+Returns: Frames mixed.
+
+### `audioPipeWorker`
+
+```up
+func audioPipeWorker(inPipe: int, outPipe: int) -> int
+```
+
+Pipe-backed upflow worker executing DSP task indices from an input Pipe and reporting completion on an output Pipe.
+
+Parameters:
+- `inPipe`: Input bounded Pipe handle carrying integer task IDs (-1 stops worker).
+- `outPipe`: Output bounded Pipe handle receiving completed task IDs.
+
+Returns: Number of tasks completed by this worker.
+
+### `AudioFlowPool`
+
+```up
+class AudioFlowPool
+```
+
+Multi-core upflow worker pool coordinating parallel STFT/ISTFT, batch feature extraction, and pipe-scheduled DSP tasks.
+
+### `AudioFlowPool.init`
+
+```up
+func AudioFlowPool.init(workers: int = 4)
+```
+
+Construct an AudioFlowPool with concurrency clamped to [1, 8].
+
+Parameters:
+- `workers`: Number of concurrent upflow threads (default 4).
+
+### `AudioFlowPool.stft`
+
+```up
+func AudioFlowPool.stft(buf: AudioBuffer, nFft: int = 1024, hopSize: int = 256) -> Spectrogram
+```
+
+Run multi-core parallel STFT using this pool's worker count.
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `nFft`: FFT size (default 1024).
+- `hopSize`: Hop stride (default 256).
+
+Returns: Complex and magnitude Spectrogram.
+
+### `AudioFlowPool.istft`
+
+```up
+func AudioFlowPool.istft(spec: Spectrogram, hopSize: int = 0) -> AudioBuffer
+```
+
+Run multi-core parallel ISTFT using this pool's worker count.
+
+Parameters:
+- `spec`: Input Spectrogram.
+- `hopSize`: Optional hop stride (default 0).
+
+Returns: Reconstructed AudioBuffer.
+
+### `AudioFlowPool.dispatchPipeTasks`
+
+```up
+func AudioFlowPool.dispatchPipeTasks(taskCount: int) -> int
+```
+
+Dispatch a batch of task IDs through bounded Pipes across parallel upflow workers and return completed count.
+
+Parameters:
+- `taskCount`: Number of logical tasks to coordinate across workers.
+
+Returns: Total tasks acknowledged across output Pipe.
+
+### `AudioFlowGroup`
+
+```up
+class AudioFlowGroup
+```
+
+Multi-stem parallel mixing coordinator backed by upflow workers over shared CMem master slices.
+
+### `AudioFlowGroup.init`
+
+```up
+func AudioFlowGroup.init(sampleRate: int = 48000)
+```
+
+Construct an empty AudioFlowGroup for parallel multi-stem bus mixing.
+
+Parameters:
+- `sampleRate`: Master bus sample rate in Hz (default 48000).
+
+### `AudioFlowGroup.addStem`
+
+```up
+func AudioFlowGroup.addStem(stem: AudioBuffer, gain: float = 1.0, pan: float = 0.0) -> AudioFlowGroup
+```
+
+Register an audio stem with linear gain and equal-power pan [-1.0, 1.0].
+
+Parameters:
+- `stem`: Input AudioBuffer.
+- `gain`: Linear gain multiplier (default 1.0).
+- `pan`: Stereo pan position in [-1.0, 1.0] (default 0.0).
+
+Returns: This AudioFlowGroup for fluent chaining.
+
+### `AudioFlowGroup.mixParallel`
+
+```up
+func AudioFlowGroup.mixParallel(workers: int = 4) -> AudioBuffer
+```
+
+Mix all registered stems into a stereo master bus in parallel across upflow workers.
+
+Parameters:
+- `workers`: Number of parallel worker flows (1, 2, or 4; default 4).
+
+Returns: Stereo master AudioBuffer.
+
+### `chunkOffsetStream`
+
+```up
+func chunkOffsetStream(totalFrames: int, blockSize: int) -> int
+```
+
+Cooperative user-space side routine yielding sequential block start frame offsets [0, blockSize, 2*blockSize, ...].
+
+Parameters:
+- `totalFrames`: Total number of frames to stream.
+- `blockSize`: Chunk size in frames.
+
+Returns: Final frame offset upon exhaustion.
+
+### `streamProcessFile`
+
+```up
+func streamProcessFile(inputPath: str, outputPath: str, blockSize: int = 512, gain: float = 1.0, clipCeiling: float = 0.99) -> int
+```
+
+Stream an audio file from inputPath through a chunked gain/DSP processor via side-routine + Pipe scheduling into outputPath with O(blockSize) working memory.
+
+Parameters:
+- `inputPath`: Source audio file path (WAV/AU/AIFF/FLAC/.upaud).
+- `outputPath`: Destination WAV file path written incrementally by AudioWriter.
+- `blockSize`: Chunk frame size (default 512).
+- `gain`: Linear gain applied to every streamed chunk (default 1.0).
+- `clipCeiling`: Peak ceiling clamp applied to every streamed chunk (default 0.99).
+
+Returns: Total number of frames streamed and written.
+
+### `AudioBuffer.stftParallel`
+
+```up
+func AudioBuffer.stftParallel(nFft: int = 1024, hop: int = 256, workers: int = 4) -> Spectrogram
+```
+
+Compute multi-core parallel STFT directly on an AudioBuffer.
+
+Parameters:
+- `nFft`: FFT window length (default 1024).
+- `hop`: Hop stride in samples (default 256).
+- `workers`: Worker thread count (default 4).
+
+Returns: Complex and magnitude Spectrogram.
+
+### `Spectrogram.istftParallel`
+
+```up
+func Spectrogram.istftParallel(hop: int = 0, workers: int = 4) -> AudioBuffer
+```
+
+Reconstruct a time-domain AudioBuffer from a Spectrogram using multi-core parallel ISTFT.
+
+Parameters:
+- `hop`: Optional hop override (default 0 uses spec.hopSize).
+- `workers`: Worker thread count (default 4).
+
+Returns: Reconstructed AudioBuffer.
+
+### `cqtBinWorker`
+
+```up
+func cqtBinWorker(sigPtr: Ptr, totalFrames: int, sr: float, hop: int, fMin: float, nBins: int, bpo: int, nFrames: int, outMagPtr: Ptr, bStart: int, bEnd: int) -> int
+```
+
+Parallel upflow worker computing Constant-Q Transform bins [bStart, bEnd) directly into raw CMem output.
+
+Parameters:
+- `sigPtr`: Raw float64 pointer to mono input samples.
+- `totalFrames`: Number of audio frames.
+- `sr`: Sampling rate in Hz.
+- `hop`: Frame hop stride.
+- `fMin`: Lowest CQT frequency in Hz.
+- `nBins`: Total CQT bins.
+- `bpo`: Bins per octave.
+- `nFrames`: Number of output time frames.
+- `outMagPtr`: Output raw float64 magnitude matrix pointer [nFrames * nBins].
+- `bStart`: Inclusive starting bin index.
+- `bEnd`: Exclusive ending bin index.
+
+Returns: Number of CQT bins computed by this worker.
+
+### `cqtParallel`
+
+```up
+func cqtParallel(buf: AudioBuffer, hopSize: int = 512, fMin: float = 32.70319566, nBins: int = 60, binsPerOctave: int = 12, workers: int = 4) -> Spectrogram
+```
+
+Compute the Constant-Q Transform (CQT) in parallel across multi-core upflow threads.
+
+Distributes frequency bins across worker flows with zero locks and bit-exact equivalence to cqt().
+
+Parameters:
+- `buf`: Input AudioBuffer.
+- `hopSize`: Frame hop stride in samples (default 512).
+- `fMin`: Lowest bin frequency in Hz (default 32.703).
+- `nBins`: Total number of CQT bins (default 60).
+- `binsPerOctave`: Bins per octave (default 12).
+- `workers`: Number of parallel worker flows (1, 2, or 4; default 4).
+
+Returns: Constant-Q Spectrogram.
+
+### `AudioBuffer.cqtParallel`
+
+```up
+func AudioBuffer.cqtParallel(hopSize: int = 512, fMin: float = 32.70319566, nBins: int = 60, binsPerOctave: int = 12, workers: int = 4) -> Spectrogram
+```
+
+Compute multi-core parallel Constant-Q Transform directly on an AudioBuffer.
+
+Parameters:
+- `hopSize`: Frame hop stride (default 512).
+- `fMin`: Lowest frequency in Hz (default 32.703).
+- `nBins`: Number of bins (default 60).
+- `binsPerOctave`: Bins per octave (default 12).
+- `workers`: Worker thread count (default 4).
+
+Returns: Constant-Q Spectrogram.
+
+## Reactive Automation & Metering
+
+<a id="reactive"></a>
+
+Watched DSP parameters (WatchParam / .stream() / .subscribe()), zipper-free linear/exponential ParamSmoother, ReactiveDspProcessor, and live AudioMeter streams. Source file: `src/reactive.up`.
+
+### `AudioParamStream`
+
+```up
+class AudioParamStream
+```
+
+Composable reactive stream of float64 audio parameter or metering events supporting filter, map, subscribe, and collect.
+
+### `AudioParamStream.init`
+
+```up
+func AudioParamStream.init()
+```
+
+Initialize an empty AudioParamStream.
+
+### `AudioParamStream.emit`
+
+```up
+func AudioParamStream.emit(v: float) -> nil
+```
+
+Emit a new float64 event synchronously to all registered subscribers.
+
+Parameters:
+- `v`: Emitted float64 value.
 
 Returns: nil
 
-### `readU16Be`
+### `AudioParamStream.subscribe`
 
 ```up
-func readU16Be(b: Bytes, off: int) -> int
+func AudioParamStream.subscribe(cb: (float) -> nil) -> AudioParamStream
 ```
 
-Read an unsigned 16 bit big endian integer from a Bytes buffer.
+Subscribe a callback invoked for every incoming float64 event.
 
 Parameters:
-- `b`: Source Bytes buffer.
-- `off`: Byte offset to read from.
+- `cb`: Callback (float) -> nil.
 
-Returns: Unsigned integer in [0, 65535].
+Returns: This AudioParamStream for fluent chaining.
 
-### `readI16Be`
+### `AudioParamStream.filter`
 
 ```up
-func readI16Be(b: Bytes, off: int) -> int
+func AudioParamStream.filter(pred: (float) -> bool) -> AudioParamStream
 ```
 
-Read a signed 16 bit big endian integer from a Bytes buffer.
+Derive a downstream AudioParamStream forwarding only values that satisfy pred.
 
 Parameters:
-- `b`: Source Bytes buffer.
-- `off`: Byte offset to read from.
+- `pred`: Filter predicate (float) -> bool.
 
-Returns: Signed integer in [-32768, 32767].
+Returns: Downstream filtered AudioParamStream.
 
-### `wavEncode16`
+### `AudioParamStream.map`
 
 ```up
-func wavEncode16(buf: AudioBuffer) -> Bytes
+func AudioParamStream.map(f: (float) -> float) -> AudioParamStream
 ```
 
-Encode an AudioBuffer into RIFF WAVE 16 bit signed linear PCM bytes.
+Derive a downstream AudioParamStream mapping every incoming value through f.
 
 Parameters:
-- `buf`: Input AudioBuffer with samples in [-1.0, 1.0].
+- `f`: Mapping function (float) -> float.
 
-Returns: Complete WAV file payload as Bytes.
+Returns: Downstream transformed AudioParamStream.
 
-### `wavEncodeF32`
+### `WatchParam`
 
 ```up
-func wavEncodeF32(buf: AudioBuffer) -> Bytes
+class WatchParam
 ```
 
-Encode an AudioBuffer into RIFF WAVE 32 bit IEEE floating point bytes.
+Reactive watched DSP parameter mirroring up's watch / .stream() / .subscribe() dataflow pattern.
+
+### `WatchParam.init`
+
+```up
+func WatchParam.init(name: str, initVal: float, minVal: float = -1000000000.0, maxVal: float = 1000000000.0)
+```
+
+Construct a WatchParam with name, initial value, and optional clamp bounds.
+
+Parameters:
+- `name`: Logical parameter name (e.g. "cutoffHz", "drive", "gainDb").
+- `initVal`: Initial parameter value.
+- `minVal`: Minimum clamped value (default -1e9).
+- `maxVal`: Maximum clamped value (default 1e9).
+
+### `WatchParam.get`
+
+```up
+func WatchParam.get() -> float
+```
+
+Read the current parameter value.
+
+Returns: Current float64 parameter value.
+
+### `WatchParam.set`
+
+```up
+func WatchParam.set(nextVal: float) -> nil
+```
+
+Update the parameter value and broadcast to all change listeners and downstream .stream() chains.
+
+Parameters:
+- `nextVal`: Target parameter value (clamped to [minVal, maxVal]).
+
+Returns: nil
+
+### `WatchParam.onChange`
+
+```up
+func WatchParam.onChange(cb: (float, float) -> nil) -> WatchParam
+```
+
+Register a (oldVal, newVal) transition subscriber on this parameter.
+
+Parameters:
+- `cb`: Callback receiving previous and new values.
+
+Returns: This WatchParam for chaining.
+
+### `WatchParam.stream`
+
+```up
+func WatchParam.stream() -> AudioParamStream
+```
+
+Access the reactive AudioParamStream emitted on every .set() call.
+
+Returns: AudioParamStream for .filter(), .map(), .subscribe(), and .collect().
+
+### `watchParam`
+
+```up
+func watchParam(name: str, initVal: float, minVal: float = -1000000000.0, maxVal: float = 1000000000.0) -> WatchParam
+```
+
+Construct a reactive WatchParam for real-time DSP parameter automation.
+
+Parameters:
+- `name`: Logical parameter name (e.g. "cutoffHz", "drive", "gainDb").
+- `initVal`: Starting float64 value.
+- `minVal`: Minimum bound (default -1e9).
+- `maxVal`: Maximum bound (default 1e9).
+
+Returns: Initialized WatchParam.
+
+### `ParamSmoother`
+
+```up
+class ParamSmoother
+```
+
+Zipper-free per-sample parameter smoother supporting linear ramp and exponential one-pole modes.
+
+### `ParamSmoother.init`
+
+```up
+func ParamSmoother.init(initVal: float, sampleRate: int = 48000, rampMs: float = 15.0, exponential: bool = false)
+```
+
+Construct a ParamSmoother initialized at initVal.
+
+Parameters:
+- `initVal`: Starting smoothed value.
+- `sampleRate`: Audio sample rate in Hz (default 48000).
+- `rampMs`: Smoothing time constant in milliseconds (default 15.0).
+- `exponential`: Use exponential one-pole smoothing when true, linear ramp when false (default false).
+
+### `ParamSmoother.setTarget`
+
+```up
+func ParamSmoother.setTarget(nextTarget: float) -> nil
+```
+
+Set a new target value to ramp smoothly toward over rampMs milliseconds.
+
+Parameters:
+- `nextTarget`: New target value.
+
+Returns: nil
+
+### `ParamSmoother.next`
+
+```up
+func ParamSmoother.next() -> float
+```
+
+Advance the smoother by 1 audio sample and return the smoothed parameter value.
+
+Returns: Zipper-free smoothed sample value.
+
+### `ReactiveDspProcessor`
+
+```up
+class ReactiveDspProcessor
+```
+
+Real-time reactive DSP processor binding watched cutoffHz, drive, and gainDb parameters with zipper-free smoothing.
+
+### `ReactiveDspProcessor.init`
+
+```up
+func ReactiveDspProcessor.init(sampleRate: int = 48000, initCutoffHz: float = 1200.0, initDrive: float = 1.0, initGainDb: float = 0.0, smoothMs: float = 12.0)
+```
+
+Construct a ReactiveDspProcessor and wire WatchParam listeners directly to internal smoothers.
+
+Parameters:
+- `sampleRate`: Sampling rate in Hz (default 48000).
+- `initCutoffHz`: Initial SVF lowpass cutoff in Hz (default 1200.0).
+- `initDrive`: Initial saturation drive (default 1.0).
+- `initGainDb`: Initial output gain in dB (default 0.0).
+- `smoothMs`: Zipper-free smoothing ramp duration in ms (default 12.0).
+
+### `ReactiveDspProcessor.processBlock`
+
+```up
+func ReactiveDspProcessor.processBlock(block: AudioBuffer) -> AudioBuffer
+```
+
+Process a single audio block applying per-sample smoothed cutoff, drive, and gain automation.
+
+Parameters:
+- `block`: Input AudioBuffer chunk.
+
+Returns: Processed AudioBuffer chunk with zipper-free parameter transitions.
+
+### `AudioMeter`
+
+```up
+class AudioMeter
+```
+
+Reactive real-time audio meter emitting peak dBFS, RMS dBFS, momentary LUFS, and onset timestamps into composable streams.
+
+### `AudioMeter.init`
+
+```up
+func AudioMeter.init(sampleRate: int = 48000, onsetFluxThresh: float = 0.08)
+```
+
+Construct an AudioMeter bound to a sample rate.
+
+Parameters:
+- `sampleRate`: Sampling rate in Hz (default 48000).
+- `onsetFluxThresh`: Linear RMS jump threshold triggering onsetStream events (default 0.08).
+
+### `AudioMeter.peakStream`
+
+```up
+func AudioMeter.peakStream() -> AudioParamStream
+```
+
+Access the reactive peak level stream (dBFS per block).
+
+Returns: AudioParamStream emitting peak dBFS values.
+
+### `AudioMeter.rmsStream`
+
+```up
+func AudioMeter.rmsStream() -> AudioParamStream
+```
+
+Access the reactive RMS level stream (dBFS per block).
+
+Returns: AudioParamStream emitting RMS dBFS values.
+
+### `AudioMeter.lufsStream`
+
+```up
+func AudioMeter.lufsStream() -> AudioParamStream
+```
+
+Access the reactive momentary loudness stream (approximate LUFS per block).
+
+Returns: AudioParamStream emitting momentary LUFS values.
+
+### `AudioMeter.onsetStream`
+
+```up
+func AudioMeter.onsetStream() -> AudioParamStream
+```
+
+Access the reactive transient onset stream (timestamps in seconds).
+
+Returns: AudioParamStream emitting onset times in seconds.
+
+### `AudioMeter.feed`
+
+```up
+func AudioMeter.feed(block: AudioBuffer) -> nil
+```
+
+Feed a single audio block into the meter, broadcasting peak, RMS, LUFS, and onset events to all subscribers.
+
+Parameters:
+- `block`: AudioBuffer block to measure.
+
+Returns: nil
+
+### `AudioMeter.analyzeBuffer`
+
+```up
+func AudioMeter.analyzeBuffer(buf: AudioBuffer, blockSize: int = 512) -> int
+```
+
+Feed an entire AudioBuffer into this meter block-by-block.
 
 Parameters:
 - `buf`: Input AudioBuffer.
+- `blockSize`: Block frame size (default 512).
 
-Returns: Complete IEEE float WAV payload as Bytes.
-
-### `wavDecode`
-
-```up
-func wavDecode(data: Bytes) -> AudioBuffer
-```
-
-Decode a RIFF WAVE byte buffer supporting 16 bit integer PCM and 32 bit IEEE float.
-
-Throws an Error on malformed headers, unsupported formats, or missing data chunks.
-
-Parameters:
-- `data`: Raw WAV file bytes.
-
-Returns: Decoded AudioBuffer.
-
-### `auEncode16`
-
-```up
-func auEncode16(buf: AudioBuffer) -> Bytes
-```
-
-Encode an AudioBuffer into Sun/NeXT AU big endian 16 bit linear PCM bytes.
-
-Parameters:
-- `buf`: Input AudioBuffer.
-
-Returns: Complete AU file payload as Bytes.
-
-### `auDecode`
-
-```up
-func auDecode(data: Bytes) -> AudioBuffer
-```
-
-Decode a Sun/NeXT AU 16 bit linear PCM byte buffer into an AudioBuffer.
-
-Parameters:
-- `data`: Raw AU file bytes.
-
-Returns: Decoded AudioBuffer.
-
-### `upaudEncode`
-
-```up
-func upaudEncode(buf: AudioBuffer) -> Bytes
-```
-
-Encode an AudioBuffer into the lossless delta plus zlib compressed .upaud format.
-
-Parameters:
-- `buf`: Input AudioBuffer.
-
-Returns: Compressed .upaud payload as Bytes.
-
-### `upaudDecode`
-
-```up
-func upaudDecode(data: Bytes) -> AudioBuffer
-```
-
-Decode a lossless compressed .upaud byte buffer back into an AudioBuffer.
-
-Parameters:
-- `data`: Raw .upaud file bytes.
-
-Returns: Decoded AudioBuffer.
-
-### `saveWav`
-
-```up
-func saveWav(path: str, buf: AudioBuffer) -> int
-```
-
-Encode and write an AudioBuffer to disk as a 16 bit PCM WAV file.
-
-Parameters:
-- `path`: Destination filesystem path.
-- `buf`: AudioBuffer to save.
-
-Returns: Number of bytes written.
-
-### `saveWavFloat`
-
-```up
-func saveWavFloat(path: str, buf: AudioBuffer) -> int
-```
-
-Encode and write an AudioBuffer to disk as a 32 bit IEEE float WAV file.
-
-Parameters:
-- `path`: Destination filesystem path.
-- `buf`: AudioBuffer to save.
-
-Returns: Number of bytes written.
-
-### `loadWav`
-
-```up
-func loadWav(path: str) -> AudioBuffer
-```
-
-Read and decode a WAV file from disk into an AudioBuffer.
-
-Parameters:
-- `path`: Source WAV file path.
-
-Returns: Decoded AudioBuffer.
-
-### `saveAu`
-
-```up
-func saveAu(path: str, buf: AudioBuffer) -> int
-```
-
-Encode and write an AudioBuffer to disk as a 16 bit PCM Sun/NeXT AU file.
-
-Parameters:
-- `path`: Destination filesystem path.
-- `buf`: AudioBuffer to save.
-
-Returns: Number of bytes written.
-
-### `loadAu`
-
-```up
-func loadAu(path: str) -> AudioBuffer
-```
-
-Read and decode a Sun/NeXT AU file from disk into an AudioBuffer.
-
-Parameters:
-- `path`: Source AU file path.
-
-Returns: Decoded AudioBuffer.
-
-### `saveUpaud`
-
-```up
-func saveUpaud(path: str, buf: AudioBuffer) -> int
-```
-
-Encode and write an AudioBuffer to disk in the lossless .upaud format.
-
-Parameters:
-- `path`: Destination filesystem path.
-- `buf`: AudioBuffer to save.
-
-Returns: Number of bytes written.
-
-### `loadUpaud`
-
-```up
-func loadUpaud(path: str) -> AudioBuffer
-```
-
-Read and decode a lossless .upaud file from disk into an AudioBuffer.
-
-Parameters:
-- `path`: Source .upaud file path.
-
-Returns: Decoded AudioBuffer.
+Returns: Total blocks metered.

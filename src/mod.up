@@ -1,11 +1,18 @@
 # up.audio: Unified entry point for AudioBuffer, WAV/AU/.upaud codecs, synthesis, filters, spectral DSP, and studio FX
 
 import buffer
+import codec_flac
 import codec
 import synth
 import filter
 import dsp
+import mir
+import filter_design
 import fx
+import fx_studio
+import pipeline
+import parallel
+import reactive
 
 ## Return the current semantic version string of the up.audio package.
 ##

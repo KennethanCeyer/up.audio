@@ -1,0 +1,365 @@
+# up.audio: Reactive watched DSP parameters (watch / .stream() / .subscribe()), zipper-free smoothing, and live AudioMeter streams
+
+import math
+import AudioBuffer, AUDIO_PI, AUDIO_TAU, dbToLinear, linearToDb, clampF from buffer
+import SvfFilter from filter
+
+## Composable reactive stream of float64 audio parameter or metering events supporting filter, map, subscribe, and collect.
+class AudioParamStream {
+    listeners: List<(float) -> nil>
+    children: List<AudioParamStream>
+
+    ## Initialize an empty AudioParamStream.
+    func init() {
+        this.listeners = List<(float) -> nil>()
+        this.children = List<AudioParamStream>()
+    }
+
+    ## Emit a new float64 event synchronously to all registered subscribers.
+    ##
+    ## @param v Emitted float64 value.
+    ## @return nil
+    func emit(v: float) -> nil {
+        for i in range(len(this.listeners)) {
+            cb = this.listeners[i]
+            cb(v)
+        }
+    }
+
+    ## Subscribe a callback invoked for every incoming float64 event.
+    ##
+    ## @param cb Callback (float) -> nil.
+    ## @return This AudioParamStream for fluent chaining.
+    func subscribe(cb: (float) -> nil) -> AudioParamStream {
+        this.listeners.push(cb)
+        return this
+    }
+
+    ## Derive a downstream AudioParamStream forwarding only values that satisfy pred.
+    ##
+    ## @param pred Filter predicate (float) -> bool.
+    ## @return Downstream filtered AudioParamStream.
+    func filter(pred: (float) -> bool) -> AudioParamStream {
+        next = AudioParamStream()
+        this.children.push(next)
+        this.listeners.push((v: float) => {
+            if pred(v) { next.emit(v) }
+        })
+        return next
+    }
+
+    ## Derive a downstream AudioParamStream mapping every incoming value through f.
+    ##
+    ## @param f Mapping function (float) -> float.
+    ## @return Downstream transformed AudioParamStream.
+    func map(f: (float) -> float) -> AudioParamStream {
+        next = AudioParamStream()
+        this.children.push(next)
+        this.listeners.push((v: float) => {
+            next.emit(f(v))
+        })
+        return next
+    }
+
+    ## Attach a sink List<float> collecting every emitted event on this stream.
+    ##
+    ## @return List<float> populated as events arrive.
+    func collect() -> List<float> {
+        out = List<float>()
+        this.listeners.push((v: float) => { out.push(v) })
+        return out
+    }
+}
+
+## Reactive watched DSP parameter mirroring up's watch / .stream() / .subscribe() dataflow pattern.
+class WatchParam {
+    name: str
+    val: float
+    minVal: float
+    maxVal: float
+    changeSubs: List<(float, float) -> nil>
+    outStream: AudioParamStream
+
+    ## Construct a WatchParam with name, initial value, and optional clamp bounds.
+    ##
+    ## @param name Logical parameter name (e.g. "cutoffHz", "drive", "gainDb").
+    ## @param initVal Initial parameter value.
+    ## @param minVal Minimum clamped value (default -1e9).
+    ## @param maxVal Maximum clamped value (default 1e9).
+    func init(name: str, initVal: float, minVal: float = -1000000000.0, maxVal: float = 1000000000.0) {
+        this.name = name
+        this.minVal = minVal
+        this.maxVal = maxVal
+        this.val = clampF(initVal, minVal, maxVal)
+        this.changeSubs = List<(float, float) -> nil>()
+        this.outStream = AudioParamStream()
+    }
+
+    ## Read the current parameter value.
+    ##
+    ## @return Current float64 parameter value.
+    func get() -> float {
+        return this.val
+    }
+
+    ## Update the parameter value and broadcast to all change listeners and downstream .stream() chains.
+    ##
+    ## @param nextVal Target parameter value (clamped to [minVal, maxVal]).
+    ## @return nil
+    func set(nextVal: float) -> nil {
+        clamped = clampF(nextVal, this.minVal, this.maxVal)
+        oldVal = this.val
+        this.val = clamped
+        for i in range(len(this.changeSubs)) {
+            cb = this.changeSubs[i]
+            cb(oldVal, clamped)
+        }
+        this.outStream.emit(clamped)
+    }
+
+    ## Register a (oldVal, newVal) transition subscriber on this parameter.
+    ##
+    ## @param cb Callback receiving previous and new values.
+    ## @return This WatchParam for chaining.
+    func onChange(cb: (float, float) -> nil) -> WatchParam {
+        this.changeSubs.push(cb)
+        return this
+    }
+
+    ## Access the reactive AudioParamStream emitted on every .set() call.
+    ##
+    ## @return AudioParamStream for .filter(), .map(), .subscribe(), and .collect().
+    func stream() -> AudioParamStream {
+        return this.outStream
+    }
+}
+
+## Construct a reactive WatchParam for real-time DSP parameter automation.
+##
+## @param name Logical parameter name (e.g. "cutoffHz", "drive", "gainDb").
+## @param initVal Starting float64 value.
+## @param minVal Minimum bound (default -1e9).
+## @param maxVal Maximum bound (default 1e9).
+## @return Initialized WatchParam.
+func watchParam(name: str, initVal: float, minVal: float = -1000000000.0, maxVal: float = 1000000000.0) -> WatchParam {
+    return WatchParam(name, initVal, minVal, maxVal)
+}
+
+## Zipper-free per-sample parameter smoother supporting linear ramp and exponential one-pole modes.
+class ParamSmoother {
+    current: float
+    target: float
+    step: float
+    stepsRemaining: int
+    coeff: float
+    exponential: bool
+    sampleRate: int
+    rampMs: float
+
+    ## Construct a ParamSmoother initialized at initVal.
+    ##
+    ## @param initVal Starting smoothed value.
+    ## @param sampleRate Audio sample rate in Hz (default 48000).
+    ## @param rampMs Smoothing time constant in milliseconds (default 15.0).
+    ## @param exponential Use exponential one-pole smoothing when true, linear ramp when false (default false).
+    func init(initVal: float, sampleRate: int = 48000, rampMs: float = 15.0, exponential: bool = false) {
+        this.current = initVal
+        this.target = initVal
+        this.step = 0.0
+        this.stepsRemaining = 0
+        this.sampleRate = max(1, sampleRate)
+        this.rampMs = max(0.1, rampMs)
+        this.exponential = exponential
+        tauSamples = max(1.0, this.rampMs * 0.001 * float(this.sampleRate))
+        this.coeff = math.exp(-1.0 / tauSamples)
+    }
+
+    ## Set a new target value to ramp smoothly toward over rampMs milliseconds.
+    ##
+    ## @param nextTarget New target value.
+    ## @return nil
+    func setTarget(nextTarget: float) -> nil {
+        this.target = nextTarget
+        if !this.exponential {
+            nSteps = max(1, int(math.round(this.rampMs * 0.001 * float(this.sampleRate))))
+            this.step = (this.target - this.current) / float(nSteps)
+            this.stepsRemaining = nSteps
+        }
+    }
+
+    ## Advance the smoother by 1 audio sample and return the smoothed parameter value.
+    ##
+    ## @return Zipper-free smoothed sample value.
+    func next() -> float {
+        if this.exponential {
+            this.current = this.coeff * this.current + (1.0 - this.coeff) * this.target
+            return this.current
+        }
+        if this.stepsRemaining > 0 {
+            this.current += this.step
+            this.stepsRemaining -= 1
+            if this.stepsRemaining == 0 { this.current = this.target }
+        }
+        return this.current
+    }
+}
+
+## Real-time reactive DSP processor binding watched cutoffHz, drive, and gainDb parameters with zipper-free smoothing.
+class ReactiveDspProcessor {
+    sampleRate: int
+    cutoffHz: WatchParam
+    q: WatchParam
+    drive: WatchParam
+    gainDb: WatchParam
+    cutoffSmooth: ParamSmoother
+    driveSmooth: ParamSmoother
+    gainSmooth: ParamSmoother
+    svf: SvfFilter
+
+    ## Construct a ReactiveDspProcessor and wire WatchParam listeners directly to internal smoothers.
+    ##
+    ## @param sampleRate Sampling rate in Hz (default 48000).
+    ## @param initCutoffHz Initial SVF lowpass cutoff in Hz (default 1200.0).
+    ## @param initDrive Initial saturation drive (default 1.0).
+    ## @param initGainDb Initial output gain in dB (default 0.0).
+    ## @param smoothMs Zipper-free smoothing ramp duration in ms (default 12.0).
+    func init(sampleRate: int = 48000, initCutoffHz: float = 1200.0, initDrive: float = 1.0, initGainDb: float = 0.0, smoothMs: float = 12.0) {
+        this.sampleRate = max(1, sampleRate)
+        this.cutoffHz = WatchParam("cutoffHz", initCutoffHz, 20.0, float(this.sampleRate) * 0.45)
+        this.q = WatchParam("q", 0.70710678, 0.1, 12.0)
+        this.drive = WatchParam("drive", initDrive, 0.1, 20.0)
+        this.gainDb = WatchParam("gainDb", initGainDb, -60.0, 24.0)
+        this.cutoffSmooth = ParamSmoother(this.cutoffHz.get(), this.sampleRate, smoothMs, true)
+        this.driveSmooth = ParamSmoother(this.drive.get(), this.sampleRate, smoothMs, false)
+        this.gainSmooth = ParamSmoother(dbToLinear(this.gainDb.get()), this.sampleRate, smoothMs, false)
+        this.svf = SvfFilter("lowpass", this.cutoffHz.get(), this.q.get(), this.sampleRate)
+
+        # Subscribe reactive streams directly to smoothers without capturing `this` (avoids reference cycles)
+        cs = this.cutoffSmooth
+        ds = this.driveSmooth
+        gs = this.gainSmooth
+        this.cutoffHz.stream().subscribe((v: float) => { cs.setTarget(v) })
+        this.drive.stream().subscribe((v: float) => { ds.setTarget(v) })
+        this.gainDb.stream().subscribe((v: float) => { gs.setTarget(dbToLinear(v)) })
+    }
+
+    ## Process a single audio block applying per-sample smoothed cutoff, drive, and gain automation.
+    ##
+    ## @param block Input AudioBuffer chunk.
+    ## @return Processed AudioBuffer chunk with zipper-free parameter transitions.
+    func processBlock(block: AudioBuffer) -> AudioBuffer {
+        out = block.clone()
+        ch = block.channels
+        frames = block.frames
+        qVal = this.q.get()
+        for f in range(frames) {
+            fc = this.cutoffSmooth.next()
+            drv = this.driveSmooth.next()
+            g = this.gainSmooth.next()
+            # Update TPT SVF coefficients every 8 samples for smooth zipper-free sweeps
+            if (f & 7) == 0 {
+                this.svf.setParams(fc, qVal)
+            }
+            for c in range(ch) {
+                idx = f * ch + c
+                x = block.samples[idx]
+                y = this.svf.processSample(x)
+                if drv > 1.001 {
+                    z = clampF(y * drv, -10.0, 10.0)
+                    e2 = math.exp(2.0 * z)
+                    y = (e2 - 1.0) / (e2 + 1.0)
+                }
+                out.samples[idx] = y * g
+            }
+        }
+        return out
+    }
+}
+
+## Reactive real-time audio meter emitting peak dBFS, RMS dBFS, momentary LUFS, and onset timestamps into composable streams.
+class AudioMeter {
+    sampleRate: int
+    peakOut: AudioParamStream
+    rmsOut: AudioParamStream
+    lufsOut: AudioParamStream
+    onsetOut: AudioParamStream
+    prevRms: float
+    onsetFluxThresh: float
+    elapsedFrames: int
+
+    ## Construct an AudioMeter bound to a sample rate.
+    ##
+    ## @param sampleRate Sampling rate in Hz (default 48000).
+    ## @param onsetFluxThresh Linear RMS jump threshold triggering onsetStream events (default 0.08).
+    func init(sampleRate: int = 48000, onsetFluxThresh: float = 0.08) {
+        this.sampleRate = max(1, sampleRate)
+        this.peakOut = AudioParamStream()
+        this.rmsOut = AudioParamStream()
+        this.lufsOut = AudioParamStream()
+        this.onsetOut = AudioParamStream()
+        this.prevRms = 0.0
+        this.onsetFluxThresh = max(0.005, onsetFluxThresh)
+        this.elapsedFrames = 0
+    }
+
+    ## Access the reactive peak level stream (dBFS per block).
+    ##
+    ## @return AudioParamStream emitting peak dBFS values.
+    func peakStream() -> AudioParamStream { return this.peakOut }
+
+    ## Access the reactive RMS level stream (dBFS per block).
+    ##
+    ## @return AudioParamStream emitting RMS dBFS values.
+    func rmsStream() -> AudioParamStream { return this.rmsOut }
+
+    ## Access the reactive momentary loudness stream (approximate LUFS per block).
+    ##
+    ## @return AudioParamStream emitting momentary LUFS values.
+    func lufsStream() -> AudioParamStream { return this.lufsOut }
+
+    ## Access the reactive transient onset stream (timestamps in seconds).
+    ##
+    ## @return AudioParamStream emitting onset times in seconds.
+    func onsetStream() -> AudioParamStream { return this.onsetOut }
+
+    ## Feed a single audio block into the meter, broadcasting peak, RMS, LUFS, and onset events to all subscribers.
+    ##
+    ## @param block AudioBuffer block to measure.
+    ## @return nil
+    func feed(block: AudioBuffer) -> nil {
+        if block.frames == 0 { return }
+        pk = block.peak()
+        rms = block.rms()
+        pkDb = linearToDb(max(1e-9, pk))
+        rmsDb = linearToDb(max(1e-9, rms))
+        # Momentary LUFS approximation (-0.691 + 10*log10(mean_square))
+        lufs = -0.691 + 10.0 * math.log10(max(1e-12, rms * rms))
+        this.peakOut.emit(pkDb)
+        this.rmsOut.emit(rmsDb)
+        this.lufsOut.emit(lufs)
+        if rms - this.prevRms >= this.onsetFluxThresh {
+            tSec = float(this.elapsedFrames) / float(this.sampleRate)
+            this.onsetOut.emit(tSec)
+        }
+        this.prevRms = rms
+        this.elapsedFrames += block.frames
+    }
+
+    ## Feed an entire AudioBuffer into this meter block-by-block.
+    ##
+    ## @param buf Input AudioBuffer.
+    ## @param blockSize Block frame size (default 512).
+    ## @return Total blocks metered.
+    func analyzeBuffer(buf: AudioBuffer, blockSize: int = 512) -> int {
+        bs = max(32, blockSize)
+        pos = 0
+        blocks = 0
+        while pos < buf.frames {
+            endF = min(buf.frames, pos + bs)
+            this.feed(buf.slice(pos, endF))
+            pos = endF
+            blocks += 1
+        }
+        return blocks
+    }
+}

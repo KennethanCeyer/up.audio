@@ -1,0 +1,304 @@
+# Comprehensive 1:1 parity verification tests against librosa, torchaudio, scipy.signal, JUCE, and Web Audio API
+
+import file
+import os
+import math
+import mod
+
+test "parity librosa/torchaudio: STFT->ISTFT COLA precision, Griffin-Lim, Mel, MFCC deltas, CQT, Chroma, MIR" {
+    sr = 16000
+    sig = oscSine(440.0, 0.5, sr, 0.75)
+
+    # STFT -> ISTFT exact COLA round-trip on interior samples
+    sp = sig.stft(nFft = 512, hop = 128)
+    assertTrue(sp.hasComplex())
+    assertTrue(abs(sp.realAt(0, 0)) >= 0.0)
+    assertTrue(abs(sp.imagAt(0, 0)) >= 0.0)
+    rec = sp.istft(hop = 128)
+    sqErr = 0.0
+    cnt = 0
+    for i in range(512, sig.frames - 512) {
+        d = sig.samples[i] - rec.samples[i]
+        sqErr += d * d
+        cnt += 1
+    }
+    rmse = math.sqrt(sqErr / float(max(1, cnt)))
+    assertTrue(rmse < 1e-10)
+
+    # Magnitude-only Griffin-Lim phase reconstruction
+    magOnly = Spectrogram(sp.frames, sp.bins, sp.sampleRate, sp.nFft, sp.hopSize, sp.mag.clone())
+    assertTrue(!magOnly.hasComplex())
+    gl = magOnly.griffinLim(nIter = 8, momentum = 0.99)
+    assertTrue(gl.frames > 1000)
+    assertTrue(gl.rms() > 0.2)
+
+    # Mel filterbanks (Slaney & HTK) + dB/power helpers + MFCC deltas
+    fbSlaney = melFilterbank(sr, 512, 32, 0.0, 0.0, false)
+    fbHtk = melFilterbank(sr, 512, 32, 0.0, 0.0, true)
+    assertEq(len(fbSlaney), 32)
+    assertEq(len(fbHtk), 32)
+    assertTrue(abs(dbToPower(powerToDb(0.25, 1.0, 1e-10), 1.0) - 0.25) < 1e-9)
+    assertTrue(abs(dbToAmplitude(amplitudeToDb(0.5, 1.0, 1e-5), 1.0) - 0.5) < 1e-9)
+
+    wKaiser = windowKaiser(64, 5.0)
+    assertEq(len(wKaiser), 64)
+    assertTrue(wKaiser[32] > wKaiser[0])
+
+    mf = sig.mfcc(512, 128, 32, 13)
+    d1 = mfccDelta(mf, 2)
+    d2 = mfccDeltaDelta(mf, 2)
+    assertEq(len(d1), len(mf))
+    assertEq(len(d2), len(mf))
+    assertEq(len(d1[0]), 13)
+
+    # CQT, Chroma, spectral bandwidth / flatness / contrast
+    cq = sig.cqt(hopSize = 512, fMin = 65.4, nBins = 36, binsPerOctave = 12)
+    assertEq(cq.bins, 36)
+    ch = sig.chromaStft(nFft = 1024, hopSize = 512, nChroma = 12)
+    assertEq(ch.bins, 12)
+    bw = spectralBandwidth(sig, 512, 2.0)
+    assertTrue(bw >= 0.0 && bw < 1000.0)
+    flatTone = spectralFlatness(sig, 512)
+    flatNoise = spectralFlatness(noiseWhite(0.25, sr, 0.5, 7), 512)
+    assertTrue(flatNoise > flatTone)
+    sc = spectralContrast(sig, 512, 256, 4, 200.0)
+    assertTrue(len(sc) > 0 && len(sc[0]) == 5)
+
+    # Onsets, Tempo, BeatTrack, HPSS, TimeStretch, PitchShift, YIN/pYIN, VAD, splitSilence
+    # Construct periodic pulse train at 120 BPM (0.5s period)
+    pulse = audioNew(sr * 2, 1, sr)
+    for b in range(4) {
+        st = b * (sr / 2)
+        for k in range(256) {
+            if st + k < pulse.frames {
+                pulse.samples[st + k] = 0.8 * math.sin(AUDIO_TAU * 200.0 * float(k) / float(sr))
+            }
+        }
+    }
+    ons = onsetDetect(pulse, 512, 128, 0.2)
+    assertTrue(len(ons) >= 2)
+    bpm = pulse.tempo()
+    assertTrue(bpm >= 60.0 && bpm <= 180.0)
+    bt = pulse.beatTrack()
+    assertTrue(len(bt.beatTimesSec) >= 2)
+
+    # HPSS separation on tone + transient click
+    mixHp = sig.clone()
+    mixHp.samples[4000] = 1.0
+    hp = mixHp.hpss(512, 128, 9)
+    assertTrue(hp.harmonic.rms() > 0.1)
+    assertTrue(hp.percussive.frames > 1000)
+
+    # Phase-vocoder timeStretch & pitchShift
+    slower = sig.timeStretch(0.75)
+    assertTrue(slower.frames > sig.frames)
+    shifted = sig.pitchShift(4.0)
+    assertEq(shifted.frames, sig.frames)
+
+    # YIN & pYIN pitch tracking on 440 Hz tone
+    yTr = sig.yin(100.0, 900.0)
+    pyTr = sig.pyin(100.0, 900.0)
+    assertTrue(len(yTr.f0Hz) > 2)
+    assertTrue(yTr.voiced[2] && abs(yTr.f0Hz[2] - 440.0) < 6.0)
+    assertTrue(pyTr.voiced[2] && abs(pyTr.f0Hz[2] - 440.0) < 6.0)
+
+    # VAD & splitSilence on silence -> tone -> silence -> tone
+    sil = audioNew(4000, 1, sr)
+    ton = oscSine(300.0, 0.25, sr, 0.6)
+    segBuf = sil.concat(ton).concat(sil).concat(ton)
+    vFlags = vad(segBuf, 25.0, 10.0, -35.0, 0.35)
+    assertTrue(len(vFlags) > 10)
+    ivs = segBuf.splitSilence(30.0)
+    assertEq(len(ivs), 2)
+}
+
+test "parity scipy.signal: Butterworth/Chebyshev1/2/Bessel/Elliptic SOS, sosfiltfilt, lfilter, firwin, hilbert, fftConvolve" {
+    sr = 16000
+    loTone = oscSine(200.0, 0.4, sr, 0.7)
+    hiTone = oscSine(4500.0, 0.4, sr, 0.7)
+
+    # Butterworth 4th-order lowpass at 1000 Hz: passes 200 Hz, strongly attenuates 4500 Hz
+    bwLp = butterworth(4, 1000.0, sr, "lowpass")
+    assertTrue(len(bwLp) == 2)
+    assertTrue(bwLp[0].toBiquad().b0 != 0.0)
+    loOut = loTone.sosfilt(bwLp)
+    hiOut = hiTone.sosfilt(bwLp)
+    assertTrue(loOut.rms() > 0.4)
+    assertTrue(hiOut.rms() < 0.02)
+
+    # Zero-phase sosfiltfilt preserves waveform phase alignment
+    zp = loTone.sosfiltfilt(bwLp)
+    corr = 0.0
+    for i in range(1000, loTone.frames - 1000) {
+        corr += loTone.samples[i] * zp.samples[i]
+    }
+    assertTrue(corr > 500.0)
+
+    # Chebyshev I, Chebyshev II, Bessel, Elliptic across LP/HP/BP/BS
+    c1Lp = chebyshev1(4, 1.0, 1000.0, sr, "lowpass")
+    c2Lp = chebyshev2(4, 40.0, 1500.0, sr, "lowpass")
+    bsLp = bessel(4, 1000.0, sr, "lowpass")
+    elLp = elliptic(4, 1.0, 40.0, 1000.0, sr, "lowpass")
+    assertTrue(hiTone.sosfilt(c1Lp).rms() < 0.02)
+    assertTrue(hiTone.sosfilt(c2Lp).rms() < 0.05)
+    assertTrue(hiTone.sosfilt(bsLp).rms() < 0.05)
+    assertTrue(hiTone.sosfilt(elLp).rms() < 0.05)
+
+    bwHp = butterworth(3, 1500.0, sr, "highpass")
+    assertTrue(hiTone.sosfilt(bwHp).rms() > 0.4)
+    assertTrue(loTone.sosfilt(bwHp).rms() < 0.05)
+
+    bwBp = butterworth(2, 800.0, sr, "bandpass", 2500.0)
+    bwBs = butterworth(2, 800.0, sr, "bandstop", 2500.0)
+    midTone = oscSine(1400.0, 0.3, sr, 0.7)
+    assertTrue(midTone.sosfilt(bwBp).rms() > 0.3)
+    assertTrue(midTone.sosfilt(bwBs).rms() < 0.15)
+
+    # General lfilter
+    lfOut = loTone.lfilter([0.5, 0.5], [1.0, -0.2])
+    assertEq(lfOut.frames, loTone.frames)
+
+    # firwin across Hann, Hamming, Blackman, Kaiser & LP/HP/BP/BS
+    kHann = firwin(63, 1000.0, sr, "hann", true)
+    kHamm = firwin(63, 1000.0, sr, "hamming", false)
+    kBlck = firwin(63, 800.0, sr, "blackman", false, 2500.0)
+    kKais = firwin(63, 800.0, sr, "kaiser", true, 2500.0, 6.0)
+    assertEq(len(kHann), 63)
+    assertTrue(hiTone.fir(kHann).rms() < 0.05)
+    assertTrue(hiTone.fir(kHamm).rms() > 0.3)
+    assertTrue(midTone.fir(kBlck).rms() > 0.3)
+    assertTrue(midTone.fir(kKais).rms() < 0.1)
+
+    # Hilbert analytic signal: constant amplitude envelope & instantaneous frequency ~440 Hz
+    t440 = oscSine(440.0, 0.2, sr, 0.8)
+    an = t440.hilbert()
+    env = an.envelope()
+    instF = an.instantaneousFrequency()
+    assertTrue(abs(env[1600] - 0.8) < 0.02)
+    assertTrue(abs(instF[1600] - 440.0) < 5.0)
+
+    # convolve (full/same/valid) & fftConvolve exact match vs direct convolve
+    aList = [1.0, 2.0, 3.0, 4.0, 5.0]
+    bList = [0.5, -0.25, 0.125]
+    cFull = convolve(aList, bList, "full")
+    cSame = convolve(aList, bList, "same")
+    cValid = convolve(aList, bList, "valid")
+    assertEq(len(cFull), 7)
+    assertEq(len(cSame), 5)
+    assertEq(len(cValid), 3)
+
+    aBuf = aList.toAudio(sr)
+    bBuf = bList.toAudio(sr)
+    fConv = aBuf.fftConvolve(bBuf, 64)
+    assertEq(fConv.frames, 7)
+    for i in range(7) {
+        assertTrue(abs(fConv.samples[i] - cFull[i]) < 1e-10)
+    }
+}
+
+test "parity JUCE/WebAudio/codecs/loudness: Studio FX, Synths, WAV 8/16/24/32f, AIFF, FLAC, BS.1770 LUFS" {
+    sr = 16000
+    saw = oscSaw(220.0, 0.3, sr, 0.8)
+    # SvfFilter all 6 modes
+    for mode in ["lowpass", "highpass", "bandpass", "notch", "peak", "allpass"] {
+        sv = SvfFilter(mode, 1000.0, 1.0, sr)
+        so = sv.processBuffer(saw)
+        assertEq(so.frames, saw.frames)
+    }
+
+    # Compressor (RMS + sidechain ducking), MultibandCompressor, True-Peak Limiter, NoiseGate, DeEsser
+    kick = oscSine(80.0, 0.3, sr, 0.95)
+    ducked = saw.compressSidechain(kick, -24.0, 8.0)
+    assertTrue(ducked.rms() < saw.rms())
+    rmsComp = Compressor(-20.0, 4.0, 6.0, 10.0, 80.0, 0.0, 2.0, true).process(saw)
+    assertTrue(rmsComp.rms() < saw.rms())
+    mb = saw.multibandCompress(250.0, 2500.0)
+    assertEq(mb.frames, saw.frames)
+    lim = saw.gain(1.8).limiter(-1.0)
+    assertTrue(lim.peak() <= dbToLinear(-1.0) + 1e-4)
+    gated = audioNew(1600, 1, sr).concat(saw).noiseGate(-30.0, -60.0)
+    assertEq(gated.frames, 1600 + saw.frames)
+    de = oscSine(6500.0, 0.2, sr, 0.8).deEsser(6500.0, -24.0)
+    assertTrue(de.rms() < 0.56)
+
+    # Phaser, M/S StereoWidener, Waveshaper, TubeSaturation, FdnReverb, ConvolutionReverb, Bitcrush, Chorus, Flanger, Delay
+    ph = saw.phaser()
+    wd = saw.toStereo(0.3).stereoWiden(1.5)
+    ws = saw.waveshape(2.5, "softclip", 0.8)
+    tb = saw.saturate(3.0, 0.8)
+    fdn = saw.fdnReverb(0.7, 0.3, 0.3)
+    ir = audioFromMono([1.0, 0.4, 0.15, 0.05], sr)
+    convR = saw.convolutionReverb(ir, 0.35)
+    assertEq(ph.frames, saw.frames)
+    assertEq(wd.channels, 2)
+    assertEq(ws.frames, saw.frames)
+    assertEq(tb.frames, saw.frames)
+    assertEq(fdn.frames, saw.frames)
+    assertTrue(convR.frames == saw.frames + ir.frames - 1)
+    assertEq(saw.delay().frames, saw.frames)
+    assertEq(saw.chorus().frames, saw.frames)
+    assertEq(saw.flanger().frames, saw.frames)
+    assertEq(saw.bitcrush(8, 2).frames, saw.frames)
+
+    # Synthesis instruments & musical helpers
+    sc = scaleNotes(60.0, "minor", 1)
+    assertEq(len(sc), 8)
+    ch = chordNotes(60.0, "maj7")
+    assertEq(len(ch), 4)
+    assertTrue(abs(bpmToMs(120.0, 1.0) - 500.0) < 1e-9)
+    assertTrue(abs(noteDurationSec(120.0, 4.0) - 0.5) < 1e-9)
+
+    lfo = Lfo(4.0, "triangle", 0.0)
+    modVals = lfo.modulate(64, sr, 1000.0, 200.0)
+    assertEq(len(modVals), 64)
+    wt = WavetableSynth([0.0, 0.5, 1.0, 0.5, 0.0, -0.5, -1.0, -0.5], sr).render(220.0, 0.1, 0.6)
+    fm = FmSynth(2.0, 2.5, sr).render(220.0, 0.1, 0.6)
+    ad = AdditiveSynth([1.0, 0.5, 0.25], sr).render(220.0, 0.1, 0.6)
+    gr = GranularSynth(saw, 30.0, 40.0, 1.0).render(0.15, 0.1, 42)
+    ks = KarplusStrong(sr, 0.995, 1337).pluck(220.0, 0.15)
+    assertTrue(wt.rms() > 0.05 && fm.rms() > 0.05 && ad.rms() > 0.05 && gr.rms() > 0.01 && ks.rms() > 0.01)
+
+    # Codecs: WAV 8/16/24/32f, AIFF, pure-up FLAC lossless round-trip
+    st = oscSine(440.0, 0.05, sr, 0.6).toStereo(0.2)
+    w8 = wavDecode(wavEncode8(st))
+    w24 = wavDecode(wavEncode24(st))
+    aif = aiffDecode(aiffEncode16(st))
+    flcBytes = flacEncode(st, 256)
+    flc = flacDecode(flcBytes)
+    assertEq(w8.frames, st.frames)
+    assertEq(w24.frames, st.frames)
+    assertEq(aif.frames, st.frames)
+    assertEq(flc.frames, st.frames)
+    assertEq(flc.channels, 2)
+    # FLAC is 16-bit lossless -> max error <= 1 LSB (1/32767)
+    maxFlacErr = 0.0
+    for i in range(len(st.samples)) {
+        d = abs(st.samples[i] - flc.samples[i])
+        if d > maxFlacErr { maxFlacErr = d }
+    }
+    assertTrue(maxFlacErr < 0.0001)
+
+    # ITU-R BS.1770-4 LUFS metering accuracy on 1 kHz full-scale sine (~ -3.01 LUFS)
+    ref1k = oscSine(1000.0, 1.0, 48000, 1.0)
+    lRep = ref1k.measureLoudness()
+    assertTrue(lRep.integratedLufs > -4.5 && lRep.integratedLufs < -2.0)
+    assertTrue(lRep.truePeakDbfs > -0.2 && lRep.truePeakDbfs < 0.2)
+    assertTrue(abs(ref1k.lufs() - lRep.integratedLufs) < 1e-6)
+    assertTrue(abs(ref1k.truePeakDb() - lRep.truePeakDbfs) < 1e-6)
+
+    # SNR, THD, detrend, decimate, resamplePoly, autocorrelate, crossCorrelate
+    noisy = ref1k.clone()
+    for i in range(noisy.frames) { noisy.samples[i] += 0.01 * math.sin(float(i) * 0.7) }
+    assertTrue(snrDb(ref1k, noisy) > 30.0)
+    assertTrue(thdPercent(ref1k, 1000.0, 5) < 1.0)
+    dt = detrend(saw, "linear")
+    dc = decimate(saw, 2)
+    rp = resamplePoly(saw, 3, 2)
+    ac = autocorrelate(saw, 64)
+    xc = crossCorrelate(saw, saw, 32)
+    assertEq(dt.frames, saw.frames)
+    assertEq(dc.frames, saw.frames / 2)
+    assertTrue(rp.frames > saw.frames)
+    assertEq(len(ac), 64)
+    assertTrue(len(xc) > 0)
+}

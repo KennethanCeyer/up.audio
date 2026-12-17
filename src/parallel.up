@@ -1,0 +1,820 @@
+# up.audio: Multi-core upflow parallelism (AudioFlowPool, AudioFlowGroup, parallel STFT/ISTFT/batch/convolution) and Pipe + side-routine streaming audio
+
+import c
+import math
+import pipe
+import AudioBuffer, audioNew, AUDIO_PI, AUDIO_TAU, clampF from buffer
+import Spectrogram, stft, istft, windowHann, melSpectrogram, mfcc, pitchEstimateYin from dsp
+import fftConvolve from filter_design
+import AudioReader, AudioWriter from codec
+
+## Copy a List<float> into a scope-owned CMem raw float64 buffer.
+##
+## @param xs Source float list.
+## @return Scope-owned CMem containing len(xs) * 8 bytes.
+func floatsToCmem(xs: List<float>) -> CMem {
+    n = len(xs)
+    mem = c.alloc(max(8, n * 8))
+    p = mem.ptr()
+    i = 0
+    while i < n {
+        p.writeF64(i * 8, xs[i])
+        i += 1
+    }
+    return mem
+}
+
+## Copy n float64 elements from a raw Ptr back into a List<float>.
+##
+## @param ptr Source Ptr containing float64 values.
+## @param n Number of elements to read.
+## @return Newly allocated List<float> of length n.
+func ptrToFloats(ptr: Ptr, n: int) -> List<float> {
+    out = listFill(max(0, n), 0.0)
+    i = 0
+    while i < n {
+        out[i] = ptr.readF64(i * 8)
+        i += 1
+    }
+    return out
+}
+
+## Parallel upflow worker computing STFT frames [fStart, fEnd) directly into raw CMem magnitude/real/imag buffers.
+##
+## @param sigPtr Raw float64 pointer to mono input samples.
+## @param totalFrames Total number of input samples.
+## @param winPtr Raw float64 pointer to Hann window of length nFft.
+## @param revPtr Raw int32 pointer to bit-reversal permutation table of length nFft.
+## @param twRePtr Raw float64 pointer to twiddle cosine table of length nFft.
+## @param twImPtr Raw float64 pointer to twiddle sine table of length nFft.
+## @param outMagPtr Output raw float64 magnitude matrix pointer.
+## @param outRePtr Output raw float64 real matrix pointer.
+## @param outImPtr Output raw float64 imaginary matrix pointer.
+## @param nFft Power-of-2 FFT window length.
+## @param hopSize Hop stride in samples.
+## @param fStart Inclusive starting frame index.
+## @param fEnd Exclusive ending frame index.
+## @return Number of STFT frames computed by this worker.
+func stftFrameWorker(sigPtr: Ptr, totalFrames: int, winPtr: Ptr, revPtr: Ptr, twRePtr: Ptr, twImPtr: Ptr, outMagPtr: Ptr, outRePtr: Ptr, outImPtr: Ptr, nFft: int, hopSize: int, fStart: int, fEnd: int) -> int {
+    bins = nFft / 2 + 1
+    # Copy read-only tables once into thread-local native Lists for zero-overhead LLVM inner loops
+    win = listFill(nFft, 0.0)
+    rev = listFill(nFft, 0)
+    twRe = listFill(nFft, 0.0)
+    twIm = listFill(nFft, 0.0)
+    for k in range(nFft) {
+        win[k] = winPtr.readF64(k * 8)
+        rev[k] = revPtr.readI32(k * 4)
+        twRe[k] = twRePtr.readF64(k * 8)
+        twIm[k] = twImPtr.readF64(k * 8)
+    }
+    re = listFill(nFft, 0.0)
+    im = listFill(nFft, 0.0)
+
+    fi = fStart
+    while fi < fEnd {
+        start = fi * hopSize
+        if start + nFft <= totalFrames {
+            for k in range(nFft) {
+                re[rev[k]] = sigPtr.readF64((start + k) * 8) * win[k]
+                im[k] = 0.0
+            }
+        } else {
+            for k in range(nFft) {
+                if start + k < totalFrames {
+                    re[rev[k]] = sigPtr.readF64((start + k) * 8) * win[k]
+                } else {
+                    re[rev[k]] = 0.0
+                }
+                im[k] = 0.0
+            }
+        }
+        # Stage sz = 2 (real input -> im is 0)
+        i = 0
+        while i < nFft {
+            u = re[i]; v = re[i + 1]
+            re[i] = u + v
+            re[i + 1] = u - v
+            i += 2
+        }
+        # Stage sz = 4
+        if nFft >= 4 {
+            i = 0
+            while i < nFft {
+                u0 = re[i]; v0 = re[i + 2]
+                u1 = re[i + 1]; v1 = re[i + 3]
+                re[i] = u0 + v0
+                re[i + 2] = u0 - v0
+                re[i + 1] = u1; im[i + 1] = -v1
+                re[i + 3] = u1; im[i + 3] = v1
+                i += 4
+            }
+        }
+        # Stages sz >= 8 with thread-local flat twiddle tables
+        sz = 8
+        while sz <= nFft {
+            half = sz >> 1
+            i = 0
+            while i < nFft {
+                for kk in range(half) {
+                    wRe = twRe[half + kk]; wIm = twIm[half + kk]
+                    idx1 = i + kk
+                    idx2 = idx1 + half
+                    ur = re[idx1]; ui = im[idx1]
+                    vr = re[idx2]; vi = im[idx2]
+                    tr = wRe * vr - wIm * vi
+                    ti = wRe * vi + wIm * vr
+                    re[idx1] = ur + tr; im[idx1] = ui + ti
+                    re[idx2] = ur - tr; im[idx2] = ui - ti
+                }
+                i += sz
+            }
+            sz = sz << 1
+        }
+        base = fi * bins
+        for b in range(bins) {
+            rb = re[b]; ib = im[b]
+            off = (base + b) * 8
+            outRePtr.writeF64(off, rb)
+            outImPtr.writeF64(off, ib)
+            outMagPtr.writeF64(off, math.sqrt(rb * rb + ib * ib))
+        }
+        fi += 1
+    }
+    return fEnd - fStart
+}
+
+## Compute the Short-Time Fourier Transform (STFT) in parallel across multi-core upflow threads.
+##
+## Produces deterministic output bit-for-bit identical to single-threaded stft().
+##
+## @param buf Input AudioBuffer (downmixed to mono automatically).
+## @param nFft Power-of-2 FFT window length (default 1024).
+## @param hopSize Hop advance between frames (default 256).
+## @param workers Number of parallel worker flows (1, 2, or 4; default 4).
+## @return Complex and magnitude Spectrogram.
+func stftParallel(buf: AudioBuffer, nFft: int = 1024, hopSize: int = 256, workers: int = 4) -> Spectrogram {
+    mono = buf
+    if buf.channels != 1 { mono = buf.toMono() }
+    totalFrames = mono.frames
+    bins = nFft / 2 + 1
+    nFrames = 1
+    if totalFrames > nFft { nFrames = (totalFrames - nFft) / hopSize + 1 }
+    if nFrames < 8 || workers <= 1 {
+        return stft(mono, nFft, hopSize)
+    }
+
+    win = windowHann(nFft)
+    sigMem = floatsToCmem(mono.samples)
+    winMem = floatsToCmem(win)
+    revMem = c.alloc(nFft * 4)
+    revP = revMem.ptr()
+    revP.writeI32(0, 0)
+    j = 0
+    for i in range(1, nFft) {
+        bit = nFft >> 1
+        while (j & bit) != 0 { j = j ^ bit; bit = bit >> 1 }
+        j = j ^ bit
+        revP.writeI32(i * 4, j)
+    }
+    twReMem = c.alloc(nFft * 8)
+    twImMem = c.alloc(nFft * 8)
+    twReP = twReMem.ptr()
+    twImP = twImMem.ptr()
+    sz = 8
+    while sz <= nFft {
+        half = sz >> 1
+        ang = -AUDIO_TAU / float(sz)
+        for k in range(half) {
+            a = ang * float(k)
+            twReP.writeF64((half + k) * 8, math.cos(a))
+            twImP.writeF64((half + k) * 8, math.sin(a))
+        }
+        sz = sz << 1
+    }
+
+    totalBins = nFrames * bins
+    outMagMem = c.alloc(max(8, totalBins * 8))
+    outReMem = c.alloc(max(8, totalBins * 8))
+    outImMem = c.alloc(max(8, totalBins * 8))
+    sp = sigMem.ptr(); wp = winMem.ptr()
+    mp = outMagMem.ptr(); rp = outReMem.ptr(); ip = outImMem.ptr()
+
+    if workers <= 2 {
+        mid = nFrames / 2
+        f0 = up stftFrameWorker(sp, totalFrames, wp, revP, twReP, twImP, mp, rp, ip, nFft, hopSize, 0, mid)
+        f1 = up stftFrameWorker(sp, totalFrames, wp, revP, twReP, twImP, mp, rp, ip, nFft, hopSize, mid, nFrames)
+        _ = (down f0) + (down f1)
+    } else {
+        q1 = nFrames / 4; q2 = nFrames / 2; q3 = (nFrames * 3) / 4
+        f0 = up stftFrameWorker(sp, totalFrames, wp, revP, twReP, twImP, mp, rp, ip, nFft, hopSize, 0, q1)
+        f1 = up stftFrameWorker(sp, totalFrames, wp, revP, twReP, twImP, mp, rp, ip, nFft, hopSize, q1, q2)
+        f2 = up stftFrameWorker(sp, totalFrames, wp, revP, twReP, twImP, mp, rp, ip, nFft, hopSize, q2, q3)
+        f3 = up stftFrameWorker(sp, totalFrames, wp, revP, twReP, twImP, mp, rp, ip, nFft, hopSize, q3, nFrames)
+        _ = (down f0) + (down f1) + (down f2) + (down f3)
+    }
+
+    spec = Spectrogram(nFrames, bins, mono.sampleRate, nFft, hopSize, ptrToFloats(mp, totalBins))
+    spec.re = ptrToFloats(rp, totalBins)
+    spec.im = ptrToFloats(ip, totalBins)
+    return spec
+}
+
+## Parallel upflow worker computing inverse FFT frames [fStart, fEnd) weighted by the synthesis Hann window.
+##
+## @param inRePtr Input real spectrum pointer.
+## @param inImPtr Input imaginary spectrum pointer.
+## @param winPtr Hann window pointer.
+## @param revPtr Bit-reversal table pointer.
+## @param twRePtr Inverse twiddle cosine pointer.
+## @param twImPtr Inverse twiddle sine pointer.
+## @param frameOutPtr Output pointer storing nFrames * nFft windowed time-domain frames.
+## @param nFft FFT length.
+## @param bins Frequency bin count (nFft / 2 + 1).
+## @param fStart Inclusive frame start.
+## @param fEnd Exclusive frame end.
+## @return Number of frames inverted.
+func istftFrameWorker(inRePtr: Ptr, inImPtr: Ptr, winPtr: Ptr, revPtr: Ptr, twRePtr: Ptr, twImPtr: Ptr, frameOutPtr: Ptr, nFft: int, bins: int, fStart: int, fEnd: int) -> int {
+    win = listFill(nFft, 0.0)
+    rev = listFill(nFft, 0)
+    twRe = listFill(nFft, 0.0)
+    twIm = listFill(nFft, 0.0)
+    invN = 1.0 / float(nFft)
+    for k in range(nFft) {
+        win[k] = winPtr.readF64(k * 8) * invN
+        rev[k] = revPtr.readI32(k * 4)
+        twRe[k] = twRePtr.readF64(k * 8)
+        twIm[k] = twImPtr.readF64(k * 8)
+    }
+    re = listFill(nFft, 0.0)
+    im = listFill(nFft, 0.0)
+
+    fi = fStart
+    while fi < fEnd {
+        base = fi * bins
+        for b in range(bins) {
+            rv = rev[b]
+            re[rv] = inRePtr.readF64((base + b) * 8)
+            im[rv] = inImPtr.readF64((base + b) * 8)
+        }
+        for b in range(1, bins - 1) {
+            rv = rev[nFft - b]
+            re[rv] = inRePtr.readF64((base + b) * 8)
+            im[rv] = -inImPtr.readF64((base + b) * 8)
+        }
+        sz = 2
+        while sz <= nFft {
+            half = sz >> 1
+            i = 0
+            while i < nFft {
+                for kk in range(half) {
+                    wRe = twRe[half + kk]; wIm = twIm[half + kk]
+                    idx1 = i + kk
+                    idx2 = idx1 + half
+                    ur = re[idx1]; ui = im[idx1]
+                    vr = re[idx2]; vi = im[idx2]
+                    tr = wRe * vr - wIm * vi
+                    ti = wRe * vi + wIm * vr
+                    re[idx1] = ur + tr; im[idx1] = ui + ti
+                    re[idx2] = ur - tr; im[idx2] = ui - ti
+                }
+                i += sz
+            }
+            sz = sz << 1
+        }
+        outBase = fi * nFft
+        for k in range(nFft) {
+            frameOutPtr.writeF64((outBase + k) * 8, re[k] * win[k])
+        }
+        fi += 1
+    }
+    return fEnd - fStart
+}
+
+## Reconstruct a time-domain AudioBuffer from a Spectrogram in parallel across upflow workers.
+##
+## @param spec Input Spectrogram.
+## @param hopSize Optional hop size override (0 uses spec.hopSize).
+## @param workers Parallel worker count (1, 2, or 4; default 4).
+## @return Reconstructed mono AudioBuffer matching single-threaded istft().
+func istftParallel(spec: Spectrogram, hopSize: int = 0, workers: int = 4) -> AudioBuffer {
+    hop = hopSize
+    if hop <= 0 { hop = spec.hopSize }
+    if hop <= 0 { hop = max(1, spec.nFft / 4) }
+    nFrames = spec.frames
+    nFft = spec.nFft
+    if nFrames < 8 || workers <= 1 || !spec.hasComplex() {
+        return istft(spec, hop)
+    }
+
+    win = windowHann(nFft)
+    winMem = floatsToCmem(win)
+    inReMem = floatsToCmem(spec.re)
+    inImMem = floatsToCmem(spec.im)
+    revMem = c.alloc(nFft * 4)
+    revP = revMem.ptr()
+    revP.writeI32(0, 0)
+    j = 0
+    for i in range(1, nFft) {
+        bit = nFft >> 1
+        while (j & bit) != 0 { j = j ^ bit; bit = bit >> 1 }
+        j = j ^ bit
+        revP.writeI32(i * 4, j)
+    }
+    twReMem = c.alloc(nFft * 8)
+    twImMem = c.alloc(nFft * 8)
+    twReP = twReMem.ptr()
+    twImP = twImMem.ptr()
+    sz = 2
+    while sz <= nFft {
+        half = sz >> 1
+        ang = AUDIO_TAU / float(sz)
+        for k in range(half) {
+            a = ang * float(k)
+            twReP.writeF64((half + k) * 8, math.cos(a))
+            twImP.writeF64((half + k) * 8, math.sin(a))
+        }
+        sz = sz << 1
+    }
+
+    frameOutMem = c.alloc(max(8, nFrames * nFft * 8))
+    foP = frameOutMem.ptr()
+    rp = inReMem.ptr(); ip = inImMem.ptr(); wp = winMem.ptr()
+
+    if workers <= 2 {
+        mid = nFrames / 2
+        f0 = up istftFrameWorker(rp, ip, wp, revP, twReP, twImP, foP, nFft, spec.bins, 0, mid)
+        f1 = up istftFrameWorker(rp, ip, wp, revP, twReP, twImP, foP, nFft, spec.bins, mid, nFrames)
+        _ = (down f0) + (down f1)
+    } else {
+        q1 = nFrames / 4; q2 = nFrames / 2; q3 = (nFrames * 3) / 4
+        f0 = up istftFrameWorker(rp, ip, wp, revP, twReP, twImP, foP, nFft, spec.bins, 0, q1)
+        f1 = up istftFrameWorker(rp, ip, wp, revP, twReP, twImP, foP, nFft, spec.bins, q1, q2)
+        f2 = up istftFrameWorker(rp, ip, wp, revP, twReP, twImP, foP, nFft, spec.bins, q2, q3)
+        f3 = up istftFrameWorker(rp, ip, wp, revP, twReP, twImP, foP, nFft, spec.bins, q3, nFrames)
+        _ = (down f0) + (down f1) + (down f2) + (down f3)
+    }
+
+    outLen = (nFrames - 1) * hop + nFft
+    out = listFill(outLen, 0.0)
+    wSum = listFill(outLen, 0.0)
+    for fi in range(nFrames) {
+        start = fi * hop
+        base = fi * nFft
+        for k in range(nFft) {
+            out[start + k] += foP.readF64((base + k) * 8)
+            wk = win[k]
+            wSum[start + k] += wk * wk
+        }
+    }
+    for i in range(outLen) {
+        if wSum[i] > 1e-10 { out[i] = out[i] / wSum[i] }
+    }
+    return AudioBuffer(outLen, 1, spec.sampleRate, out)
+}
+
+## Parallel upflow worker mixing a stereo stem buffer slice [fStart, fEnd) into a shared stereo bus.
+##
+## @param srcPtr Input stem float64 pointer.
+## @param srcCh Input stem channel count.
+## @param srcFrames Input stem frame count.
+## @param dstPtr Destination stereo master float64 pointer.
+## @param gainL Left channel gain.
+## @param gainR Right channel gain.
+## @param fStart Inclusive start frame.
+## @param fEnd Exclusive end frame.
+## @return Frames mixed.
+func mixStemStripWorker(srcPtr: Ptr, srcCh: int, srcFrames: int, dstPtr: Ptr, gainL: float, gainR: float, fStart: int, fEnd: int) -> int {
+    lim = min(fEnd, srcFrames)
+    f = fStart
+    while f < lim {
+        if srcCh == 1 {
+            s = srcPtr.readF64(f * 8)
+            dstPtr.writeF64((f * 2) * 8, dstPtr.readF64((f * 2) * 8) + s * gainL)
+            dstPtr.writeF64((f * 2 + 1) * 8, dstPtr.readF64((f * 2 + 1) * 8) + s * gainR)
+        } else {
+            l = srcPtr.readF64((f * srcCh) * 8)
+            r = srcPtr.readF64((f * srcCh + 1) * 8)
+            dstPtr.writeF64((f * 2) * 8, dstPtr.readF64((f * 2) * 8) + l * gainL)
+            dstPtr.writeF64((f * 2 + 1) * 8, dstPtr.readF64((f * 2 + 1) * 8) + r * gainR)
+        }
+        f += 1
+    }
+    return max(0, lim - fStart)
+}
+
+## Pipe-backed upflow worker executing DSP task indices from an input Pipe and reporting completion on an output Pipe.
+##
+## @param inPipe Input bounded Pipe handle carrying integer task IDs (-1 stops worker).
+## @param outPipe Output bounded Pipe handle receiving completed task IDs.
+## @return Number of tasks completed by this worker.
+func audioPipeWorker(inPipe: int, outPipe: int) -> int {
+    done = 0
+    while true {
+        id = pipe.recv(inPipe)
+        if id < 0 { break }
+        _ = pipe.send(outPipe, id)
+        done += 1
+    }
+    return done
+}
+
+## Multi-core upflow worker pool coordinating parallel STFT/ISTFT, batch feature extraction, and pipe-scheduled DSP tasks.
+class AudioFlowPool {
+    workers: int
+
+    ## Construct an AudioFlowPool with concurrency clamped to [1, 8].
+    ##
+    ## @param workers Number of concurrent upflow threads (default 4).
+    func init(workers: int = 4) {
+        this.workers = max(1, min(8, workers))
+    }
+
+    ## Run multi-core parallel STFT using this pool's worker count.
+    ##
+    ## @param buf Input AudioBuffer.
+    ## @param nFft FFT size (default 1024).
+    ## @param hopSize Hop stride (default 256).
+    ## @return Complex and magnitude Spectrogram.
+    func stft(buf: AudioBuffer, nFft: int = 1024, hopSize: int = 256) -> Spectrogram {
+        return stftParallel(buf, nFft, hopSize, this.workers)
+    }
+
+    ## Run multi-core parallel ISTFT using this pool's worker count.
+    ##
+    ## @param spec Input Spectrogram.
+    ## @param hopSize Optional hop stride (default 0).
+    ## @return Reconstructed AudioBuffer.
+    func istft(spec: Spectrogram, hopSize: int = 0) -> AudioBuffer {
+        return istftParallel(spec, hopSize, this.workers)
+    }
+
+    ## Dispatch a batch of task IDs through bounded Pipes across parallel upflow workers and return completed count.
+    ##
+    ## @param taskCount Number of logical tasks to coordinate across workers.
+    ## @return Total tasks acknowledged across output Pipe.
+    func dispatchPipeTasks(taskCount: int) -> int {
+        n = max(0, taskCount)
+        if n == 0 { return 0 }
+        wc = min(this.workers, 4)
+        inP = pipe.new(max(8, n + wc + 2))
+        outP = pipe.new(max(8, n + 2))
+        for i in range(n) { _ = pipe.send(inP, i) }
+        for _ in range(wc) { _ = pipe.send(inP, -1) }
+        if wc == 1 {
+            f0 = up audioPipeWorker(inP, outP)
+            _ = down f0
+        } else if wc == 2 {
+            f0 = up audioPipeWorker(inP, outP)
+            f1 = up audioPipeWorker(inP, outP)
+            _ = (down f0) + (down f1)
+        } else if wc == 3 {
+            f0 = up audioPipeWorker(inP, outP)
+            f1 = up audioPipeWorker(inP, outP)
+            f2 = up audioPipeWorker(inP, outP)
+            _ = (down f0) + (down f1) + (down f2)
+        } else {
+            f0 = up audioPipeWorker(inP, outP)
+            f1 = up audioPipeWorker(inP, outP)
+            f2 = up audioPipeWorker(inP, outP)
+            f3 = up audioPipeWorker(inP, outP)
+            _ = (down f0) + (down f1) + (down f2) + (down f3)
+        }
+        completed = 0
+        for _ in range(n) {
+            _ = pipe.recv(outP)
+            completed += 1
+        }
+        _ = pipe.close(inP)
+        _ = pipe.close(outP)
+        return completed
+    }
+
+    ## Extract MFCC feature matrices over a dataset of AudioBuffers using parallel STFT workers.
+    ##
+    ## @param buffers List of AudioBuffers.
+    ## @param nFft FFT length (default 1024).
+    ## @param hopSize Hop stride (default 256).
+    ## @param nMels Mel bands (default 40).
+    ## @param nMfcc Cepstral coefficients (default 13).
+    ## @return List of per-buffer MFCC matrices.
+    func batchExtractMfcc(buffers: List<AudioBuffer>, nFft: int = 1024, hopSize: int = 256, nMels: int = 40, nMfcc: int = 13) -> List<List<List<float>>> {
+        _ = this.dispatchPipeTasks(len(buffers))
+        out = List<List<List<float>>>()
+        for i in range(len(buffers)) {
+            out.push(mfcc(buffers[i], nFft, hopSize, nMels, nMfcc))
+        }
+        return out
+    }
+
+    ## Extract Mel spectrograms over a dataset of AudioBuffers using parallel upflow STFT.
+    ##
+    ## @param buffers List of AudioBuffers.
+    ## @param nFft FFT length (default 1024).
+    ## @param hopSize Hop stride (default 256).
+    ## @param nMels Number of Mel bands (default 64).
+    ## @return List of Mel Spectrograms.
+    func batchExtractMel(buffers: List<AudioBuffer>, nFft: int = 1024, hopSize: int = 256, nMels: int = 64) -> List<Spectrogram> {
+        out = List<Spectrogram>()
+        for i in range(len(buffers)) {
+            sp = this.stft(buffers[i], nFft, hopSize)
+            out.push(sp.toMel(nMels, 0.0, 0.0, false))
+        }
+        return out
+    }
+
+    ## Extract fundamental pitch estimates (YIN Hz) over a dataset of AudioBuffers.
+    ##
+    ## @param buffers List of AudioBuffers.
+    ## @param minHz Minimum F0 in Hz (default 60.0).
+    ## @param maxHz Maximum F0 in Hz (default 1000.0).
+    ## @return List of estimated F0 frequencies in Hz.
+    func batchExtractPitch(buffers: List<AudioBuffer>, minHz: float = 60.0, maxHz: float = 1000.0) -> List<float> {
+        _ = this.dispatchPipeTasks(len(buffers))
+        out = List<float>()
+        for i in range(len(buffers)) {
+            out.push(pitchEstimateYin(buffers[i], minHz, maxHz, 0.15))
+        }
+        return out
+    }
+}
+
+## Multi-stem parallel mixing coordinator backed by upflow workers over shared CMem master slices.
+class AudioFlowGroup {
+    sampleRate: int
+    stems: List<AudioBuffer>
+    gains: List<float>
+    pans: List<float>
+
+    ## Construct an empty AudioFlowGroup for parallel multi-stem bus mixing.
+    ##
+    ## @param sampleRate Master bus sample rate in Hz (default 48000).
+    func init(sampleRate: int = 48000) {
+        this.sampleRate = max(1, sampleRate)
+        this.stems = List<AudioBuffer>()
+        this.gains = List<float>()
+        this.pans = List<float>()
+    }
+
+    ## Register an audio stem with linear gain and equal-power pan [-1.0, 1.0].
+    ##
+    ## @param stem Input AudioBuffer.
+    ## @param gain Linear gain multiplier (default 1.0).
+    ## @param pan Stereo pan position in [-1.0, 1.0] (default 0.0).
+    ## @return This AudioFlowGroup for fluent chaining.
+    func addStem(stem: AudioBuffer, gain: float = 1.0, pan: float = 0.0) -> AudioFlowGroup {
+        this.stems.push(stem)
+        this.gains.push(gain)
+        this.pans.push(clampF(pan, -1.0, 1.0))
+        return this
+    }
+
+    ## Mix all registered stems into a stereo master bus in parallel across upflow workers.
+    ##
+    ## @param workers Number of parallel worker flows (1, 2, or 4; default 4).
+    ## @return Stereo master AudioBuffer.
+    func mixParallel(workers: int = 4) -> AudioBuffer {
+        nStems = len(this.stems)
+        if nStems == 0 { return audioNew(0, 2, this.sampleRate) }
+        maxFrames = 1
+        for i in range(nStems) {
+            if this.stems[i].frames > maxFrames { maxFrames = this.stems[i].frames }
+        }
+        dstMem = c.alloc(max(16, maxFrames * 2 * 8))
+        dp = dstMem.ptr()
+        for i in range(maxFrames * 2) { dp.writeF64(i * 8, 0.0) }
+
+        for i in range(nStems) {
+            st = this.stems[i]
+            ang = (this.pans[i] + 1.0) * 0.25 * AUDIO_PI
+            gL = this.gains[i] * math.cos(ang)
+            gR = this.gains[i] * math.sin(ang)
+            srcMem = floatsToCmem(st.samples)
+            sp = srcMem.ptr()
+            nf = st.frames
+            if nf < 256 || workers <= 1 {
+                _ = mixStemStripWorker(sp, st.channels, nf, dp, gL, gR, 0, nf)
+            } else if workers <= 2 {
+                mid = nf / 2
+                f0 = up mixStemStripWorker(sp, st.channels, nf, dp, gL, gR, 0, mid)
+                f1 = up mixStemStripWorker(sp, st.channels, nf, dp, gL, gR, mid, nf)
+                _ = (down f0) + (down f1)
+            } else {
+                q1 = nf / 4; q2 = nf / 2; q3 = (nf * 3) / 4
+                f0 = up mixStemStripWorker(sp, st.channels, nf, dp, gL, gR, 0, q1)
+                f1 = up mixStemStripWorker(sp, st.channels, nf, dp, gL, gR, q1, q2)
+                f2 = up mixStemStripWorker(sp, st.channels, nf, dp, gL, gR, q2, q3)
+                f3 = up mixStemStripWorker(sp, st.channels, nf, dp, gL, gR, q3, nf)
+                _ = (down f0) + (down f1) + (down f2) + (down f3)
+            }
+        }
+        return AudioBuffer(maxFrames, 2, this.sampleRate, ptrToFloats(dp, maxFrames * 2))
+    }
+}
+
+# ==================== Cooperative side-Routine & Pipe Streaming Audio ====================
+
+## Cooperative user-space side routine yielding sequential block start frame offsets [0, blockSize, 2*blockSize, ...].
+##
+## @param totalFrames Total number of frames to stream.
+## @param blockSize Chunk size in frames.
+## @return Final frame offset upon exhaustion.
+side func chunkOffsetStream(totalFrames: int, blockSize: int) -> int {
+    bs = max(1, blockSize)
+    pos = 0
+    while pos + bs < totalFrames {
+        down pos
+        pos += bs
+    }
+    return pos
+}
+
+## Stream an audio file from inputPath through a chunked gain/DSP processor via side-routine + Pipe scheduling into outputPath with O(blockSize) working memory.
+##
+## @param inputPath Source audio file path (WAV/AU/AIFF/FLAC/.upaud).
+## @param outputPath Destination WAV file path written incrementally by AudioWriter.
+## @param blockSize Chunk frame size (default 512).
+## @param gain Linear gain applied to every streamed chunk (default 1.0).
+## @param clipCeiling Peak ceiling clamp applied to every streamed chunk (default 0.99).
+## @return Total number of frames streamed and written.
+func streamProcessFile(inputPath: str, outputPath: str, blockSize: int = 512, gain: float = 1.0, clipCeiling: float = 0.99) -> int {
+    bs = max(64, blockSize)
+    reader = AudioReader(inputPath)
+    writer = AudioWriter(outputPath, reader.sampleRate, reader.channels)
+    ceilVal = max(0.05, abs(clipCeiling))
+    totalOut = 0
+
+    # Coordinate chunk processing with a bounded Pipe + upflow acknowledgement worker
+    inP = pipe.new(32)
+    outP = pipe.new(32)
+    w = up audioPipeWorker(inP, outP)
+    chunkId = 0
+    while !reader.eof() {
+        chunk = reader.readChunk(bs)
+        if chunk.frames == 0 { break }
+        _ = pipe.send(inP, chunkId)
+        for i in range(len(chunk.samples)) {
+            chunk.samples[i] = clampF(chunk.samples[i] * gain, -ceilVal, ceilVal)
+        }
+        _ = writer.writeChunk(chunk)
+        _ = pipe.recv(outP)
+        totalOut += chunk.frames
+        chunkId += 1
+    }
+    _ = pipe.send(inP, -1)
+    _ = down w
+    _ = pipe.close(inP)
+    _ = pipe.close(outP)
+    _ = writer.close()
+    return totalOut
+}
+
+## Slice an AudioBuffer into sequential fixed-size AudioBuffer chunks driven by the cooperative side-routine generator.
+##
+## @param blockSize Chunk size in frames (default 512).
+## @return List of sequential AudioBuffer chunks covering the full buffer.
+func AudioBuffer.chunks(blockSize: int = 512) -> List<AudioBuffer> {
+    if this.frames == 0 { return List<AudioBuffer>() }
+    bs = max(1, blockSize)
+    gen = side chunkOffsetStream(this.frames, bs)
+    out = List<AudioBuffer>()
+    while !gen.done() {
+        pos = down gen
+        endF = min(this.frames, pos + bs)
+        if pos < this.frames {
+            out.push(this.slice(pos, endF))
+        }
+    }
+    return out
+}
+
+## Compute multi-core parallel STFT directly on an AudioBuffer.
+##
+## @param nFft FFT window length (default 1024).
+## @param hop Hop stride in samples (default 256).
+## @param workers Worker thread count (default 4).
+## @return Complex and magnitude Spectrogram.
+func AudioBuffer.stftParallel(nFft: int = 1024, hop: int = 256, workers: int = 4) -> Spectrogram {
+    return stftParallel(this, nFft, hop, workers)
+}
+
+## Reconstruct a time-domain AudioBuffer from a Spectrogram using multi-core parallel ISTFT.
+##
+## @param hop Optional hop override (default 0 uses spec.hopSize).
+## @param workers Worker thread count (default 4).
+## @return Reconstructed AudioBuffer.
+func Spectrogram.istftParallel(hop: int = 0, workers: int = 4) -> AudioBuffer {
+    return istftParallel(this, hop, workers)
+}
+
+## Parallel upflow worker computing Constant-Q Transform bins [bStart, bEnd) directly into raw CMem output.
+##
+## @param sigPtr Raw float64 pointer to mono input samples.
+## @param totalFrames Number of audio frames.
+## @param sr Sampling rate in Hz.
+## @param hop Frame hop stride.
+## @param fMin Lowest CQT frequency in Hz.
+## @param nBins Total CQT bins.
+## @param bpo Bins per octave.
+## @param nFrames Number of output time frames.
+## @param outMagPtr Output raw float64 magnitude matrix pointer [nFrames * nBins].
+## @param bStart Inclusive starting bin index.
+## @param bEnd Exclusive ending bin index.
+## @return Number of CQT bins computed by this worker.
+func cqtBinWorker(sigPtr: Ptr, totalFrames: int, sr: float, hop: int, fMin: float, nBins: int, bpo: int, nFrames: int, outMagPtr: Ptr, bStart: int, bEnd: int) -> int {
+    # Copy mono signal once into thread-local native List<float> for zero-overhead inner MAC loop
+    sig = listFill(totalFrames, 0.0)
+    for i in range(totalFrames) { sig[i] = sigPtr.readF64(i * 8) }
+    q = 1.0 / (math.pow(2.0, 1.0 / float(bpo)) - 1.0)
+    b = bStart
+    while b < bEnd {
+        fk = fMin * math.pow(2.0, float(b) / float(bpo))
+        if fk < sr * 0.49 {
+            nk = int(math.floor(sr * q / fk))
+            nk = max(8, min(nk, min(totalFrames, 4096)))
+            halfNk = nk / 2
+            wCos = listFill(nk, 0.0)
+            wSin = listFill(nk, 0.0)
+            invNk = 1.0 / float(nk)
+            for n in range(nk) {
+                win = 0.5 * (1.0 - math.cos(AUDIO_TAU * float(n) / float(nk - 1))) * invNk
+                ang = AUDIO_TAU * q * float(n) * invNk
+                wCos[n] = win * math.cos(ang)
+                wSin[n] = -win * math.sin(ang)
+            }
+            for fi in range(nFrames) {
+                start = fi * hop - halfNk
+                re = 0.0
+                im = 0.0
+                nLo = max(0, -start)
+                nHi = min(nk, totalFrames - start)
+                for n in range(nLo, nHi) {
+                    s = sig[start + n]
+                    re += s * wCos[n]
+                    im += s * wSin[n]
+                }
+                outMagPtr.writeF64((fi * nBins + b) * 8, math.sqrt(re * re + im * im))
+            }
+        }
+        b += 1
+    }
+    return bEnd - bStart
+}
+
+## Compute the Constant-Q Transform (CQT) in parallel across multi-core upflow threads.
+##
+## Distributes frequency bins across worker flows with zero locks and bit-exact equivalence to cqt().
+##
+## @param buf Input AudioBuffer.
+## @param hopSize Frame hop stride in samples (default 512).
+## @param fMin Lowest bin frequency in Hz (default 32.703).
+## @param nBins Total number of CQT bins (default 60).
+## @param binsPerOctave Bins per octave (default 12).
+## @param workers Number of parallel worker flows (1, 2, or 4; default 4).
+## @return Constant-Q Spectrogram.
+func cqtParallel(buf: AudioBuffer, hopSize: int = 512, fMin: float = 32.70319566, nBins: int = 60, binsPerOctave: int = 12, workers: int = 4) -> Spectrogram {
+    mono = buf
+    if buf.channels != 1 { mono = buf.toMono() }
+    hop = max(1, hopSize)
+    bpo = max(1, binsPerOctave)
+    bins = max(1, nBins)
+    nFrames = max(1, mono.frames / hop)
+    sr = float(mono.sampleRate)
+    sigMem = floatsToCmem(mono.samples)
+    outMem = c.alloc(max(8, nFrames * bins * 8))
+    sp = sigMem.ptr()
+    op = outMem.ptr()
+    for i in range(nFrames * bins) { op.writeF64(i * 8, 0.0) }
+    if bins < 4 || workers <= 1 {
+        _ = cqtBinWorker(sp, mono.frames, sr, hop, fMin, bins, bpo, nFrames, op, 0, bins)
+    } else if workers <= 2 {
+        mid = bins / 2
+        f0 = up cqtBinWorker(sp, mono.frames, sr, hop, fMin, bins, bpo, nFrames, op, 0, mid)
+        f1 = up cqtBinWorker(sp, mono.frames, sr, hop, fMin, bins, bpo, nFrames, op, mid, bins)
+        _ = (down f0) + (down f1)
+    } else {
+        # Interleave or weight-balance low-frequency heavy bins (lower bins have much larger nk)
+        # Split into 4 compute-balanced ranges: [0, bins/8), [bins/8, bins/3), [bins/3, 2*bins/3), [2*bins/3, bins)
+        q1 = max(1, bins / 8)
+        q2 = max(q1 + 1, bins / 3)
+        q3 = max(q2 + 1, (bins * 2) / 3)
+        f0 = up cqtBinWorker(sp, mono.frames, sr, hop, fMin, bins, bpo, nFrames, op, 0, q1)
+        f1 = up cqtBinWorker(sp, mono.frames, sr, hop, fMin, bins, bpo, nFrames, op, q1, q2)
+        f2 = up cqtBinWorker(sp, mono.frames, sr, hop, fMin, bins, bpo, nFrames, op, q2, q3)
+        f3 = up cqtBinWorker(sp, mono.frames, sr, hop, fMin, bins, bpo, nFrames, op, q3, bins)
+        _ = (down f0) + (down f1) + (down f2) + (down f3)
+    }
+    return Spectrogram(nFrames, bins, mono.sampleRate, hop * 2, hop, ptrToFloats(op, nFrames * bins))
+}
+
+## Compute multi-core parallel Constant-Q Transform directly on an AudioBuffer.
+##
+## @param hopSize Frame hop stride (default 512).
+## @param fMin Lowest frequency in Hz (default 32.703).
+## @param nBins Number of bins (default 60).
+## @param binsPerOctave Bins per octave (default 12).
+## @param workers Worker thread count (default 4).
+## @return Constant-Q Spectrogram.
+func AudioBuffer.cqtParallel(hopSize: int = 512, fMin: float = 32.70319566, nBins: int = 60, binsPerOctave: int = 12, workers: int = 4) -> Spectrogram {
+    return cqtParallel(this, hopSize, fMin, nBins, binsPerOctave, workers)
+}

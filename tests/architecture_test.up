@@ -1,0 +1,354 @@
+# Comprehensive tests for up.audio's 5 up-native architectural pillars:
+# 1) Type receiver extensions & fluent mastering chains
+# 2) Modular AudioGraph DAG routing & Analyzer snapshots
+# 3) upflow multi-core parallelism (AudioFlowPool, AudioFlowGroup, Pipe) & side-routine streaming
+# 4) Lazy block-fused DspChain equivalence vs eager multi-pass chains
+# 5) Reactive WatchParam / .stream() zipper-free parameter automation & AudioMeter streams
+
+import file
+import os
+import math
+import mod
+
+test "pillar 1: receiver extensions, fluent mastering chain, NdArray & Bytes interop" {
+    # List<float>.toAudio + AudioBuffer.toNdArray + AudioArray.toAudio
+    rawSamples = [0.0, 0.25, 0.5, 0.75, 0.5, 0.0, -0.5, -0.75]
+    buf = rawSamples.toAudio(sampleRate = 48000, channels = 1)
+    assertEq(buf.frames, 8)
+    assertEq(buf.channels, 1)
+    assertEq(buf.sampleRate, 48000)
+
+    arr = buf.toNdArray()
+    assertEq(arr.ndim(), 1)
+    assertEq(arr.size(), 8)
+    reshaped = arr.reshape([4, 2])
+    assertEq(reshaped.ndim(), 2)
+    assertTrue(abs(reshaped.at2d(1, 0) - 0.5) < 1e-9)
+    backStereo = reshaped.toAudio(sampleRate = 48000)
+    assertEq(backStereo.frames, 4)
+    assertEq(backStereo.channels, 2)
+
+    # Full fluent mastering chain with receiver methods
+    sr = 16000
+    tone = oscSaw(220.0, 0.5, sr, 0.7)
+    master = tone
+        .highpass(80.0)
+        .lowpass(6000.0)
+        .bandpass(1000.0, 0.7)
+        .notch(2000.0, 4.0)
+        .peaking(440.0, 2.0, 1.0)
+        .lowShelf(150.0, 1.5)
+        .highShelf(4000.0, 1.0)
+        .dcBlock()
+        .preEmphasis(0.95)
+        .deEmphasis(0.95)
+        .eqThreeBand(1.0, 0.0, -1.0)
+        .moogLowpass(3000.0, 0.3)
+        .compress(thresholdDb = -18.0, ratio = 4.0)
+        .reverb(roomSize = 0.5, wet = 0.2)
+        .limiter(-1.0)
+        .normalizeLufs(-14.0)
+    assertEq(master.frames, tone.frames)
+    assertTrue(master.peak() > 0.01)
+
+    # Bytes.decodeAudio + AudioBuffer.encodeWav + AudioBuffer.save + str.loadAudio
+    wavBytes = master.encodeWav(16)
+    dec = wavBytes.decodeAudio()
+    assertEq(dec.frames, master.frames)
+    tmpPath = file.tempDir() + "/up_audio_pillar1_test.wav"
+    assertTrue(master.save(tmpPath) > 44)
+    loaded = tmpPath.loadAudio()
+    assertEq(loaded.frames, master.frames)
+    _ = file.remove(tmpPath)
+
+    # Fluent spectral chain: buf.stft().toMel().toDb() & spec.istft()
+    sig = oscSine(440.0, 0.25, sr, 0.8)
+    sp = sig.stft(nFft = 512, hop = 128)
+    melDb = sp.toMel(nMels = 32).toDb()
+    assertEq(melDb.bins, 32)
+    assertTrue(melDb.frames > 1)
+    melPow = melDb.fromDb()
+    assertEq(melPow.bins, 32)
+    spPow = sp.toPower(2.0)
+    assertEq(spPow.bins, sp.bins)
+    rebuilt = sp.istft(hop = 128)
+    assertTrue(rebuilt.frames >= sig.frames - 128)
+}
+
+test "pillar 2: modular AudioGraph DAG routing, multi-source fan-in, and Analyzer" {
+    sr = 16000
+    samp = oscSine(330.0, 0.25, sr, 0.3)
+    eq = ParametricEq(sr)
+        .addHighpass(60.0)
+        .addLowShelf(180.0, 2.0)
+        .addPeaking(800.0, 1.5, 1.2)
+        .addHighShelf(4000.0, -1.5)
+        .addLowpass(7000.0)
+
+    anIds = List<int>()
+    g = audioGraph(sr, 2, (gr: AudioGraph) => {
+        o1 = gr.addOscillator("saw", 220.0, 0.35)
+        o2 = gr.addOscillator("square", 440.0, 0.25)
+        o3 = gr.addOscillator("triangle", 110.0, 0.2)
+        sm = gr.addSampler(samp, 0.5)
+        gn = gr.addGain(0.8)
+        pn = gr.addPanner(-0.2)
+        bq = gr.addBiquad("lowpass", 2500.0, 0.707, 0.0)
+        sv = gr.addSvf("lowpass", 2200.0, 0.8)
+        eqN = gr.addParametricEq(eq)
+        dl = gr.addDelay(0.05, 0.25, 0.2)
+        rv = gr.addReverb(0.5, 0.3, 0.2)
+        cp = gr.addCompressor(-18.0, 3.0, 0.0)
+        lm = gr.addLimiter(-1.0)
+        an = gr.addAnalyzer()
+        anIds.push(an)
+        gr.connect(o1, gn).connect(o2, gn).connect(o3, gn).connect(sm, gn)
+        gr.connect(gn, pn).connect(pn, bq).connect(bq, sv).connect(sv, eqN)
+        gr.connect(eqN, dl).connect(dl, rv).connect(rv, cp).connect(cp, lm).connect(lm, an)
+        gr.setOutput(an)
+    })
+
+    out = g.render(0.25)
+    assertEq(out.channels, 2)
+    assertEq(out.frames, 4000)
+    assertTrue(out.peak() <= dbToLinear(-1.0) + 1e-4)
+    rep = g.analyzerReport(anIds[0])
+    assertEq(rep.frames, 4000)
+    assertTrue(rep.rmsDb > -40.0)
+    assertTrue(rep.centroidHz > 50.0)
+}
+
+test "pillar 3: upflow parallel STFT/ISTFT/FlowPool/FlowGroup and Pipe+side streaming" {
+    sr = 16000
+    sig = oscSine(440.0, 0.5, sr, 0.7)
+    sSeq = stft(sig, 512, 128)
+    sPar2 = stftParallel(sig, 512, 128, 2)
+    sPar4 = sig.stftParallel(nFft = 512, hop = 128, workers = 4)
+
+    assertEq(sPar4.frames, sSeq.frames)
+    assertEq(sPar4.bins, sSeq.bins)
+    maxDiff = 0.0
+    for i in range(len(sSeq.mag)) {
+        d = abs(sSeq.mag[i] - sPar4.mag[i])
+        if d > maxDiff { maxDiff = d }
+        d2 = abs(sSeq.mag[i] - sPar2.mag[i])
+        if d2 > maxDiff { maxDiff = d2 }
+    }
+    assertTrue(maxDiff < 1e-11)
+
+    # Parallel ISTFT deterministic match against single-threaded ISTFT
+    iSeq = istft(sSeq, 128)
+    iPar2 = istftParallel(sPar2, 128, 2)
+    iPar4 = sPar4.istftParallel(hop = 128, workers = 4)
+    assertEq(iPar4.frames, iSeq.frames)
+    maxI = 0.0
+    for i in range(iSeq.frames) {
+        d = abs(iSeq.samples[i] - iPar4.samples[i])
+        if d > maxI { maxI = d }
+        d2 = abs(iSeq.samples[i] - iPar2.samples[i])
+        if d2 > maxI { maxI = d2 }
+    }
+    assertTrue(maxI < 1e-11)
+
+    # AudioFlowPool batch MFCC, Mel, Pitch, and Pipe task dispatch
+    pool = AudioFlowPool(4)
+    assertEq(pool.dispatchPipeTasks(6), 6)
+    pool2 = AudioFlowPool(2)
+    assertEq(pool2.dispatchPipeTasks(4), 4)
+    pool1 = AudioFlowPool(1)
+    assertEq(pool1.dispatchPipeTasks(2), 2)
+    pool3 = AudioFlowPool(3)
+    assertEq(pool3.dispatchPipeTasks(3), 3)
+
+    b1 = oscSine(220.0, 0.15, sr, 0.6)
+    b2 = oscSine(440.0, 0.15, sr, 0.6)
+    batch = [b1, b2]
+    mfccs = pool.batchExtractMfcc(batch, 512, 128, 24, 13)
+    assertEq(len(mfccs), 2)
+    mels = pool.batchExtractMel(batch, 512, 128, 24)
+    assertEq(len(mels), 2)
+    pitches = pool.batchExtractPitch(batch, 100.0, 800.0)
+    assertEq(len(pitches), 2)
+    assertTrue(abs(pitches[0] - 220.0) < 5.0)
+    assertTrue(abs(pitches[1] - 440.0) < 5.0)
+
+    # AudioFlowGroup parallel multi-stem mixing
+    fg = AudioFlowGroup(sr)
+        .addStem(b1, 0.5, -0.5)
+        .addStem(b2.toStereo(0.0), 0.5, 0.5)
+    mix1 = fg.mixParallel(1)
+    mix2 = fg.mixParallel(2)
+    mix4 = fg.mixParallel(4)
+    assertEq(mix4.channels, 2)
+    assertEq(mix4.frames, b1.frames)
+    maxMixDiff = 0.0
+    for i in range(len(mix1.samples)) {
+        d = abs(mix1.samples[i] - mix4.samples[i])
+        if d > maxMixDiff { maxMixDiff = d }
+        d2 = abs(mix1.samples[i] - mix2.samples[i])
+        if d2 > maxMixDiff { maxMixDiff = d2 }
+    }
+    assertTrue(maxMixDiff < 1e-12)
+
+    # Parallel CQT bit-exact deterministic match across 1, 2, 4 workers
+    cSeq = sig.cqt(512, 65.4, 24, 12)
+    cPar1 = cqtParallel(sig, 512, 65.4, 24, 12, 1)
+    cPar2 = cqtParallel(sig, 512, 65.4, 24, 12, 2)
+    cPar4 = sig.cqtParallel(512, 65.4, 24, 12, 4)
+    assertEq(cPar4.frames, cSeq.frames)
+    assertEq(cPar4.bins, cSeq.bins)
+    cMaxD = 0.0
+    for i in range(len(cSeq.mag)) {
+        d1 = abs(cSeq.mag[i] - cPar1.mag[i])
+        d2 = abs(cSeq.mag[i] - cPar2.mag[i])
+        d4 = abs(cSeq.mag[i] - cPar4.mag[i])
+        if d1 > cMaxD { cMaxD = d1 }
+        if d2 > cMaxD { cMaxD = d2 }
+        if d4 > cMaxD { cMaxD = d4 }
+    }
+    assertTrue(cMaxD < 1e-12)
+
+    # Cooperative side-routine chunks() + Pipe/AudioReader/AudioWriter streamProcessFile()
+    chunks = sig.chunks(512)
+    totalChunkFrames = 0
+    for i in range(len(chunks)) { totalChunkFrames += chunks[i].frames }
+    assertEq(totalChunkFrames, sig.frames)
+
+    inWav = file.tempDir() + "/up_audio_stream_in.wav"
+    outWav = file.tempDir() + "/up_audio_stream_out.wav"
+    _ = sig.save(inWav)
+    streamed = streamProcessFile(inWav, outWav, 512, 0.5, 0.95)
+    assertEq(streamed, sig.frames)
+    outBuf = outWav.loadAudio()
+    assertEq(outBuf.frames, sig.frames)
+    assertTrue(outBuf.peak() < sig.peak() * 0.6)
+    _ = file.remove(inWav)
+    _ = file.remove(outWav)
+}
+
+test "pillar 4: lazy block-fused DspChain exact equivalence vs eager multi-pass" {
+    sr = 16000
+    sig = oscSaw(220.0, 0.3, sr, 0.6)
+    # Linear chain: gain -> highpass -> lowpass -> peaking -> pan -> limiter
+    eager = sig
+        .gain(0.8)
+        .highpass(100.0)
+        .lowpass(3500.0)
+        .peaking(600.0, 3.0, 1.2)
+        .toStereo(0.25)
+
+    lazyChain = sig
+        .lazy(blockSize = 256)
+        .gain(0.8)
+        .highpass(100.0)
+        .lowpass(3500.0)
+        .peaking(600.0, 3.0, 1.2)
+        .pan(0.25)
+    assertEq(lazyChain.stageCount(), 5)
+    fused = lazyChain.collect()
+
+    assertEq(fused.frames, eager.frames)
+    assertEq(fused.channels, eager.channels)
+    maxErr = 0.0
+    for i in range(len(eager.samples)) {
+        d = abs(eager.samples[i] - fused.samples[i])
+        if d > maxErr { maxErr = d }
+    }
+    assertTrue(maxErr < 1e-10)
+
+    # Verify full nonlinear + time-based fused chain runs cleanly in single pass
+    sos = butterworth(4, 2500.0, sr, "lowpass")
+    rich = sig
+        .lazy(blockSize = 512)
+        .gainDb(-2.0)
+        .sos(sos)
+        .bandpass(1000.0, 0.7)
+        .notch(2000.0, 4.0)
+        .waveshaper(2.0, "tanh", 0.5)
+        .waveshaper(1.5, "softclip", 0.3)
+        .waveshaper(1.2, "hardclip", 0.2)
+        .waveshaper(1.0, "foldback", 0.1)
+        .compress(-18.0, 4.0, 10.0, 100.0, 1.0)
+        .delay(0.05, 0.3, 0.2)
+        .reverb(0.5, 0.3, 0.2)
+        .limiter(-1.0)
+        .collect()
+    assertEq(rich.frames, sig.frames)
+    assertTrue(rich.peak() <= dbToLinear(-1.0) + 1e-6)
+}
+
+test "pillar 5: reactive WatchParam, zipper-free ParamSmoother, and AudioMeter streams" {
+    # WatchParam + .stream().filter().map().subscribe().collect()
+    cutoff = watchParam("cutoffHz", 1200.0, 40.0, 18000.0)
+    changeLog = List<float>()
+    _ = cutoff.onChange((oldV: float, newV: float) => {
+        if newV != oldV { changeLog.push(newV) }
+    })
+    highEvents = cutoff.stream()
+        .filter((v: float) => v > 1500.0)
+        .map((v: float) => v * 0.001)
+        .collect()
+    subLog = List<float>()
+    _ = cutoff.stream().subscribe((v: float) => {
+        if v > 0.0 { subLog.push(v) }
+    })
+
+    cutoff.set(800.0)
+    cutoff.set(2400.0)
+    cutoff.set(4800.0)
+    assertEq(len(changeLog), 3)
+    assertEq(len(subLog), 3)
+    assertEq(len(highEvents), 2)
+    assertTrue(abs(highEvents[0] - 2.4) < 1e-9)
+    assertTrue(abs(highEvents[1] - 4.8) < 1e-9)
+
+    # Zipper-free ParamSmoother (linear & exponential)
+    linSm = ParamSmoother(0.0, 16000, 10.0, false)
+    linSm.setTarget(1.0)
+    prev = 0.0
+    maxStep = 0.0
+    for _ in range(160) {
+        cur = linSm.next()
+        step = abs(cur - prev)
+        if step > maxStep { maxStep = step }
+        prev = cur
+    }
+    assertTrue(maxStep < 0.02)
+    assertTrue(abs(prev - 1.0) < 1e-6)
+
+    expSm = ParamSmoother(100.0, 16000, 5.0, true)
+    expSm.setTarget(1000.0)
+    for _ in range(400) { _ = expSm.next() }
+    assertTrue(expSm.current > 950.0)
+
+    # ReactiveDspProcessor block-by-block automated filtering & drive
+    sr = 16000
+    proc = ReactiveDspProcessor(sr, 600.0, 1.0, 0.0, 10.0)
+    src = oscSaw(220.0, 0.2, sr, 0.5)
+    b0 = proc.processBlock(src.slice(0, 1600))
+    proc.cutoffHz.set(3500.0)
+    proc.drive.set(3.0)
+    proc.gainDb.set(-3.0)
+    b1 = proc.processBlock(src.slice(1600, 3200))
+    assertEq(b0.frames, 1600)
+    assertEq(b1.frames, 1600)
+    assertTrue(b1.rms() > 0.01)
+
+    # Live AudioMeter reactive streams (peak, RMS, LUFS, onset)
+    meter = AudioMeter(sr, 0.05)
+    hotPeaks = meter.peakStream().filter((db: float) => db > -6.0).collect()
+    rmsList = meter.rmsStream().collect()
+    lufsList = meter.lufsStream().collect()
+    onsets = meter.onsetStream().collect()
+
+    # Build quiet -> loud burst signal to trigger both hotPeak and onset
+    quiet = audioNew(1024, 1, sr)
+    loud = oscSine(440.0, 0.128, sr, 0.9)
+    combined = quiet.concat(loud)
+    nBlocks = meter.analyzeBuffer(combined, 512)
+    assertTrue(nBlocks >= 5)
+    assertEq(len(rmsList), nBlocks)
+    assertEq(len(lufsList), nBlocks)
+    assertTrue(len(hotPeaks) >= 1)
+    assertTrue(len(onsets) >= 1)
+}

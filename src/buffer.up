@@ -1,4 +1,4 @@
-# up.audio: Multi-channel AudioBuffer container, mixing, loudness, fades, and resampling
+# up.audio: Multi-channel AudioBuffer, AudioArray (up.num NdArray interop), ITU-R BS.1770-4 / EBU R128 loudness, resampling, correlation, and receiver extensions
 
 import math
 
@@ -7,6 +7,30 @@ const AUDIO_PI: float = 3.14159265358979323846
 
 ## Full turn in radians (2 * pi).
 const AUDIO_TAU: float = 6.28318530717958647692
+
+## Clamp a floating-point value to the inclusive interval [lo, hi].
+##
+## @param x Input value.
+## @param lo Lower bound.
+## @param hi Upper bound.
+## @return Value clamped to [lo, hi].
+func clampF(x: float, lo: float, hi: float) -> float {
+    if x < lo { return lo }
+    if x > hi { return hi }
+    return x
+}
+
+## Clamp an integer value to the inclusive interval [lo, hi].
+##
+## @param x Input integer.
+## @param lo Lower bound.
+## @param hi Upper bound.
+## @return Integer clamped to [lo, hi].
+func clampI(x: int, lo: int, hi: int) -> int {
+    if x < lo { return lo }
+    if x > hi { return hi }
+    return x
+}
 
 ## Convert a decibel value to a linear amplitude multiplier.
 ##
@@ -32,6 +56,101 @@ func linearToDb(lin: float) -> float {
     v = abs(lin)
     if v < 1e-12 { return -240.0 }
     return 20.0 * math.log10(v)
+}
+
+## N-dimensional float64 tensor container matching up.num NdArray row-major layout.
+##
+## Enables seamless zero-dependency interoperability between AudioBuffer, Spectrogram,
+## and up.num numerical arrays using identical shape, strides, and flat data fields.
+class AudioArray {
+    shape: List<int>
+    strides: List<int>
+    data: List<float>
+
+    ## Construct an AudioArray from a shape and contiguous row-major float64 data.
+    ##
+    ## @param shape Dimension sizes from outermost to innermost axis.
+    ## @param data Flat row-major sample list matching the product of shape.
+    func init(shape: List<int>, data: List<float>) {
+        this.shape = shape.clone()
+        n = len(shape)
+        st = listFill(n, 1)
+        if n > 1 {
+            acc = 1
+            i = n - 1
+            while i >= 0 {
+                st[i] = acc
+                acc *= shape[i]
+                i -= 1
+            }
+        }
+        this.strides = st
+        this.data = data
+    }
+
+    ## Return the number of dimensions (rank) of this array.
+    ##
+    ## @return Number of axes in shape.
+    func ndim() -> int {
+        return len(this.shape)
+    }
+
+    ## Return the total number of scalar elements stored in this array.
+    ##
+    ## @return Element count.
+    func size() -> int {
+        return len(this.data)
+    }
+
+    ## Read a 2D element at (row, col) using row-major strides.
+    ##
+    ## @param row Zero-based row index.
+    ## @param col Zero-based column index.
+    ## @return Scalar float64 value at (row, col).
+    func at2d(row: int, col: int) -> float {
+        if len(this.shape) == 1 { return this.data[row] }
+        return this.data[row * this.strides[0] + col * this.strides[1]]
+    }
+
+    ## Return a reshaped AudioArray view sharing a cloned data buffer.
+    ##
+    ## @param newShape New dimension sizes whose product equals size().
+    ## @return Reshaped AudioArray.
+    func reshape(newShape: List<int>) -> AudioArray {
+        prod = 1
+        for i in range(len(newShape)) { prod *= newShape[i] }
+        if prod != len(this.data) {
+            throw Error("AudioArray.reshape: total element count mismatch")
+        }
+        return AudioArray(newShape, this.data.clone())
+    }
+}
+
+## ITU-R BS.1770-4 / EBU R128 loudness and true-peak measurement report.
+class LoudnessReport {
+    integratedLufs: float
+    shortTermMaxLufs: float
+    momentaryMaxLufs: float
+    truePeakDbfs: float
+    truePeakLinear: float
+    loudnessRangeLu: float
+
+    ## Construct a LoudnessReport with full EBU R128 loudness metrics.
+    ##
+    ## @param integratedLufs Gated integrated loudness in LUFS.
+    ## @param shortTermMaxLufs Maximum 3-second short-term loudness in LUFS.
+    ## @param momentaryMaxLufs Maximum 400 ms momentary loudness in LUFS.
+    ## @param truePeakDbfs 4x oversampled inter-sample true peak in dBTP.
+    ## @param truePeakLinear 4x oversampled linear true peak amplitude.
+    ## @param loudnessRangeLu EBU R128 loudness range (LRA) in LU.
+    func init(integratedLufs: float, shortTermMaxLufs: float, momentaryMaxLufs: float, truePeakDbfs: float, truePeakLinear: float, loudnessRangeLu: float) {
+        this.integratedLufs = integratedLufs
+        this.shortTermMaxLufs = shortTermMaxLufs
+        this.momentaryMaxLufs = momentaryMaxLufs
+        this.truePeakDbfs = truePeakDbfs
+        this.truePeakLinear = truePeakLinear
+        this.loudnessRangeLu = loudnessRangeLu
+    }
 }
 
 ## Interleaved multi-channel floating-point PCM audio buffer.
@@ -69,8 +188,8 @@ class AudioBuffer {
     ##
     ## Out of bounds coordinates return 0.0 without throwing.
     ##
-    ## @param frame Frame index starting at 0.
-    ## @param ch Channel index starting at 0.
+    ## @param frame Zero based frame index.
+    ## @param ch Zero based channel index.
     ## @return Sample amplitude at (frame, ch), or 0.0 if out of range.
     func get(frame: int, ch: int) -> float {
         if frame < 0 || frame >= this.frames || ch < 0 || ch >= this.channels { return 0.0 }
@@ -81,8 +200,8 @@ class AudioBuffer {
     ##
     ## Out of bounds writes are ignored safely.
     ##
-    ## @param frame Frame index starting at 0.
-    ## @param ch Channel index starting at 0.
+    ## @param frame Zero based frame index.
+    ## @param ch Zero based channel index.
     ## @param v New sample value.
     ## @return nil
     func set(frame: int, ch: int, v: float) -> nil {
@@ -117,9 +236,8 @@ class AudioBuffer {
     ##
     ## @param pan Stereo position clamped to [-1.0, 1.0] where -1.0 is left and 1.0 is right.
     ## @return Stereo AudioBuffer with equal power left and right gains.
-    func toStereo(pan: float) -> AudioBuffer {
-        # Equal-power stereo panning: pan in [-1.0 (left), +1.0 (right)]
-        p = clamp(pan, -1.0, 1.0)
+    func toStereo(pan: float = 0.0) -> AudioBuffer {
+        p = clampF(pan, -1.0, 1.0)
         ang = (p + 1.0) * 0.25 * AUDIO_PI
         gl = math.cos(ang)
         gr = math.sin(ang)
@@ -139,8 +257,8 @@ class AudioBuffer {
     ## @param endFrame Exclusive end frame index, clamped to [startFrame, frames].
     ## @return New AudioBuffer containing the sliced frame range.
     func slice(startFrame: int, endFrame: int) -> AudioBuffer {
-        s = clamp(startFrame, 0, this.frames)
-        e = clamp(endFrame, s, this.frames)
+        s = clampI(startFrame, 0, this.frames)
+        e = clampI(endFrame, s, this.frames)
         nf = e - s
         out = listFill(nf * this.channels, 0.0)
         for i in range(nf * this.channels) {
@@ -176,7 +294,7 @@ class AudioBuffer {
     ## @param offsetFrames Frame offset where other begins.
     ## @param gain Linear gain multiplier applied to other.
     ## @return New mixed AudioBuffer.
-    func mixAt(other: AudioBuffer, offsetFrames: int, gain: float) -> AudioBuffer {
+    func mixAt(other: AudioBuffer, offsetFrames: int = 0, gain: float = 1.0) -> AudioBuffer {
         ch = max(this.channels, other.channels)
         endF = max(this.frames, offsetFrames + other.frames)
         out = listFill(endF * ch, 0.0)
@@ -246,7 +364,7 @@ class AudioBuffer {
     ##
     ## @param targetPeak Desired peak linear amplitude (for example 0.95).
     ## @return Normalized AudioBuffer, or a clone if the buffer is silent.
-    func normalize(targetPeak: float) -> AudioBuffer {
+    func normalize(targetPeak: float = 0.95) -> AudioBuffer {
         pk = this.peak()
         if pk < 1e-12 { return this.clone() }
         return this.applyGain(targetPeak / pk)
@@ -318,7 +436,7 @@ class AudioBuffer {
     ##
     ## @param threshDb Silence threshold in dBFS (for example -50.0).
     ## @return Trimmed AudioBuffer, or an empty buffer if all frames are silent.
-    func trimSilence(threshDb: float) -> AudioBuffer {
+    func trimSilence(threshDb: float = -50.0) -> AudioBuffer {
         th = dbToLinear(threshDb)
         first = 0
         while first < this.frames {
@@ -349,7 +467,7 @@ class AudioBuffer {
     ## @param targetSr Target sampling rate in Hz.
     ## @param halfWidth Number of zero crossings on each side of the sinc kernel (for example 8).
     ## @return Resampled AudioBuffer at targetSr.
-    func resampleSinc(targetSr: int, halfWidth: int) -> AudioBuffer {
+    func resampleSinc(targetSr: int, halfWidth: int = 8) -> AudioBuffer {
         if targetSr == this.sampleRate || this.frames <= 1 { return this.clone() }
         hw = max(2, halfWidth)
         newFrames = int(round(float(this.frames) * float(targetSr) / float(this.sampleRate)))
@@ -393,39 +511,24 @@ class AudioBuffer {
     ##
     ## @param targetDb Target RMS loudness in dBFS (for example -16.0).
     ## @return Gain adjusted AudioBuffer, or a clone if the buffer is silent.
-    func normalizeRms(targetDb: float) -> AudioBuffer {
+    func normalizeRms(targetDb: float = -16.0) -> AudioBuffer {
         cur = this.rms()
         if cur < 1e-12 { return this.clone() }
         targetLin = dbToLinear(targetDb)
         return this.applyGain(targetLin / cur)
     }
 
-    ## Normalize the buffer to an integrated K weighted loudness target in LUFS.
+    ## Normalize the buffer to an integrated ITU-R BS.1770-4 / EBU R128 loudness target in LUFS.
     ##
-    ## Applies a first order highpass pre-weighting at 60 Hz to approximate ITU-R BS.1770
-    ## perceptual loudness before scaling the original signal cleanly.
+    ## Uses the two-stage K-weighting filter cascade (high-shelf head acoustics plus RLB
+    ## high-pass) and dual-threshold gating (-70 LUFS absolute, -10 LU relative).
     ##
     ## @param targetLufs Target integrated loudness in LUFS (for example -14.0).
     ## @return Loudness normalized AudioBuffer, or a clone if silent.
-    func normalizeLufs(targetLufs: float) -> AudioBuffer {
-        if this.frames == 0 { return this.clone() }
-        alpha = float(this.sampleRate) / (float(this.sampleRate) + AUDIO_TAU * 60.0)
-        sqSum = 0.0
-        for c in range(this.channels) {
-            prevX = 0.0
-            prevY = 0.0
-            for f in range(this.frames) {
-                x = this.samples[f * this.channels + c]
-                y = alpha * (prevY + x - prevX)
-                prevX = x
-                prevY = y
-                sqSum += y * y
-            }
-        }
-        meanSq = sqSum / float(max(1, this.frames))
-        if meanSq < 1e-12 { return this.clone() }
-        curLufs = -0.691 + 10.0 * math.log10(meanSq)
-        gainDb = targetLufs - curLufs
+    func normalizeLufs(targetLufs: float = -14.0) -> AudioBuffer {
+        rep = measureLoudness(this)
+        if rep.integratedLufs <= -120.0 { return this.clone() }
+        gainDb = targetLufs - rep.integratedLufs
         return this.applyGain(dbToLinear(gainDb))
     }
 
@@ -447,17 +550,432 @@ class AudioBuffer {
     ##
     ## @param position Pan position in [-1.0, 1.0] where -1.0 is hard left and 1.0 is hard right.
     ## @return Stereo AudioBuffer with constant power pan applied.
-    func pan(position: float) -> AudioBuffer {
+    func pan(position: float = 0.0) -> AudioBuffer {
         return this.toStereo(position)
     }
 }
 
-## Allocate a silent AudioBuffer filled with 0.0 samples for the given geometry.
+## Compute ITU-R BS.1770-4 K-weighting stage 1 (pre-filter high-shelf) biquad coefficients for any sample rate.
+##
+## @param sr Sampling rate in Hz.
+## @return Five normalized coefficients [b0, b1, b2, a1, a2].
+func bs1770Stage1Coeffs(sr: int) -> List<float> {
+    if sr == 48000 {
+        return [1.53512485958697, -2.69169618940638, 1.19839281085285, -1.69065929318241, 0.73248077421585]
+    }
+    f0 = 1681.974450955533
+    gDb = 3.999843853973347
+    q = 0.7071752369554196
+    k = math.tan(AUDIO_PI * f0 / float(sr))
+    vh = pow(10.0, gDb / 20.0)
+    vb = pow(vh, 0.4996667741545416)
+    a0 = 1.0 + k / q + k * k
+    b0 = (vh + vb * k / q + k * k) / a0
+    b1 = 2.0 * (k * k - vh) / a0
+    b2 = (vh - vb * k / q + k * k) / a0
+    a1 = 2.0 * (k * k - 1.0) / a0
+    a2 = (1.0 - k / q + k * k) / a0
+    return [b0, b1, b2, a1, a2]
+}
+
+## Compute ITU-R BS.1770-4 K-weighting stage 2 (RLB high-pass) biquad coefficients for any sample rate.
+##
+## @param sr Sampling rate in Hz.
+## @return Five normalized coefficients [b0, b1, b2, a1, a2].
+func bs1770Stage2Coeffs(sr: int) -> List<float> {
+    if sr == 48000 {
+        return [1.0, -2.0, 1.0, -1.99004745483398, 0.99007225036621]
+    }
+    f0 = 38.13547087602444
+    q = 0.5003270373238773
+    k = math.tan(AUDIO_PI * f0 / float(sr))
+    a0 = 1.0 + k / q + k * k
+    b0 = 1.0 / a0
+    b1 = -2.0 / a0
+    b2 = 1.0 / a0
+    a1 = 2.0 * (k * k - 1.0) / a0
+    a2 = (1.0 - k / q + k * k) / a0
+    return [b0, b1, b2, a1, a2]
+}
+
+## Measure 4x oversampled inter-sample true peak amplitude using a windowed-sinc interpolator.
+##
+## @param buf Input AudioBuffer.
+## @return Linear true-peak amplitude across all channels.
+func measureTruePeakLinear(buf: AudioBuffer) -> float {
+    mx = buf.peak()
+    if buf.frames < 4 { return mx }
+    # 4x polyphase windowed-sinc interpolation at fractional offsets 0.25, 0.50, 0.75
+    hw = 4
+    phases = [0.25, 0.5, 0.75]
+    # Precompute 3 x 8 phase kernels
+    kernels = List<List<float>>()
+    for pi in range(3) {
+        frac = phases[pi]
+        k = listFill(8, 0.0)
+        wSum = 0.0
+        for t in range(8) {
+            d = float(t - 3) - frac
+            sinc = 1.0
+            if abs(d) > 1e-9 { sinc = math.sin(AUDIO_PI * d) / (AUDIO_PI * d) }
+            win = 0.5 * (1.0 - math.cos(AUDIO_TAU * float(t + 1) / 9.0))
+            k[t] = sinc * win
+            wSum += k[t]
+        }
+        if abs(wSum) > 1e-9 {
+            for t in range(8) { k[t] /= wSum }
+        }
+        kernels.push(k)
+    }
+    ch = buf.channels
+    inS = buf.samples
+    for c in range(ch) {
+        for f in range(3, buf.frames - 4) {
+            for pi in range(3) {
+                k = kernels[pi]
+                acc = 0.0
+                for t in range(8) {
+                    acc += inS[(f - 3 + t) * ch + c] * k[t]
+                }
+                v = abs(acc)
+                if v > mx { mx = v }
+            }
+        }
+    }
+    return mx
+}
+
+## Measure full ITU-R BS.1770-4 / EBU R128 loudness (integrated, short-term, momentary, LRA, and true peak).
+##
+## Applies two-stage K-weighting (head acoustics high-shelf + RLB high-pass), computes
+## 400 ms momentary blocks at 100 ms hop and 3-second short-term blocks, and applies
+## BS.1770-4 dual gating (-70 LUFS absolute and -10 LU relative).
+##
+## @param buf Input AudioBuffer.
+## @return LoudnessReport containing integrated, short-term, momentary, LRA, and true-peak values.
+## @example
+## import up.audio
+## func main() {
+##     tone = oscSine(1000.0, 1.0, 48000, 0.5).toStereo(0.0)
+##     rep = measureLoudness(tone)
+##     print(formatFloat(rep.integratedLufs, 2), formatFloat(rep.truePeakDbfs, 2))
+## }
+func measureLoudness(buf: AudioBuffer) -> LoudnessReport {
+    tpLin = measureTruePeakLinear(buf)
+    tpDb = linearToDb(tpLin)
+    if buf.frames == 0 || buf.sampleRate <= 0 {
+        return LoudnessReport(-240.0, -240.0, -240.0, tpDb, tpLin, 0.0)
+    }
+    c1 = bs1770Stage1Coeffs(buf.sampleRate)
+    c2 = bs1770Stage2Coeffs(buf.sampleRate)
+    b10 = c1[0]; b11 = c1[1]; b12 = c1[2]; a11 = c1[3]; a12 = c1[4]
+    b20 = c2[0]; b21 = c2[1]; b22 = c2[2]; a21 = c2[3]; a22 = c2[4]
+
+    ch = buf.channels
+    frames = buf.frames
+    # Channel weights per ITU-R BS.1770-4 (1.0 for L/R/C, 1.41 for Ls/Rs in 5.1)
+    frameEnergy = listFill(frames, 0.0)
+    for c in range(ch) {
+        gW = 1.0
+        if ch >= 5 && (c == 3 || c == 4) { gW = 1.41 }
+        if ch >= 6 && c == 3 { gW = 0.0 } # LFE excluded
+        z1a = 0.0; z2a = 0.0
+        z1b = 0.0; z2b = 0.0
+        for f in range(frames) {
+            x = buf.samples[f * ch + c]
+            y1 = b10 * x + z1a
+            z1a = b11 * x - a11 * y1 + z2a
+            z2a = b12 * x - a12 * y1
+            y2 = b20 * y1 + z1b
+            z1b = b21 * y1 - a21 * y2 + z2b
+            z2b = b22 * y1 - a22 * y2
+            frameEnergy[f] += gW * y2 * y2
+        }
+    }
+
+    # Prefix sum for O(1) window mean energy queries
+    pref = listFill(frames + 1, 0.0)
+    for f in range(frames) {
+        pref[f + 1] = pref[f] + frameEnergy[f]
+    }
+
+    momWin = max(1, int(round(0.4 * float(buf.sampleRate))))
+    hop = max(1, int(round(0.1 * float(buf.sampleRate))))
+    stWin = max(1, int(round(3.0 * float(buf.sampleRate))))
+
+    # Momentary 400 ms blocks (75% overlap)
+    momEnergies = List<float>()
+    momMax = -240.0
+    if frames < momWin {
+        e = pref[frames] / float(frames)
+        momEnergies.push(e)
+        if e > 1e-12 {
+            momMax = -0.691 + 10.0 * math.log10(e)
+        }
+    } else {
+        pos = 0
+        while pos + momWin <= frames {
+            e = (pref[pos + momWin] - pref[pos]) / float(momWin)
+            momEnergies.push(e)
+            if e > 1e-12 {
+                l = -0.691 + 10.0 * math.log10(e)
+                if l > momMax { momMax = l }
+            }
+            pos += hop
+        }
+    }
+
+    # Short-term 3 s blocks
+    stLufsList = List<float>()
+    stMax = -240.0
+    if frames < stWin {
+        e = pref[frames] / float(frames)
+        if e > 1e-12 {
+            stMax = -0.691 + 10.0 * math.log10(e)
+            stLufsList.push(stMax)
+        }
+    } else {
+        pos = 0
+        while pos + stWin <= frames {
+            e = (pref[pos + stWin] - pref[pos]) / float(stWin)
+            if e > 1e-12 {
+                l = -0.691 + 10.0 * math.log10(e)
+                if l > stMax { stMax = l }
+                if l > -70.0 { stLufsList.push(l) }
+            }
+            pos += hop
+        }
+    }
+
+    # Step 1: Absolute gate at -70 LUFS
+    absSum = 0.0
+    absCnt = 0
+    for i in range(len(momEnergies)) {
+        e = momEnergies[i]
+        if e > 1e-12 {
+            l = -0.691 + 10.0 * math.log10(e)
+            if l > -70.0 {
+                absSum += e
+                absCnt += 1
+            }
+        }
+    }
+    if absCnt == 0 {
+        return LoudnessReport(-240.0, stMax, momMax, tpDb, tpLin, 0.0)
+    }
+    relThresh = -0.691 + 10.0 * math.log10(absSum / float(absCnt)) - 10.0
+
+    # Step 2: Relative gate at (ungated_mean - 10 LU)
+    relSum = 0.0
+    relCnt = 0
+    for i in range(len(momEnergies)) {
+        e = momEnergies[i]
+        if e > 1e-12 {
+            l = -0.691 + 10.0 * math.log10(e)
+            if l > -70.0 && l > relThresh {
+                relSum += e
+                relCnt += 1
+            }
+        }
+    }
+    integ = -240.0
+    if relCnt > 0 {
+        integ = -0.691 + 10.0 * math.log10(relSum / float(relCnt))
+    }
+
+    # Loudness Range (LRA): 95th percentile minus 10th percentile of gated short-term blocks
+    lra = 0.0
+    if len(stLufsList) >= 2 {
+        stLufsList.sort()
+        loIdx = int(floor(float(len(stLufsList) - 1) * 0.10))
+        hiIdx = int(floor(float(len(stLufsList) - 1) * 0.95))
+        lra = max(0.0, stLufsList[hiIdx] - stLufsList[loIdx])
+    }
+
+    return LoudnessReport(integ, stMax, momMax, tpDb, tpLin, lra)
+}
+
+## Compute the Signal-to-Noise Ratio (SNR) in decibels between a clean reference and a noisy buffer.
+##
+## @param clean Reference clean AudioBuffer.
+## @param noisy Degraded or reconstructed AudioBuffer.
+## @return SNR in dB (returns 240.0 when error energy is below 1e-18).
+func snrDb(clean: AudioBuffer, noisy: AudioBuffer) -> float {
+    n = min(len(clean.samples), len(noisy.samples))
+    if n == 0 { return 0.0 }
+    sigPow = 0.0
+    errPow = 0.0
+    for i in range(n) {
+        s = clean.samples[i]
+        e = s - noisy.samples[i]
+        sigPow += s * s
+        errPow += e * e
+    }
+    if errPow < 1e-18 { return 240.0 }
+    if sigPow < 1e-18 { return -240.0 }
+    return 10.0 * math.log10(sigPow / errPow)
+}
+
+## Estimate Total Harmonic Distortion (THD) as a percentage at a given fundamental frequency.
+##
+## Measures harmonic powers via Goertzel DFT evaluation at k * fundamentalHz for k = 1..harmonics.
+##
+## @param buf Input AudioBuffer.
+## @param fundamentalHz Fundamental tone frequency in Hz.
+## @param harmonics Highest harmonic order to include (default 5).
+## @return THD percentage (0.0 for a pure sine wave).
+func thdPercent(buf: AudioBuffer, fundamentalHz: float, harmonics: int = 5) -> float {
+    mono = buf.toMono()
+    n = mono.frames
+    if n < 16 || fundamentalHz <= 0.0 { return 0.0 }
+    fsr = float(buf.sampleRate)
+    # Apply Hann window for accurate tonal power estimation
+    winS = listFill(n, 0.0)
+    for i in range(n) {
+        w = 0.5 * (1.0 - math.cos(AUDIO_TAU * float(i) / float(n - 1)))
+        winS[i] = mono.samples[i] * w
+    }
+    fundPow = 0.0
+    harmPow = 0.0
+    maxH = max(2, harmonics)
+    for h in range(1, maxH + 1) {
+        fh = fundamentalHz * float(h)
+        if fh >= fsr * 0.49 { break }
+        omega = AUDIO_TAU * fh / fsr
+        re = 0.0
+        im = 0.0
+        for i in range(n) {
+            a = omega * float(i)
+            re += winS[i] * math.cos(a)
+            im -= winS[i] * math.sin(a)
+        }
+        pw = re * re + im * im
+        if h == 1 { fundPow = pw } else { harmPow += pw }
+    }
+    if fundPow < 1e-18 { return 0.0 }
+    return 100.0 * sqrt(harmPow / fundPow)
+}
+
+## Remove constant mean or linear trend from each channel (scipy.signal.detrend parity).
+##
+## @param buf Input AudioBuffer.
+## @param mode Detrend mode: "linear" (default) or "constant".
+## @return Detrended AudioBuffer.
+func detrend(buf: AudioBuffer, mode: str = "linear") -> AudioBuffer {
+    frames = buf.frames
+    ch = buf.channels
+    if frames <= 1 { return buf.clone() }
+    out = listFill(frames * ch, 0.0)
+    fn = float(frames)
+    meanX = 0.5 * float(frames - 1)
+    varX = 0.0
+    if mode != "constant" {
+        for f in range(frames) {
+            dx = float(f) - meanX
+            varX += dx * dx
+        }
+    }
+    for c in range(ch) {
+        meanY = 0.0
+        for f in range(frames) { meanY += buf.samples[f * ch + c] }
+        meanY /= fn
+        if mode == "constant" || varX < 1e-12 {
+            for f in range(frames) {
+                out[f * ch + c] = buf.samples[f * ch + c] - meanY
+            }
+        } else {
+            cov = 0.0
+            for f in range(frames) {
+                cov += (float(f) - meanX) * (buf.samples[f * ch + c] - meanY)
+            }
+            slope = cov / varX
+            intercept = meanY - slope * meanX
+            for f in range(frames) {
+                out[f * ch + c] = buf.samples[f * ch + c] - (intercept + slope * float(f))
+            }
+        }
+    }
+    return AudioBuffer(frames, ch, buf.sampleRate, out)
+}
+
+## Decimate an AudioBuffer by an integer factor after anti-aliasing lowpass filtering (scipy.signal.decimate parity).
+##
+## @param buf Input AudioBuffer.
+## @param factor Integer downsampling factor (>= 2).
+## @return Decimated AudioBuffer at sampleRate / factor.
+func decimate(buf: AudioBuffer, factor: int) -> AudioBuffer {
+    q = max(1, factor)
+    if q == 1 || buf.frames <= 1 { return buf.clone() }
+    targetSr = max(1, buf.sampleRate / q)
+    return buf.resampleSinc(targetSr, 8)
+}
+
+## Resample an AudioBuffer by a rational up/down ratio using polyphase windowed-sinc interpolation (scipy.signal.resample_poly parity).
+##
+## @param buf Input AudioBuffer.
+## @param upFactor Integer upsampling factor (>= 1).
+## @param downFactor Integer downsampling factor (>= 1).
+## @return Resampled AudioBuffer at sampleRate * upFactor / downFactor.
+func resamplePoly(buf: AudioBuffer, upFactor: int, downFactor: int) -> AudioBuffer {
+    u = max(1, upFactor)
+    d = max(1, downFactor)
+    if u == d || buf.frames <= 1 { return buf.clone() }
+    targetSr = max(1, int(round(float(buf.sampleRate) * float(u) / float(d))))
+    return buf.resampleSinc(targetSr, 10)
+}
+
+## Compute the unbiased time-domain autocorrelation sequence of an AudioBuffer.
+##
+## @param buf Input AudioBuffer (downmixed to mono).
+## @param maxLag Maximum lag in samples (0 defaults to min(frames, 1024)).
+## @return List of autocorrelation values for lags 0..maxLag-1.
+func autocorrelate(buf: AudioBuffer, maxLag: int = 0) -> List<float> {
+    mono = buf.toMono()
+    n = mono.frames
+    lags = maxLag
+    if lags <= 0 || lags > n { lags = min(n, 1024) }
+    out = listFill(lags, 0.0)
+    for lag in range(lags) {
+        acc = 0.0
+        lim = n - lag
+        for i in range(lim) {
+            acc += mono.samples[i] * mono.samples[i + lag]
+        }
+        if lim > 0 { out[lag] = acc / float(lim) }
+    }
+    return out
+}
+
+## Compute the cross-correlation sequence between two AudioBuffers across non-negative lags.
+##
+## @param a Reference AudioBuffer.
+## @param b Target AudioBuffer shifted relative to a.
+## @param maxLag Maximum lag in samples (0 defaults to min(a.frames, b.frames, 1024)).
+## @return List of cross-correlation values for lags 0..maxLag-1.
+func crossCorrelate(a: AudioBuffer, b: AudioBuffer, maxLag: int = 0) -> List<float> {
+    ma = a.toMono()
+    mb = b.toMono()
+    n = min(ma.frames, mb.frames)
+    lags = maxLag
+    if lags <= 0 || lags > n { lags = min(n, 1024) }
+    out = listFill(lags, 0.0)
+    for lag in range(lags) {
+        acc = 0.0
+        lim = n - lag
+        for i in range(lim) {
+            acc += ma.samples[i] * mb.samples[i + lag]
+        }
+        if lim > 0 { out[lag] = acc / float(lim) }
+    }
+    return out
+}
+
+## Allocate a silent zero filled AudioBuffer with the given geometry.
 ##
 ## @param frames Number of frames to allocate.
 ## @param channels Number of interleaved channels.
 ## @param sampleRate Sampling rate in Hz.
-## @return Silent AudioBuffer initialized to 0.0.
+## @return Zero initialized AudioBuffer.
 ## @example
 ## import up.audio
 ## func main() {
@@ -473,7 +991,7 @@ func audioNew(frames: int, channels: int, sampleRate: int) -> AudioBuffer {
 ## @param samples Mono sample list.
 ## @param sampleRate Sampling rate in Hz.
 ## @return Single channel AudioBuffer.
-func audioFromMono(samples: List<float>, sampleRate: int) -> AudioBuffer {
+func audioFromMono(samples: List<float>, sampleRate: int = 48000) -> AudioBuffer {
     return AudioBuffer(len(samples), 1, sampleRate, samples.clone())
 }
 
@@ -482,7 +1000,7 @@ func audioFromMono(samples: List<float>, sampleRate: int) -> AudioBuffer {
 ## @param buf Input AudioBuffer.
 ## @param panPos Pan position in [-1.0, 1.0].
 ## @return Stereo AudioBuffer.
-func monoToStereo(buf: AudioBuffer, panPos: float) -> AudioBuffer {
+func monoToStereo(buf: AudioBuffer, panPos: float = 0.0) -> AudioBuffer {
     return buf.toStereo(panPos)
 }
 
@@ -499,7 +1017,7 @@ func stereoToMono(buf: AudioBuffer) -> AudioBuffer {
 ## @param buf Input AudioBuffer.
 ## @param targetPeak Target peak amplitude in (0.0, 1.0].
 ## @return Peak normalized AudioBuffer.
-func normalizePeak(buf: AudioBuffer, targetPeak: float) -> AudioBuffer {
+func normalizePeak(buf: AudioBuffer, targetPeak: float = 0.95) -> AudioBuffer {
     return buf.normalize(targetPeak)
 }
 
@@ -510,4 +1028,84 @@ func normalizePeak(buf: AudioBuffer, targetPeak: float) -> AudioBuffer {
 ## @return Resampled AudioBuffer at targetSr.
 func resample(buf: AudioBuffer, targetSr: int) -> AudioBuffer {
     return buf.resampleSinc(targetSr, 8)
+}
+
+# ==================== Core Type Receiver Extensions ====================
+
+## Convert a float sample list directly into an AudioBuffer via a receiver extension.
+##
+## @param sampleRate Sampling rate in Hz (default 48000).
+## @param channels Number of interleaved channels (default 1).
+## @return AudioBuffer wrapping the cloned samples.
+## @example
+## import up.audio
+## func main() {
+##     buf = [0.0, 0.5, 1.0, 0.5, 0.0, -0.5].toAudio(sampleRate = 48000)
+##     print(buf.frames, buf.sampleRate)
+## }
+func List<float>.toAudio(sampleRate: int = 48000, channels: int = 1) -> AudioBuffer {
+    ch = max(1, channels)
+    nf = len(it) / ch
+    return AudioBuffer(nf, ch, sampleRate, it.clone())
+}
+
+## Convert an AudioBuffer into an up.num-compatible AudioArray of shape [frames, channels].
+##
+## @return AudioArray with shape [frames] for mono or [frames, channels] for multi-channel audio.
+func AudioBuffer.toNdArray() -> AudioArray {
+    if it.channels == 1 {
+        return AudioArray([it.frames], it.samples.clone())
+    }
+    return AudioArray([it.frames, it.channels], it.samples.clone())
+}
+
+## Convert an up.num-compatible AudioArray back into an AudioBuffer.
+##
+## @param sampleRate Sampling rate in Hz (default 48000).
+## @return AudioBuffer matching the array dimensions.
+func AudioArray.toAudio(sampleRate: int = 48000) -> AudioBuffer {
+    if len(it.shape) == 1 {
+        return AudioBuffer(it.shape[0], 1, sampleRate, it.data.clone())
+    }
+    if len(it.shape) >= 2 {
+        return AudioBuffer(it.shape[0], max(1, it.shape[1]), sampleRate, it.data.clone())
+    }
+    return audioNew(0, 1, sampleRate)
+}
+
+## Measure full ITU-R BS.1770-4 / EBU R128 loudness metrics on an AudioBuffer.
+##
+## @return LoudnessReport with integrated, short-term, momentary, LRA, and true-peak dBTP.
+func AudioBuffer.measureLoudness() -> LoudnessReport {
+    return measureLoudness(it)
+}
+
+## Return the integrated ITU-R BS.1770-4 loudness of an AudioBuffer in LUFS.
+##
+## @return Integrated gated loudness in LUFS.
+func AudioBuffer.lufs() -> float {
+    return measureLoudness(it).integratedLufs
+}
+
+## Return the 4x oversampled inter-sample true peak of an AudioBuffer in dBTP.
+##
+## @return True peak in dBTP.
+func AudioBuffer.truePeakDb() -> float {
+    return linearToDb(measureTruePeakLinear(it))
+}
+
+## Multiply all samples in an AudioBuffer by a linear gain factor and return a new AudioBuffer.
+##
+## @param factor Linear gain multiplier.
+## @return Gain-scaled AudioBuffer.
+func AudioBuffer.gain(factor: float) -> AudioBuffer {
+    return it.applyGain(factor)
+}
+
+## Adjust an AudioBuffer level by gainDb decibels and return a new AudioBuffer.
+##
+## @param db Gain adjustment in decibels.
+## @return Gain-adjusted AudioBuffer.
+func AudioBuffer.gainDb(db: float) -> AudioBuffer {
+    return it.applyGain(dbToLinear(db))
 }

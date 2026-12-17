@@ -1,0 +1,806 @@
+# up.audio: Music Information Retrieval (MIR), Constant-Q, Chroma, HPSS, Phase Vocoder, Beat Tracking, YIN/pYIN, and VAD
+
+import math
+import AudioBuffer, AUDIO_PI, AUDIO_TAU, clampF, linearToDb from buffer
+import Spectrogram, stft, istft, windowHann, onsetStrength, detectOnsets, pitchEstimateYin, zeroCrossingRate from dsp
+
+## Pair of harmonic and percussive AudioBuffers returned by hpss().
+class HpssResult {
+    harmonic: AudioBuffer
+    percussive: AudioBuffer
+
+    ## Construct an HpssResult from separated harmonic and percussive buffers.
+    ##
+    ## @param harmonic Sustained tonal component buffer.
+    ## @param percussive Transient percussive component buffer.
+    func init(harmonic: AudioBuffer, percussive: AudioBuffer) {
+        this.harmonic = harmonic
+        this.percussive = percussive
+    }
+}
+
+## Estimated tempo and beat timestamps returned by beatTrack().
+class BeatResult {
+    bpm: float
+    beatTimesSec: List<float>
+    beatFrames: List<int>
+
+    ## Construct a BeatResult.
+    ##
+    ## @param bpm Estimated tempo in beats per minute.
+    ## @param beatTimesSec Beat onset timestamps in seconds.
+    ## @param beatFrames Beat onset STFT frame indices.
+    func init(bpm: float, beatTimesSec: List<float>, beatFrames: List<int>) {
+        this.bpm = bpm
+        this.beatTimesSec = beatTimesSec
+        this.beatFrames = beatFrames
+    }
+}
+
+## Frame-by-frame pitch contour and voicing confidence returned by yin() and pyin().
+class PitchTrack {
+    f0Hz: List<float>
+    voiced: List<bool>
+    voicedProb: List<float>
+    sampleRate: int
+    hopSize: int
+
+    ## Construct a PitchTrack.
+    ##
+    ## @param f0Hz Per-frame fundamental frequency in Hz (0.0 when unvoiced).
+    ## @param voiced Per-frame boolean voicing decision.
+    ## @param voicedProb Per-frame voicing probability in [0.0, 1.0].
+    ## @param sampleRate Audio sample rate in Hz.
+    ## @param hopSize Frame hop stride in samples.
+    func init(f0Hz: List<float>, voiced: List<bool>, voicedProb: List<float>, sampleRate: int, hopSize: int) {
+        this.f0Hz = f0Hz
+        this.voiced = voiced
+        this.voicedProb = voicedProb
+        this.sampleRate = sampleRate
+        this.hopSize = hopSize
+    }
+}
+
+## Sample-index interval [startFrame, endFrame) returned by splitSilence().
+class AudioInterval {
+    startFrame: int
+    endFrame: int
+
+    ## Construct an AudioInterval.
+    ##
+    ## @param startFrame Inclusive start sample frame.
+    ## @param endFrame Exclusive end sample frame.
+    func init(startFrame: int, endFrame: int) {
+        this.startFrame = startFrame
+        this.endFrame = endFrame
+    }
+}
+
+## Compute the Constant-Q Transform (CQT) magnitude spectrogram with logarithmically spaced frequency bins.
+##
+## @param buf Input AudioBuffer (mixed to mono if multi-channel).
+## @param hopSize Frame hop stride in samples (default 512).
+## @param fMin Lowest bin frequency in Hz (default 32.703 for C1).
+## @param nBins Total number of logarithmically spaced bins (default 60, 5 octaves).
+## @param binsPerOctave Number of bins per octave (default 12 for semitone resolution).
+## @return Spectrogram whose bins correspond to Constant-Q frequencies.
+func cqt(buf: AudioBuffer, hopSize: int = 512, fMin: float = 32.70319566, nBins: int = 60, binsPerOctave: int = 12) -> Spectrogram {
+    mono = buf.toMono()
+    sr = float(mono.sampleRate)
+    hop = max(1, hopSize)
+    bpo = max(1, binsPerOctave)
+    bins = max(1, nBins)
+    nFrames = max(1, mono.frames / hop)
+    q = 1.0 / (math.pow(2.0, 1.0 / float(bpo)) - 1.0)
+    mag = listFill(nFrames * bins, 0.0)
+
+    for b in range(bins) {
+        fk = fMin * math.pow(2.0, float(b) / float(bpo))
+        if fk >= sr * 0.49 { continue }
+        nk = int(math.floor(sr * q / fk))
+        nk = max(8, min(nk, min(mono.frames, 4096)))
+        halfNk = nk / 2
+        wCos = listFill(nk, 0.0)
+        wSin = listFill(nk, 0.0)
+        invNk = 1.0 / float(nk)
+        for n in range(nk) {
+            win = 0.5 * (1.0 - math.cos(AUDIO_TAU * float(n) / float(nk - 1))) * invNk
+            ang = AUDIO_TAU * q * float(n) * invNk
+            wCos[n] = win * math.cos(ang)
+            wSin[n] = -win * math.sin(ang)
+        }
+        for fi in range(nFrames) {
+            center = fi * hop
+            start = center - halfNk
+            re = 0.0
+            im = 0.0
+            for n in range(nk) {
+                idx = start + n
+                if idx >= 0 && idx < mono.frames {
+                    s = mono.samples[idx]
+                    re += s * wCos[n]
+                    im += s * wSin[n]
+                }
+            }
+            mag[fi * bins + b] = math.sqrt(re * re + im * im)
+        }
+    }
+    return Spectrogram(nFrames, bins, mono.sampleRate, hop * 2, hop, mag)
+}
+
+## Compute a normalized 12-class (or nChroma-class) pitch chromagram from an STFT magnitude spectrogram.
+##
+## @param buf Input AudioBuffer.
+## @param nFft FFT window length (default 2048).
+## @param hopSize Frame hop stride (default 512).
+## @param nChroma Number of pitch classes per octave (default 12).
+## @return Spectrogram with bins = nChroma normalized per frame.
+func chromaStft(buf: AudioBuffer, nFft: int = 2048, hopSize: int = 512, nChroma: int = 12) -> Spectrogram {
+    sp = stft(buf, nFft, hopSize)
+    nc = max(1, nChroma)
+    out = listFill(sp.frames * nc, 0.0)
+    sr = float(sp.sampleRate)
+    log2 = math.log(2.0)
+    for fi in range(sp.frames) {
+        sBase = fi * sp.bins
+        oBase = fi * nc
+        for b in range(1, sp.bins) {
+            f = float(b) * sr / float(nFft)
+            if f < 27.5 { continue }
+            midi = 69.0 + 12.0 * (math.log(f / 440.0) / log2)
+            pc = int(math.floor(midi + 0.5)) % nc
+            if pc < 0 { pc += nc }
+            v = sp.mag[sBase + b]
+            out[oBase + pc] += v * v
+        }
+        # L2 normalize each chroma frame
+        normSq = 0.0
+        for c in range(nc) {
+            v = out[oBase + c]
+            normSq += v * v
+        }
+        norm = math.sqrt(normSq)
+        if norm > 1e-12 {
+            for c in range(nc) { out[oBase + c] = out[oBase + c] / norm }
+        }
+    }
+    return Spectrogram(sp.frames, nc, sp.sampleRate, nFft, hopSize, out)
+}
+
+## Compute p-norm spectral bandwidth in Hz around the spectral centroid.
+##
+## @param buf Input AudioBuffer.
+## @param nFft FFT window length (default 1024).
+## @param p Norm order (default 2.0).
+## @return Mean spectral bandwidth in Hz across frames.
+func spectralBandwidth(buf: AudioBuffer, nFft: int = 1024, p: float = 2.0) -> float {
+    sp = stft(buf, nFft, nFft / 2)
+    sr = float(sp.sampleRate)
+    invN = sr / float(nFft)
+    totalBw = 0.0
+    for fi in range(sp.frames) {
+        base = fi * sp.bins
+        wSum = 0.0
+        fSum = 0.0
+        for b in range(sp.bins) {
+            m = sp.mag[base + b]
+            wSum += m
+            fSum += m * float(b) * invN
+        }
+        if wSum <= 1e-12 { continue }
+        cent = fSum / wSum
+        devSum = 0.0
+        for b in range(sp.bins) {
+            m = sp.mag[base + b]
+            d = abs(float(b) * invN - cent)
+            devSum += m * math.pow(d, p)
+        }
+        totalBw += math.pow(devSum / wSum, 1.0 / p)
+    }
+    if sp.frames == 0 { return 0.0 }
+    return totalBw / float(sp.frames)
+}
+
+## Compute spectral flatness (Wiener entropy: ratio of geometric mean to arithmetic mean of power spectrum).
+##
+## Values near 1.0 indicate noise-like spectra; values near 0.0 indicate tonal sinusoidal spectra.
+##
+## @param buf Input AudioBuffer.
+## @param nFft FFT window length (default 1024).
+## @return Mean spectral flatness in [0.0, 1.0].
+func spectralFlatness(buf: AudioBuffer, nFft: int = 1024) -> float {
+    sp = stft(buf, nFft, nFft / 2)
+    if sp.frames == 0 || sp.bins == 0 { return 0.0 }
+    acc = 0.0
+    for fi in range(sp.frames) {
+        base = fi * sp.bins
+        logSum = 0.0
+        linSum = 0.0
+        for b in range(sp.bins) {
+            pw = sp.mag[base + b] * sp.mag[base + b] + 1e-12
+            logSum += math.log(pw)
+            linSum += pw
+        }
+        gMean = math.exp(logSum / float(sp.bins))
+        aMean = linSum / float(sp.bins)
+        if aMean > 1e-15 { acc += gMean / aMean }
+    }
+    return acc / float(sp.frames)
+}
+
+## Compute multi-band octave spectral contrast (peak minus valley log energy per octave band).
+##
+## @param buf Input AudioBuffer.
+## @param nFft FFT window length (default 1024).
+## @param hopSize Frame hop stride (default 256).
+## @param nBands Number of octave sub-bands (default 6).
+## @param fMin Lowest octave cutoff frequency in Hz (default 200.0).
+## @return Matrix of shape [frames][nBands + 1] holding contrast values in dB.
+func spectralContrast(buf: AudioBuffer, nFft: int = 1024, hopSize: int = 256, nBands: int = 6, fMin: float = 200.0) -> List<List<float>> {
+    sp = stft(buf, nFft, hopSize)
+    sr = float(sp.sampleRate)
+    nb = max(1, nBands)
+    edges = listFill(nb + 2, 0)
+    edges[0] = 0
+    for k in range(1, nb + 1) {
+        f = fMin * math.pow(2.0, float(k - 1))
+        edges[k] = max(1, min(sp.bins - 1, int(math.floor(f * float(nFft) / sr))))
+    }
+    edges[nb + 1] = sp.bins
+    out = List<List<float>>()
+    for fi in range(sp.frames) {
+        base = fi * sp.bins
+        row = listFill(nb + 1, 0.0)
+        for band in range(nb + 1) {
+            lo = edges[band]
+            hi = max(lo + 1, edges[band + 1])
+            vals = List<float>()
+            for b in range(lo, min(hi, sp.bins)) {
+                vals.push(sp.mag[base + b])
+            }
+            # Simple insertion sort on small band slice
+            nv = len(vals)
+            for i in range(1, nv) {
+                key = vals[i]
+                j = i - 1
+                while j >= 0 && vals[j] > key {
+                    vals[j + 1] = vals[j]
+                    j -= 1
+                }
+                vals[j + 1] = key
+            }
+            if nv > 0 {
+                q = max(1, nv / 5)
+                vMean = 0.0
+                pMean = 0.0
+                for i in range(q) {
+                    vMean += vals[i]
+                    pMean += vals[nv - 1 - i]
+                }
+                vMean = vMean / float(q) + 1e-6
+                pMean = pMean / float(q) + 1e-6
+                row[band] = 20.0 * math.log10(pMean / vMean)
+            }
+        }
+        out.push(row)
+    }
+    return out
+}
+
+## Detect musical onset timestamps in seconds (librosa-compatible alias over detectOnsets).
+##
+## @param buf Input AudioBuffer.
+## @param nFft FFT window size (default 1024).
+## @param hopSize Hop stride in samples (default 256).
+## @param threshold Relative onset peak threshold in [0.0, 1.0] (default 0.3).
+## @return List of detected onset timestamps in seconds.
+func onsetDetect(buf: AudioBuffer, nFft: int = 1024, hopSize: int = 256, threshold: float = 0.3) -> List<float> {
+    return detectOnsets(buf, nFft, hopSize, threshold)
+}
+
+## Estimate global musical tempo in BPM via onset-strength autocorrelation with Gaussian tempo prior.
+##
+## @param buf Input AudioBuffer.
+## @param nFft FFT window length (default 1024).
+## @param hopSize Hop stride in samples (default 256).
+## @param minBpm Minimum candidate tempo in BPM (default 60.0).
+## @param maxBpm Maximum candidate tempo in BPM (default 180.0).
+## @return Estimated tempo in beats per minute (BPM).
+func tempo(buf: AudioBuffer, nFft: int = 1024, hopSize: int = 256, minBpm: float = 60.0, maxBpm: float = 180.0) -> float {
+    env = onsetStrength(buf, nFft, hopSize)
+    n = len(env)
+    if n < 8 { return 120.0 }
+    fps = float(buf.sampleRate) / float(max(1, hopSize))
+    minLag = max(1, int(math.floor(fps * 60.0 / max(20.0, maxBpm))))
+    maxLag = min(n - 1, int(math.ceil(fps * 60.0 / max(20.0, minBpm))))
+    if maxLag <= minLag { return 120.0 }
+
+    bestLag = minLag
+    bestScore = -1.0
+    for lag in range(minLag, maxLag + 1) {
+        ac = 0.0
+        cnt = n - lag
+        for i in range(cnt) { ac += env[i] * env[i + lag] }
+        bpm = fps * 60.0 / float(lag)
+        # Mild log-normal prior centered at 120 BPM
+        z = math.log(bpm / 120.0) / 0.7
+        prior = math.exp(-0.5 * z * z)
+        score = (ac / float(max(1, cnt))) * prior
+        if score > bestScore {
+            bestScore = score
+            bestLag = lag
+        }
+    }
+    return fps * 60.0 / float(bestLag)
+}
+
+## Estimate tempo and track beat locations using Ellis dynamic programming over onset strength.
+##
+## @param buf Input AudioBuffer.
+## @param nFft FFT window length (default 1024).
+## @param hopSize Hop stride in samples (default 256).
+## @param minBpm Minimum tempo in BPM (default 60.0).
+## @param maxBpm Maximum tempo in BPM (default 180.0).
+## @return BeatResult containing BPM, beat times in seconds, and beat frame indices.
+func beatTrack(buf: AudioBuffer, nFft: int = 1024, hopSize: int = 256, minBpm: float = 60.0, maxBpm: float = 180.0) -> BeatResult {
+    bpm = tempo(buf, nFft, hopSize, minBpm, maxBpm)
+    env = onsetStrength(buf, nFft, hopSize)
+    n = len(env)
+    if n < 4 { return BeatResult(bpm, List<float>(), List<int>()) }
+    fps = float(buf.sampleRate) / float(max(1, hopSize))
+    period = max(2.0, fps * 60.0 / max(20.0, bpm))
+    loOff = max(1, int(math.floor(period * 0.5)))
+    hiOff = min(n - 1, int(math.ceil(period * 2.0)))
+
+    score = listFill(n, 0.0)
+    back = listFill(n, -1)
+    tightness = 100.0
+    for t in range(n) {
+        bestPrev = -1
+        bestVal = 0.0
+        for p in range(loOff, hiOff + 1) {
+            prev = t - p
+            if prev < 0 { break }
+            lr = math.log(float(p) / period)
+            pen = -tightness * lr * lr
+            cand = score[prev] + pen
+            if bestPrev < 0 || cand > bestVal {
+                bestVal = cand
+                bestPrev = prev
+            }
+        }
+        score[t] = env[t] + bestVal
+        back[t] = bestPrev
+    }
+    # Backtrack from highest-scoring end frame
+    bestEnd = n - 1
+    for t in range(max(0, n - hiOff), n) {
+        if score[t] > score[bestEnd] { bestEnd = t }
+    }
+    revFrames = List<int>()
+    cur = bestEnd
+    while cur >= 0 {
+        revFrames.push(cur)
+        cur = back[cur]
+    }
+    frames = List<int>()
+    times = List<float>()
+    idx = len(revFrames) - 1
+    while idx >= 0 {
+        f = revFrames[idx]
+        frames.push(f)
+        times.push(float(f * hopSize) / float(buf.sampleRate))
+        idx -= 1
+    }
+    return BeatResult(bpm, times, frames)
+}
+
+## Compute the median value of a small float list via insertion sort.
+##
+## @param vals Input list of floats.
+## @return Median value.
+func medianFloat(vals: List<float>) -> float {
+    n = len(vals)
+    if n == 0 { return 0.0 }
+    for i in range(1, n) {
+        key = vals[i]
+        j = i - 1
+        while j >= 0 && vals[j] > key {
+            vals[j + 1] = vals[j]
+            j -= 1
+        }
+        vals[j + 1] = key
+    }
+    return vals[n / 2]
+}
+
+## Separate an AudioBuffer into harmonic (sustained) and percussive (transient) components via FitzGerald median-filter HPSS.
+##
+## @param buf Input AudioBuffer.
+## @param nFft STFT window length (default 1024).
+## @param hopSize STFT hop stride (default 256).
+## @param kernelSize Odd median filter length along time and frequency axes (default 17).
+## @param power Wiener soft-mask power exponent (default 2.0).
+## @return HpssResult containing harmonic and percussive AudioBuffers.
+func hpss(buf: AudioBuffer, nFft: int = 1024, hopSize: int = 256, kernelSize: int = 17, power: float = 2.0) -> HpssResult {
+    sp = stft(buf, nFft, hopSize)
+    nf = sp.frames
+    nb = sp.bins
+    total = nf * nb
+    halfK = max(1, kernelSize / 2)
+    hMag = listFill(total, 0.0)
+    pMag = listFill(total, 0.0)
+
+    # Horizontal (time) median filter -> harmonic estimate
+    for b in range(nb) {
+        for fi in range(nf) {
+            win = List<float>()
+            lo = max(0, fi - halfK)
+            hi = min(nf, fi + halfK + 1)
+            for k in range(lo, hi) { win.push(sp.mag[k * nb + b]) }
+            hMag[fi * nb + b] = medianFloat(win)
+        }
+    }
+    # Vertical (frequency) median filter -> percussive estimate
+    for fi in range(nf) {
+        base = fi * nb
+        for b in range(nb) {
+            win = List<float>()
+            lo = max(0, b - halfK)
+            hi = min(nb, b + halfK + 1)
+            for k in range(lo, hi) { win.push(sp.mag[base + k]) }
+            pMag[base + b] = medianFloat(win)
+        }
+    }
+
+    hRe = listFill(total, 0.0)
+    hIm = listFill(total, 0.0)
+    pRe = listFill(total, 0.0)
+    pIm = listFill(total, 0.0)
+    hOutM = listFill(total, 0.0)
+    pOutM = listFill(total, 0.0)
+    for i in range(total) {
+        hp = math.pow(hMag[i] + 1e-12, power)
+        pp = math.pow(pMag[i] + 1e-12, power)
+        mh = hp / (hp + pp)
+        mp = 1.0 - mh
+        hRe[i] = sp.re[i] * mh
+        hIm[i] = sp.im[i] * mh
+        pRe[i] = sp.re[i] * mp
+        pIm[i] = sp.im[i] * mp
+        hOutM[i] = sp.mag[i] * mh
+        pOutM[i] = sp.mag[i] * mp
+    }
+    hSpec = Spectrogram(nf, nb, sp.sampleRate, nFft, hopSize, hOutM)
+    hSpec.re = hRe; hSpec.im = hIm
+    pSpec = Spectrogram(nf, nb, sp.sampleRate, nFft, hopSize, pOutM)
+    pSpec.re = pRe; pSpec.im = pIm
+    return HpssResult(istft(hSpec, hopSize), istft(pSpec, hopSize))
+}
+
+## Time-stretch an AudioBuffer without changing pitch using a phase vocoder.
+##
+## Rate > 1.0 speeds up playback (shorter duration); rate < 1.0 slows down playback (longer duration).
+##
+## @param buf Input AudioBuffer.
+## @param rate Speed multiplier (> 0.1, e.g. 1.25 faster or 0.75 slower).
+## @param nFft STFT window length (default 1024).
+## @param hopSize Analysis and synthesis hop stride (default 256).
+## @return Time-stretched mono AudioBuffer.
+func timeStretch(buf: AudioBuffer, rate: float, nFft: int = 1024, hopSize: int = 256) -> AudioBuffer {
+    r = clampF(rate, 0.1, 8.0)
+    sp = stft(buf, nFft, hopSize)
+    nf = sp.frames
+    nb = sp.bins
+    if nf < 2 { return buf.toMono() }
+    outFrames = max(2, int(math.floor(float(nf) / r)))
+    outRe = listFill(outFrames * nb, 0.0)
+    outIm = listFill(outFrames * nb, 0.0)
+    outMag = listFill(outFrames * nb, 0.0)
+    phaseAcc = listFill(nb, 0.0)
+    omegaStep = AUDIO_TAU * float(hopSize) / float(nFft)
+
+    # Seed initial phases from frame 0
+    for b in range(nb) {
+        phaseAcc[b] = math.atan2(sp.im[b], sp.re[b])
+    }
+
+    for of in range(outFrames) {
+        t = float(of) * r
+        f0 = int(math.floor(t))
+        if f0 >= nf - 1 { f0 = nf - 2 }
+        f1 = f0 + 1
+        alpha = clampF(t - float(f0), 0.0, 1.0)
+        b0 = f0 * nb
+        b1 = f1 * nb
+        oBase = of * nb
+        for b in range(nb) {
+            m = sp.mag[b0 + b] * (1.0 - alpha) + sp.mag[b1 + b] * alpha
+            p0 = math.atan2(sp.im[b0 + b], sp.re[b0 + b])
+            p1 = math.atan2(sp.im[b1 + b], sp.re[b1 + b])
+            expStep = omegaStep * float(b)
+            dp = p1 - p0 - expStep
+            # Wrap dp into [-pi, pi]
+            dp = dp - AUDIO_TAU * math.floor((dp + AUDIO_PI) / AUDIO_TAU)
+            if of > 0 {
+                phaseAcc[b] += expStep + dp
+            }
+            outMag[oBase + b] = m
+            outRe[oBase + b] = m * math.cos(phaseAcc[b])
+            outIm[oBase + b] = m * math.sin(phaseAcc[b])
+        }
+    }
+    outSpec = Spectrogram(outFrames, nb, sp.sampleRate, nFft, hopSize, outMag)
+    outSpec.re = outRe; outSpec.im = outIm
+    return istft(outSpec, hopSize)
+}
+
+## Pitch-shift an AudioBuffer by semitones while preserving original duration using phase vocoder + resampling.
+##
+## @param buf Input AudioBuffer.
+## @param semitones Pitch shift in semitones (positive shifts up, negative shifts down).
+## @param nFft STFT window length (default 1024).
+## @param hopSize Hop stride in samples (default 256).
+## @return Pitch-shifted mono AudioBuffer matching buf.frames.
+func pitchShift(buf: AudioBuffer, semitones: float, nFft: int = 1024, hopSize: int = 256) -> AudioBuffer {
+    if abs(semitones) < 1e-6 { return buf.toMono() }
+    factor = math.pow(2.0, semitones / 12.0)
+    # Time-stretch by 1 / factor, then resample back to original frame count
+    stretched = timeStretch(buf, 1.0 / factor, nFft, hopSize)
+    targetFrames = buf.frames
+    if stretched.frames < 2 || targetFrames == 0 { return buf.toMono() }
+    out = listFill(targetFrames, 0.0)
+    scale = float(stretched.frames - 1) / float(max(1, targetFrames - 1))
+    for i in range(targetFrames) {
+        pos = float(i) * scale
+        idx = int(math.floor(pos))
+        if idx >= stretched.frames - 1 {
+            out[i] = stretched.samples[stretched.frames - 1]
+        } else {
+            frac = pos - float(idx)
+            out[i] = stretched.samples[idx] * (1.0 - frac) + stretched.samples[idx + 1] * frac
+        }
+    }
+    return AudioBuffer(targetFrames, 1, buf.sampleRate, out)
+}
+
+## Track frame-by-frame fundamental frequency (F0) across an AudioBuffer using the YIN estimator.
+##
+## @param buf Input AudioBuffer.
+## @param frameLen Analysis frame length in samples (default 2048).
+## @param hopSize Frame hop stride in samples (default 512).
+## @param minHz Minimum candidate F0 in Hz (default 60.0).
+## @param maxHz Maximum candidate F0 in Hz (default 1000.0).
+## @param threshold CMNDF voicing threshold (default 0.15).
+## @return PitchTrack containing per-frame F0, voiced flags, and confidence probabilities.
+func yin(buf: AudioBuffer, frameLen: int = 2048, hopSize: int = 512, minHz: float = 60.0, maxHz: float = 1000.0, threshold: float = 0.15) -> PitchTrack {
+    mono = buf.toMono()
+    fl = max(128, frameLen)
+    hop = max(1, hopSize)
+    nFrames = 1
+    if mono.frames > fl { nFrames = (mono.frames - fl) / hop + 1 }
+    f0s = listFill(nFrames, 0.0)
+    voiced = listFill(nFrames, false)
+    probs = listFill(nFrames, 0.0)
+    for fi in range(nFrames) {
+        start = fi * hop
+        endF = min(mono.frames, start + fl)
+        slice = mono.slice(start, endF)
+        est = pitchEstimateYin(slice, minHz, maxHz, threshold)
+        f0s[fi] = est
+        if est >= minHz && est <= maxHz {
+            voiced[fi] = true
+            probs[fi] = 0.9
+        }
+    }
+    return PitchTrack(f0s, voiced, probs, mono.sampleRate, hop)
+}
+
+## Probabilistic YIN (pYIN) pitch tracker evaluating multi-threshold voicing probabilities and median contour smoothing.
+##
+## @param buf Input AudioBuffer.
+## @param frameLen Analysis frame length in samples (default 2048).
+## @param hopSize Frame hop stride in samples (default 512).
+## @param minHz Minimum candidate F0 in Hz (default 60.0).
+## @param maxHz Maximum candidate F0 in Hz (default 1000.0).
+## @return PitchTrack with smoothed F0, voiced flags, and calibrated voicing probabilities in [0.0, 1.0].
+func pyin(buf: AudioBuffer, frameLen: int = 2048, hopSize: int = 512, minHz: float = 60.0, maxHz: float = 1000.0) -> PitchTrack {
+    mono = buf.toMono()
+    fl = max(128, frameLen)
+    hop = max(1, hopSize)
+    nFrames = 1
+    if mono.frames > fl { nFrames = (mono.frames - fl) / hop + 1 }
+    thresholds = [0.05, 0.10, 0.15, 0.22, 0.30]
+    rawF0 = listFill(nFrames, 0.0)
+    voiced = listFill(nFrames, false)
+    probs = listFill(nFrames, 0.0)
+    for fi in range(nFrames) {
+        start = fi * hop
+        endF = min(mono.frames, start + fl)
+        slice = mono.slice(start, endF)
+        hits = 0
+        bestHz = 0.0
+        for ti in range(len(thresholds)) {
+            est = pitchEstimateYin(slice, minHz, maxHz, thresholds[ti])
+            if est >= minHz && est <= maxHz {
+                hits += 1
+                if bestHz == 0.0 { bestHz = est }
+            }
+        }
+        p = float(hits) / float(len(thresholds))
+        probs[fi] = p
+        if p >= 0.4 {
+            voiced[fi] = true
+            rawF0[fi] = bestHz
+        }
+    }
+    # 3-frame median smoothing on voiced F0 contour to remove octave glitches
+    smoothF0 = rawF0.clone()
+    for fi in range(1, nFrames - 1) {
+        if voiced[fi] && voiced[fi - 1] && voiced[fi + 1] {
+            smoothF0[fi] = medianFloat([rawF0[fi - 1], rawF0[fi], rawF0[fi + 1]])
+        }
+    }
+    return PitchTrack(smoothF0, voiced, probs, mono.sampleRate, hop)
+}
+
+## Perform frame-level Voice Activity Detection (VAD) combining RMS energy and zero-crossing rate gates.
+##
+## @param buf Input AudioBuffer.
+## @param frameMs Analysis frame duration in milliseconds (default 25.0).
+## @param hopMs Hop duration in milliseconds (default 10.0).
+## @param energyThreshDb Minimum frame RMS energy in dBFS to trigger speech (default -35.0).
+## @param zcrMax Maximum zero-crossing rate allowed for voiced frames (default 0.35).
+## @return List of booleans marking active speech frames.
+func vad(buf: AudioBuffer, frameMs: float = 25.0, hopMs: float = 10.0, energyThreshDb: float = -35.0, zcrMax: float = 0.35) -> List<bool> {
+    mono = buf.toMono()
+    fl = max(16, int(math.round(float(mono.sampleRate) * frameMs * 0.001)))
+    hop = max(1, int(math.round(float(mono.sampleRate) * hopMs * 0.001)))
+    nFrames = 1
+    if mono.frames > fl { nFrames = (mono.frames - fl) / hop + 1 }
+    out = listFill(nFrames, false)
+    for fi in range(nFrames) {
+        start = fi * hop
+        endF = min(mono.frames, start + fl)
+        slice = mono.slice(start, endF)
+        rmsDb = slice.rmsDb()
+        zcr = zeroCrossingRate(slice)
+        if rmsDb >= energyThreshDb && zcr <= zcrMax {
+            out[fi] = true
+        }
+    }
+    return out
+}
+
+## Split an AudioBuffer into non-silent sample intervals above (peakDb - topDb), matching librosa.effects.split.
+##
+## @param buf Input AudioBuffer.
+## @param topDb Threshold in dB below the reference peak level considered silent (default 35.0).
+## @param frameLen Analysis frame length in samples (default 1024).
+## @param hopSize Hop stride in samples (default 256).
+## @return List of AudioInterval [startFrame, endFrame) regions containing active audio.
+func splitSilence(buf: AudioBuffer, topDb: float = 35.0, frameLen: int = 1024, hopSize: int = 256) -> List<AudioInterval> {
+    mono = buf.toMono()
+    if mono.frames == 0 { return List<AudioInterval>() }
+    fl = max(64, frameLen)
+    hop = max(1, hopSize)
+    nFrames = 1
+    if mono.frames > fl { nFrames = (mono.frames - fl) / hop + 1 }
+    rmsVals = listFill(nFrames, -120.0)
+    peakDb = -120.0
+    for fi in range(nFrames) {
+        start = fi * hop
+        endF = min(mono.frames, start + fl)
+        d = mono.slice(start, endF).rmsDb()
+        rmsVals[fi] = d
+        if d > peakDb { peakDb = d }
+    }
+    gateDb = peakDb - abs(topDb)
+    intervals = List<AudioInterval>()
+    inSeg = false
+    segStart = 0
+    for fi in range(nFrames) {
+        active = rmsVals[fi] >= gateDb
+        if active && !inSeg {
+            inSeg = true
+            segStart = fi * hop
+        } else if !active && inSeg {
+            inSeg = false
+            segEnd = min(mono.frames, fi * hop + fl)
+            intervals.push(AudioInterval(segStart, segEnd))
+        }
+    }
+    if inSeg {
+        intervals.push(AudioInterval(segStart, mono.frames))
+    }
+    return intervals
+}
+
+# ==================== Fluent AudioBuffer MIR Receiver Extensions ====================
+
+## Compute the Constant-Q Transform spectrogram directly on an AudioBuffer.
+##
+## @param hopSize Frame hop stride (default 512).
+## @param fMin Lowest bin frequency in Hz (default 32.703).
+## @param nBins Number of CQT bins (default 60).
+## @param binsPerOctave Bins per octave (default 12).
+## @return Constant-Q Spectrogram.
+func AudioBuffer.cqt(hopSize: int = 512, fMin: float = 32.70319566, nBins: int = 60, binsPerOctave: int = 12) -> Spectrogram {
+    return cqt(this, hopSize, fMin, nBins, binsPerOctave)
+}
+
+## Compute the pitch chromagram directly on an AudioBuffer.
+##
+## @param nFft FFT length (default 2048).
+## @param hopSize Hop stride (default 512).
+## @param nChroma Pitch classes per octave (default 12).
+## @return Chroma Spectrogram.
+func AudioBuffer.chromaStft(nFft: int = 2048, hopSize: int = 512, nChroma: int = 12) -> Spectrogram {
+    return chromaStft(this, nFft, hopSize, nChroma)
+}
+
+## Separate an AudioBuffer into harmonic and percussive components via HPSS.
+##
+## @param nFft FFT length (default 1024).
+## @param hopSize Hop stride (default 256).
+## @param kernelSize Median filter length (default 17).
+## @return HpssResult with harmonic and percussive AudioBuffers.
+func AudioBuffer.hpss(nFft: int = 1024, hopSize: int = 256, kernelSize: int = 17) -> HpssResult {
+    return hpss(this, nFft, hopSize, kernelSize, 2.0)
+}
+
+## Time-stretch an AudioBuffer without changing pitch.
+##
+## @param rate Speed multiplier (> 1.0 faster, < 1.0 slower).
+## @return Time-stretched AudioBuffer.
+func AudioBuffer.timeStretch(rate: float) -> AudioBuffer {
+    return timeStretch(this, rate, 1024, 256)
+}
+
+## Pitch-shift an AudioBuffer by semitones while preserving duration.
+##
+## @param semitones Semitone shift.
+## @return Pitch-shifted AudioBuffer.
+func AudioBuffer.pitchShift(semitones: float) -> AudioBuffer {
+    return pitchShift(this, semitones, 1024, 256)
+}
+
+## Estimate global tempo in BPM on an AudioBuffer.
+##
+## @return Tempo in beats per minute.
+func AudioBuffer.tempo() -> float {
+    return tempo(this, 1024, 256, 60.0, 180.0)
+}
+
+## Run dynamic-programming beat tracking on an AudioBuffer.
+##
+## @return BeatResult with BPM and beat timestamps.
+func AudioBuffer.beatTrack() -> BeatResult {
+    return beatTrack(this, 1024, 256, 60.0, 180.0)
+}
+
+## Run frame-by-frame YIN pitch tracking on an AudioBuffer.
+##
+## @param minHz Minimum F0 in Hz (default 60.0).
+## @param maxHz Maximum F0 in Hz (default 1000.0).
+## @return PitchTrack contour.
+func AudioBuffer.yin(minHz: float = 60.0, maxHz: float = 1000.0) -> PitchTrack {
+    return yin(this, 2048, 512, minHz, maxHz, 0.15)
+}
+
+## Run probabilistic pYIN pitch tracking on an AudioBuffer.
+##
+## @param minHz Minimum F0 in Hz (default 60.0).
+## @param maxHz Maximum F0 in Hz (default 1000.0).
+## @return PitchTrack contour with voicing probabilities.
+func AudioBuffer.pyin(minHz: float = 60.0, maxHz: float = 1000.0) -> PitchTrack {
+    return pyin(this, 2048, 512, minHz, maxHz)
+}
+
+## Split an AudioBuffer into non-silent AudioInterval regions.
+##
+## @param topDb Silence threshold in dB below peak (default 35.0).
+## @return List of non-silent AudioInterval regions.
+func AudioBuffer.splitSilence(topDb: float = 35.0) -> List<AudioInterval> {
+    return splitSilence(this, topDb, 1024, 256)
+}
