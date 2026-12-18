@@ -497,6 +497,8 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .biquad-live-bar {
@@ -504,6 +506,12 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.biquad-toolbar .wu-segmented {
+  max-width: 100%;
 }
 
 .biquad-sliders {
@@ -1143,6 +1151,32 @@
 }
 
 @media (max-width: 640px) {
+  .biquad-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .biquad-live-bar {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .biquad-toolbar .wu-segmented {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+    max-width: 100%;
+    gap: 4px;
+  }
+  .biquad-toolbar .wu-segmented .wu-segmented-btn {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 0 var(--space-2);
+    font-size: var(--text-xs);
+    white-space: nowrap;
+  }
+  .biquad-play-btn {
+    width: 100%;
+  }
   .audio-stat-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

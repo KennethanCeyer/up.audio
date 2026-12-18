@@ -449,6 +449,7 @@
     display: flex;
     flex-direction: column;
     gap: 14px;
+    min-width: 0;
     padding: 20px;
     border-radius: var(--radius-md);
     background: var(--bg-subtle);
@@ -457,9 +458,15 @@
 
 .eco-example-head {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: flex-start;
-    gap: 12px;
+    gap: 10px 12px;
+    min-width: 0;
+}
+
+.eco-example-head > div {
+    min-width: 0;
 }
 
 .eco-example-cat {
@@ -619,6 +626,28 @@
     padding-top: 8px;
 }
 
+/* Prevent wrapup ShowcaseMarquee card titles and category badges from clipping */
+.showcase-spotlight-title-row {
+    align-items: flex-start;
+}
+
+.showcase-spotlight-heading {
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 8px;
+}
+
+.showcase-spotlight-title {
+    white-space: normal;
+    overflow-wrap: break-word;
+}
+
+.showcase-spotlight-cat {
+    flex-shrink: 0;
+    overflow: visible;
+    text-overflow: clip;
+}
+
 @media (max-width: 960px) {
     .eco-hero-inner,
     .eco-examples-grid,
@@ -644,8 +673,39 @@
     .eco-cap-grid {
         grid-template-columns: minmax(0, 1fr);
     }
+    .eco-chart-panel {
+        padding: 16px;
+    }
+    .eco-chart-rows {
+        gap: 14px;
+    }
     .eco-chart-row {
-        grid-template-columns: 128px minmax(0, 1fr) 108px;
-        gap: 8px;
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+            "lang val"
+            "track track";
+        gap: 6px 10px;
+        align-items: baseline;
+    }
+    .eco-chart-lang {
+        grid-area: lang;
+        white-space: normal;
+        overflow: visible;
+        text-overflow: clip;
+        overflow-wrap: anywhere;
+        font-size: 12px;
+        line-height: 1.35;
+    }
+    .eco-chart-val {
+        grid-area: val;
+        white-space: nowrap;
+        font-size: 12px;
+    }
+    .eco-chart-ratio {
+        margin-left: 6px;
+    }
+    .eco-chart-track {
+        grid-area: track;
+        width: 100%;
     }
 }

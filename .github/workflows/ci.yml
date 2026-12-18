@@ -355,12 +355,13 @@ jobs:
           echo "UPTRANS_BIN=$HOME/.local/bin/uptrans" >> "$GITHUB_ENV"
           echo "UPX_BIN=$HOME/.local/bin/uptrans" >> "$GITHUB_ENV"
 
-      - name: Build static SSR site, verify zero HTML entities, and run browser audio E2E checks
+      - name: Build static SSR site, verify zero HTML entities, and run browser audio & mobile E2E checks
         working-directory: website
         run: |
           npm run build
           npm run entities:check
           npm run audio:check -- --require-browser
+          npm run mobile:check -- --require-browser
           test -f dist/index.html
           test -f dist/docs/install/index.html
           test -f dist/playground/index.html
