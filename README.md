@@ -6,7 +6,7 @@
 <h1 align="center">up.audio</h1>
 
 <p align="center">
-  Native audio synthesis, Biquad and Moog filters, STFT/MFCC spectral analysis, studio effects, and WAV, AU, and <code>.upaud</code> codecs for <a href="https://uplang.dev">up</a>.
+  Audio synthesis, Biquad and Moog filters, STFT/MFCC spectral analysis, studio effects, and WAV, AU, and <code>.upaud</code> codecs for <a href="https://uplang.dev">up</a>.
 </p>
 
 <p align="center">
