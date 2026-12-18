@@ -1,0 +1,270 @@
+// Shared Web Audio playback engine for audio.uplang.dev.
+// Fetches WAV bytes over plain HTTP GET (immune to missing HTTP 206 Range / Content-Length
+// headers on Safari, iOS Safari, WKWebView, Chrome, and Firefox) and decodes PCM/Float32
+// RIFF/WAVE directly into Web Audio AudioBuffers with decodeAudioData fallback.
+
+let sharedCtx = null
+let audioUnlocked = false
+const rawBytesCache = {}
+const activeStops = {}
+
+export func getAudioContext() {
+    if typeof window === "undefined" { return null }
+    if sharedCtx && sharedCtx.state !== "closed" { return sharedCtx }
+    const Ctx = window.AudioContext || window.webkitAudioContext
+    if !Ctx { return null }
+    sharedCtx = new Ctx()
+    audioUnlocked = false
+    return sharedCtx
+}
+
+export func unlockAudioContext(ctx) {
+    if !ctx { return Promise.resolve() }
+    try {
+        if !audioUnlocked && typeof ctx.createBuffer === "function" {
+            const silent = ctx.createBuffer(1, 1, 22050)
+            const src = ctx.createBufferSource()
+            src.buffer = silent
+            src.connect(ctx.destination)
+            src.start(0)
+            audioUnlocked = true
+        }
+        if (ctx.state === "suspended" || ctx.state === "interrupted") && typeof ctx.resume === "function" {
+            const p = ctx.resume()
+            if p && typeof p.then === "function" {
+                return p.catch(() => {})
+            }
+        }
+    } catch (e) {
+        return Promise.resolve()
+    }
+    return Promise.resolve()
+}
+
+export func registerActivePlayer(id, stopFn) {
+    activeStops[id] = stopFn
+}
+
+export func unregisterActivePlayer(id) {
+    delete activeStops[id]
+}
+
+export func stopOtherPlayers(exceptId) {
+    const keys = Object.keys(activeStops)
+    for (let i = 0; i < keys.length; i = i + 1) {
+        const k = keys[i]
+        if k !== exceptId && typeof activeStops[k] === "function" {
+            try {
+                activeStops[k]()
+            } catch (e) {}
+        }
+    }
+}
+
+func readFourCC(view, offset) {
+    return String.fromCharCode(
+        view.getUint8(offset),
+        view.getUint8(offset + 1),
+        view.getUint8(offset + 2),
+        view.getUint8(offset + 3)
+    )
+}
+
+export func decodeWavToAudioBuffer(ctx, arrayBuffer) {
+    if !ctx || !arrayBuffer || arrayBuffer.byteLength < 44 { return null }
+    const view = new DataView(arrayBuffer)
+    if readFourCC(view, 0) !== "RIFF" || readFourCC(view, 8) !== "WAVE" {
+        return null
+    }
+
+    let audioFormat = 0
+    let numChannels = 0
+    let sampleRate = 0
+    let bitsPerSample = 0
+    let dataOffset = -1
+    let dataSize = 0
+
+    let pos = 12
+    const total = arrayBuffer.byteLength
+    while (pos + 8 <= total) {
+        const id = readFourCC(view, pos)
+        const size = view.getUint32(pos + 4, true)
+        const body = pos + 8
+        if id === "fmt " && body + 16 <= total {
+            audioFormat = view.getUint16(body, true)
+            numChannels = view.getUint16(body + 2, true)
+            sampleRate = view.getUint32(body + 4, true)
+            bitsPerSample = view.getUint16(body + 14, true)
+        } else if id === "data" {
+            dataOffset = body
+            dataSize = Math.min(size, total - body)
+            break
+        }
+        const padded = size + (size % 2)
+        pos = body + padded
+    }
+
+    if dataOffset < 0 || numChannels <= 0 || sampleRate <= 0 || bitsPerSample <= 0 {
+        return null
+    }
+
+    const bytesPerSample = bitsPerSample / 8
+    const frameStride = numChannels * bytesPerSample
+    if frameStride <= 0 || dataSize < frameStride { return null }
+
+    const frameCount = Math.floor(dataSize / frameStride)
+    if frameCount <= 0 { return null }
+
+    const audioBuf = ctx.createBuffer(numChannels, frameCount, sampleRate)
+    const chData = []
+    for (let c = 0; c < numChannels; c = c + 1) {
+        chData.push(audioBuf.getChannelData(c))
+    }
+
+    if audioFormat === 1 && bitsPerSample === 16 {
+        let off = dataOffset
+        for (let f = 0; f < frameCount; f = f + 1) {
+            for (let c = 0; c < numChannels; c = c + 1) {
+                chData[c][f] = view.getInt16(off, true) / 32768.0
+                off = off + 2
+            }
+        }
+        return audioBuf
+    }
+
+    if audioFormat === 3 && bitsPerSample === 32 {
+        let off = dataOffset
+        for (let f = 0; f < frameCount; f = f + 1) {
+            for (let c = 0; c < numChannels; c = c + 1) {
+                const v = view.getFloat32(off, true)
+                chData[c][f] = Number.isFinite(v) ? v : 0.0
+                off = off + 4
+            }
+        }
+        return audioBuf
+    }
+
+    if audioFormat === 1 && bitsPerSample === 8 {
+        let off = dataOffset
+        for (let f = 0; f < frameCount; f = f + 1) {
+            for (let c = 0; c < numChannels; c = c + 1) {
+                chData[c][f] = (view.getUint8(off) - 128) / 128.0
+                off = off + 1
+            }
+        }
+        return audioBuf
+    }
+
+    if audioFormat === 1 && bitsPerSample === 24 {
+        let off = dataOffset
+        for (let f = 0; f < frameCount; f = f + 1) {
+            for (let c = 0; c < numChannels; c = c + 1) {
+                const b0 = view.getUint8(off)
+                const b1 = view.getUint8(off + 1)
+                const b2 = view.getUint8(off + 2)
+                let val = b0 + b1 * 256 + b2 * 65536
+                if val >= 8388608 { val = val - 16777216 }
+                chData[c][f] = val / 8388608.0
+                off = off + 3
+            }
+        }
+        return audioBuf
+    }
+
+    if audioFormat === 1 && bitsPerSample === 32 {
+        let off = dataOffset
+        for (let f = 0; f < frameCount; f = f + 1) {
+            for (let c = 0; c < numChannels; c = c + 1) {
+                chData[c][f] = view.getInt32(off, true) / 2147483648.0
+                off = off + 4
+            }
+        }
+        return audioBuf
+    }
+
+    return null
+}
+
+func fetchAudioBytes(url) {
+    if rawBytesCache[url] { return rawBytesCache[url] }
+    const req = fetch(url, { cache: "default" })
+        .then((resp) => {
+            if !resp.ok {
+                throw new Error("HTTP " + String(resp.status) + " loading " + url)
+            }
+            return resp.arrayBuffer()
+        })
+        .then((buf) => {
+            if !buf || buf.byteLength < 44 {
+                throw new Error("Invalid audio payload from " + url)
+            }
+            return buf
+        })
+        .catch((err) => {
+            delete rawBytesCache[url]
+            throw err
+        })
+    rawBytesCache[url] = req
+    return req
+}
+
+export func loadDecodedAudio(url, ctx) {
+    if !ctx {
+        return Promise.reject(new Error("Web Audio API is unavailable in this browser"))
+    }
+    return fetchAudioBytes(url).then((rawBuf) => {
+        const direct = decodeWavToAudioBuffer(ctx, rawBuf)
+        if direct { return direct }
+        return new Promise((resolve, reject) => {
+            const copy = rawBuf.slice(0)
+            const maybePromise = ctx.decodeAudioData(
+                copy,
+                (decoded) => resolve(decoded),
+                (err) => reject(err || new Error("Unable to decode audio"))
+            )
+            if maybePromise && typeof maybePromise.then === "function" {
+                maybePromise.then(resolve).catch(reject)
+            }
+        })
+    })
+}
+
+export func extractPeaksFromBuffer(audioBuf, barCount) {
+    const bars = barCount || 72
+    if !audioBuf || audioBuf.length <= 0 { return [] }
+    const ch0 = audioBuf.getChannelData(0)
+    const ch1 = audioBuf.numberOfChannels > 1 ? audioBuf.getChannelData(1) : null
+    const step = Math.max(1, Math.floor(audioBuf.length / bars))
+    const raw = []
+    let maxPeak = 1e-6
+
+    for (let i = 0; i < bars; i = i + 1) {
+        const start = i * step
+        const end = Math.min(audioBuf.length, start + step)
+        let peak = 0.0
+        for (let j = start; j < end; j = j + 1) {
+            const a0 = Math.abs(ch0[j])
+            if a0 > peak { peak = a0 }
+            if ch1 {
+                const a1 = Math.abs(ch1[j])
+                if a1 > peak { peak = a1 }
+            }
+        }
+        raw.push(peak)
+        if peak > maxPeak { maxPeak = peak }
+    }
+
+    const out = []
+    for (let i = 0; i < raw.length; i = i + 1) {
+        const norm = raw[i] / maxPeak
+        out.push(Math.max(0.06, Math.round(norm * 1000.0) / 1000.0))
+    }
+    return out
+}
+
+export func formatAudioTime(sec) {
+    if !Number.isFinite(sec) || sec < 0 { return "0:00" }
+    const m = Math.floor(sec / 60)
+    const s = Math.floor(sec % 60)
+    return String(m) + ":" + (s < 10 ? "0" + String(s) : String(s))
+}

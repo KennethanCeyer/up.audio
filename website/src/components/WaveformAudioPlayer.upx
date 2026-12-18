@@ -1,87 +1,163 @@
 import { useEffect, useRef, useState } from 'react'
+import {
+    extractPeaksFromBuffer,
+    formatAudioTime,
+    getAudioContext,
+    loadDecodedAudio,
+    registerActivePlayer,
+    stopOtherPlayers,
+    unlockAudioContext,
+    unregisterActivePlayer,
+} from '../lib/audioEngine.upx'
 
-func formatSec(sec) {
-    if !Number.isFinite(sec) || sec < 0 { return "0:00" }
-    const m = Math.floor(sec / 60)
-    const s = Math.floor(sec % 60)
-    return String(m) + ":" + (s < 10 ? "0" + String(s) : String(s))
-}
+const DEFAULT_COMPACT_PEAKS = [
+    0.22, 0.35, 0.48, 0.41, 0.56, 0.64, 0.52, 0.38,
+    0.45, 0.62, 0.74, 0.68, 0.55, 0.49, 0.61, 0.78,
+    0.70, 0.58, 0.44, 0.53, 0.66, 0.72, 0.60, 0.47,
+    0.39, 0.54, 0.68, 0.63, 0.51, 0.42, 0.57, 0.65,
+    0.58, 0.46, 0.36, 0.49, 0.60, 0.52, 0.40, 0.31,
+    0.26, 0.34, 0.42, 0.36, 0.28, 0.22, 0.18, 0.14
+]
 
-export func WaveformAudioPlayer({ demo, activeId, onActivate }) {
-    const audioRef = useRef(null)
+export func WaveformAudioPlayer({ demo, activeId, onActivate, compact }) {
     const waveRef = useRef(null)
     const canvasRef = useRef(null)
-    const ctxRef = useRef(null)
+    const bufferRef = useRef(null)
+    const sourceRef = useRef(null)
+    const gainRef = useRef(null)
     const analyserRef = useRef(null)
     const rafRef = useRef(0)
+    const startedAtRef = useRef(0)
+    const offsetRef = useRef(0)
+    const genRef = useRef(0)
+    const mountedRef = useRef(true)
 
-    const [playing, setPlaying] = useState(false)
+    const initialPeaks = demo.peaks && demo.peaks.length > 0 ? demo.peaks : DEFAULT_COMPACT_PEAKS
+    const [peaks, setPeaks] = useState(initialPeaks)
+    const [status, setStatus] = useState("idle")
+    const [errorMsg, setErrorMsg] = useState("")
     const [muted, setMuted] = useState(false)
     const [currentTime, setCurrentTime] = useState(0)
     const [duration, setDuration] = useState(demo.durationSec || 0)
 
-    const ensureAnalyser = () => {
-        if typeof window === "undefined" { return }
-        const el = audioRef.current
-        if !el || ctxRef.current { return }
-        const Ctx = window.AudioContext || window.webkitAudioContext
-        if !Ctx { return }
-        try {
-            const ctx = new Ctx()
-            const src = ctx.createMediaElementSource(el)
+    const playerKey = (compact ? "ex:" : "demo:") + String(demo.id)
+    const playing = status === "playing"
+    const loading = status === "loading"
+
+    const stopSourceNode = () => {
+        genRef.current = genRef.current + 1
+        const src = sourceRef.current
+        sourceRef.current = null
+        if src {
+            src.onended = null
+            try { src.stop(0) } catch (e) {}
+            try { src.disconnect() } catch (e) {}
+        }
+    }
+
+    const pauseInternal = () => {
+        const ctx = getAudioContext()
+        if sourceRef.current && ctx {
+            const dur = bufferRef.current ? bufferRef.current.duration : duration
+            const elapsed = Math.max(0, ctx.currentTime - startedAtRef.current)
+            offsetRef.current = dur > 0 ? Math.min(dur, elapsed) : elapsed
+            setCurrentTime(offsetRef.current)
+        }
+        stopSourceNode()
+        if mountedRef.current {
+            setStatus((prev) => (prev === "playing" || prev === "loading" ? "paused" : prev))
+        }
+    }
+
+    const ensureOutputChain = (ctx) => {
+        if !gainRef.current || gainRef.current.context !== ctx {
+            const gain = ctx.createGain()
             const analyser = ctx.createAnalyser()
+            gain.gain.value = muted ? 0.0 : 1.0
             analyser.fftSize = 128
             analyser.smoothingTimeConstant = 0.78
-            src.connect(analyser)
+            gain.connect(analyser)
             analyser.connect(ctx.destination)
-            ctxRef.current = ctx
+            gainRef.current = gain
             analyserRef.current = analyser
-        } catch (err) {
-            // Fallback to plain HTMLAudioElement playback if AudioContext cannot bind
+        }
+    }
+
+    const startFromOffset = (ctx, audioBuf, startOffset) => {
+        stopSourceNode()
+        ensureOutputChain(ctx)
+
+        const dur = audioBuf.duration || 0
+        const safeOffset = dur > 0 && startOffset >= dur - 0.02 ? 0 : Math.max(0, startOffset)
+        const src = ctx.createBufferSource()
+        src.buffer = audioBuf
+        src.connect(gainRef.current)
+
+        const myGen = genRef.current
+        src.onended = () => {
+            if genRef.current !== myGen { return }
+            sourceRef.current = null
+            offsetRef.current = 0
+            if mountedRef.current {
+                setCurrentTime(0)
+                setStatus("idle")
+            }
+        }
+
+        sourceRef.current = src
+        offsetRef.current = safeOffset
+        startedAtRef.current = ctx.currentTime - safeOffset
+        src.start(0, safeOffset)
+
+        if mountedRef.current {
+            setDuration(dur)
+            setCurrentTime(safeOffset)
+            setErrorMsg("")
+            setStatus("playing")
         }
     }
 
     useEffect(() => {
-        if activeId && activeId !== demo.id && playing {
-            const el = audioRef.current
-            if el { el.pause() }
-            setPlaying(false)
-        }
-    }, [activeId, demo.id, playing])
-
-    useEffect(() => {
-        const el = audioRef.current
-        if !el { return }
-        const onTime = () => setCurrentTime(el.currentTime || 0)
-        const onMeta = () => {
-            if Number.isFinite(el.duration) && el.duration > 0 {
-                setDuration(el.duration)
+        mountedRef.current = true
+        registerActivePlayer(playerKey, pauseInternal)
+        return () => {
+            mountedRef.current = false
+            unregisterActivePlayer(playerKey)
+            stopSourceNode()
+            if rafRef.current { cancelAnimationFrame(rafRef.current) }
+            if gainRef.current {
+                try { gainRef.current.disconnect() } catch (e) {}
+                gainRef.current = null
+            }
+            if analyserRef.current {
+                try { analyserRef.current.disconnect() } catch (e) {}
+                analyserRef.current = null
             }
         }
-        const onEnd = () => {
-            setPlaying(false)
-            setCurrentTime(0)
+    }, [playerKey])
+
+    useEffect(() => {
+        if activeId && activeId !== demo.id && (status === "playing" || status === "loading") {
+            pauseInternal()
         }
-        const onPause = () => setPlaying(false)
-        const onPlay = () => setPlaying(true)
-        el.addEventListener("timeupdate", onTime)
-        el.addEventListener("loadedmetadata", onMeta)
-        el.addEventListener("ended", onEnd)
-        el.addEventListener("pause", onPause)
-        el.addEventListener("play", onPlay)
-        return () => {
-            el.removeEventListener("timeupdate", onTime)
-            el.removeEventListener("loadedmetadata", onMeta)
-            el.removeEventListener("ended", onEnd)
-            el.removeEventListener("pause", onPause)
-            el.removeEventListener("play", onPlay)
+    }, [activeId, demo.id, status])
+
+    useEffect(() => {
+        const gain = gainRef.current
+        if gain {
+            const ctx = gain.context
+            if ctx {
+                gain.gain.setValueAtTime(muted ? 0.0 : 1.0, ctx.currentTime)
+            } else {
+                gain.gain.value = muted ? 0.0 : 1.0
+            }
         }
-    }, [])
+    }, [muted])
 
     useEffect(() => {
         const canvas = canvasRef.current
-        if !canvas { return }
         const drawIdle = () => {
+            if !canvas { return }
             const g = canvas.getContext("2d")
             if !g { return }
             const w = canvas.width
@@ -106,29 +182,36 @@ export func WaveformAudioPlayer({ demo, activeId, onActivate }) {
 
         const bins = new Uint8Array(64)
         const tick = () => {
-            const el = audioRef.current
-            if el { setCurrentTime(el.currentTime || 0) }
-            const g = canvas.getContext("2d")
-            const analyser = analyserRef.current
-            if g {
-                const w = canvas.width
-                const h = canvas.height
-                g.clearRect(0, 0, w, h)
-                const cs = getComputedStyle(document.documentElement)
-                const ink = (cs.getPropertyValue("--text-primary") || "").trim() || "currentColor"
-                const bars = 40
-                const slot = w / bars
-                const bw = Math.max(2, slot - 2)
-                if analyser {
-                    analyser.getByteFrequencyData(bins)
-                    g.fillStyle = ink
-                    for i in range(bars) {
-                        const v = bins[i] / 255.0
-                        const bh = Math.max(3, v * (h - 2))
-                        g.fillRect(i * slot, h - bh, bw, bh)
+            const ctx = getAudioContext()
+            const buf = bufferRef.current
+            if ctx && buf {
+                const elapsed = Math.max(0, Math.min(buf.duration, ctx.currentTime - startedAtRef.current))
+                offsetRef.current = elapsed
+                setCurrentTime(elapsed)
+            }
+            if canvas {
+                const g = canvas.getContext("2d")
+                const analyser = analyserRef.current
+                if g {
+                    const w = canvas.width
+                    const h = canvas.height
+                    g.clearRect(0, 0, w, h)
+                    const cs = getComputedStyle(document.documentElement)
+                    const ink = (cs.getPropertyValue("--text-primary") || "").trim() || "currentColor"
+                    const bars = 40
+                    const slot = w / bars
+                    const bw = Math.max(2, slot - 2)
+                    if analyser {
+                        analyser.getByteFrequencyData(bins)
+                        g.fillStyle = ink
+                        for i in range(bars) {
+                            const v = bins[i] / 255.0
+                            const bh = Math.max(3, v * (h - 2))
+                            g.fillRect(i * slot, h - bh, bw, bh)
+                        }
+                    } else {
+                        drawIdle()
                     }
-                } else {
-                    drawIdle()
                 }
             }
             rafRef.current = requestAnimationFrame(tick)
@@ -139,67 +222,92 @@ export func WaveformAudioPlayer({ demo, activeId, onActivate }) {
         }
     }, [playing])
 
-    useEffect(() => {
-        return () => {
-            if ctxRef.current && typeof ctxRef.current.close === "function" {
-                ctxRef.current.close().catch(() => {})
-            }
+    const startPlayback = (requestedOffset) => {
+        const ctx = getAudioContext()
+        if !ctx {
+            setErrorMsg("Web Audio API is not supported in this browser.")
+            setStatus("error")
+            return
         }
-    }, [])
+        if onActivate { onActivate(demo.id) }
+        stopOtherPlayers(playerKey)
+
+        const targetOffset = typeof requestedOffset === "number" ? requestedOffset : offsetRef.current
+        const unlockPromise = unlockAudioContext(ctx)
+
+        if bufferRef.current {
+            unlockPromise.then(() => {
+                if !mountedRef.current { return }
+                startFromOffset(ctx, bufferRef.current, targetOffset)
+            })
+            return
+        }
+
+        const loadGen = genRef.current + 1
+        genRef.current = loadGen
+        setErrorMsg("")
+        setStatus("loading")
+
+        Promise.all([unlockPromise, loadDecodedAudio(demo.wavPath, ctx)])
+            .then((results) => {
+                if !mountedRef.current || genRef.current !== loadGen { return }
+                const audioBuf = results[1]
+                bufferRef.current = audioBuf
+                if !demo.peaks || demo.peaks.length === 0 {
+                    setPeaks(extractPeaksFromBuffer(audioBuf, 48))
+                }
+                startFromOffset(ctx, audioBuf, targetOffset)
+            })
+            .catch((err) => {
+                if !mountedRef.current || genRef.current !== loadGen { return }
+                setErrorMsg(err && err.message ? err.message : "Failed to load audio track.")
+                setStatus("error")
+            })
+    }
 
     const togglePlay = () => {
-        const el = audioRef.current
-        if !el { return }
-        if playing {
-            el.pause()
-            setPlaying(false)
+        if playing || loading {
+            pauseInternal()
         } else {
-            if onActivate { onActivate(demo.id) }
-            ensureAnalyser()
-            if ctxRef.current && ctxRef.current.state === "suspended" {
-                ctxRef.current.resume().catch(() => {})
-            }
-            const p = el.play()
-            if p && typeof p.catch === "function" {
-                p.catch(() => setPlaying(false))
-            }
-            setPlaying(true)
+            startPlayback()
         }
     }
 
     const toggleMute = () => {
-        const el = audioRef.current
-        if !el { return }
-        const next = !muted
-        el.muted = next
-        setMuted(next)
+        setMuted((prev) => !prev)
+    }
+
+    const seekTo = (nextTime) => {
+        const dur = bufferRef.current ? bufferRef.current.duration : duration
+        const clamped = dur > 0 ? Math.max(0, Math.min(dur, nextTime)) : Math.max(0, nextTime)
+        offsetRef.current = clamped
+        setCurrentTime(clamped)
+        if playing && bufferRef.current {
+            const ctx = getAudioContext()
+            if ctx {
+                startFromOffset(ctx, bufferRef.current, clamped)
+            }
+        }
     }
 
     const seekAtClientX = (clientX) => {
         const box = waveRef.current ? waveRef.current.getBoundingClientRect() : null
-        const el = audioRef.current
-        if !box || !el || box.width <= 0 { return }
+        if !box || box.width <= 0 { return }
         const ratio = Math.max(0, Math.min(1, (clientX - box.left) / box.width))
-        const targetDur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : duration
-        const nextTime = ratio * targetDur
-        el.currentTime = nextTime
-        setCurrentTime(nextTime)
+        const targetDur = bufferRef.current ? bufferRef.current.duration : duration
+        if targetDur > 0 {
+            seekTo(ratio * targetDur)
+        }
     }
 
     const onWaveKeyDown = (e) => {
-        const el = audioRef.current
-        if !el { return }
-        const targetDur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : duration
+        const targetDur = bufferRef.current ? bufferRef.current.duration : duration
         if e.key === "ArrowRight" {
             e.preventDefault()
-            const nt = Math.min(targetDur, (el.currentTime || 0) + 0.25)
-            el.currentTime = nt
-            setCurrentTime(nt)
+            seekTo(Math.min(targetDur, currentTime + 0.25))
         } else if e.key === "ArrowLeft" {
             e.preventDefault()
-            const nt = Math.max(0, (el.currentTime || 0) - 0.25)
-            el.currentTime = nt
-            setCurrentTime(nt)
+            seekTo(Math.max(0, currentTime - 0.25))
         } else if e.key === " " || e.key === "Enter" {
             e.preventDefault()
             togglePlay()
@@ -207,17 +315,22 @@ export func WaveformAudioPlayer({ demo, activeId, onActivate }) {
     }
 
     const progress = duration > 0 ? Math.max(0, Math.min(1, currentTime / duration)) : 0
-    const peaks = demo.peaks || []
     const barCount = peaks.length || 1
-    const viewW = 480
-    const viewH = 72
+    const viewW = compact ? 320 : 480
+    const viewH = compact ? 44 : 72
     const barSlot = viewW / barCount
     const barW = Math.max(2, barSlot - 1.6)
     const headX = progress * viewW
 
-    return <div className="audio-player-card" data-demo-id={demo.id}>
-        <audio ref={audioRef} src={demo.wavPath} preload="metadata" />
-        <div className="audio-player-head">
+    return <div
+        className={compact ? "audio-player-card is-compact" : "audio-player-card"}
+        data-demo-id={demo.id}
+        data-audio-src={demo.wavPath}
+        data-audio-state={status}
+        data-duration={duration > 0 ? duration.toFixed(3) : "0"}
+        data-current-time={currentTime.toFixed(3)}
+    >
+        {!compact && <div className="audio-player-head">
             <div className="audio-player-titles">
                 <h3 className="audio-player-title">{demo.title}</h3>
                 <p className="audio-player-sub">{demo.subtitle}</p>
@@ -227,7 +340,7 @@ export func WaveformAudioPlayer({ demo, activeId, onActivate }) {
                 <span>{demo.channels === 2 ? "Stereo" : "Mono"}</span>
                 <span>{String(demo.sizeKb)} KB</span>
             </div>
-        </div>
+        </div>}
 
         <div className="audio-player-controls">
             <button
@@ -235,8 +348,9 @@ export func WaveformAudioPlayer({ demo, activeId, onActivate }) {
                 className="audio-icon-btn audio-play-btn"
                 onClick={togglePlay}
                 aria-label={(playing ? "Pause " : "Play ") + demo.title}
+                aria-busy={loading ? "true" : "false"}
             >
-                <i className={playing ? "ri-pause-fill" : "ri-play-fill"} aria-hidden="true" />
+                <i className={loading ? "ri-loader-4-line audio-spin" : playing ? "ri-pause-fill" : "ri-play-fill"} aria-hidden="true" />
             </button>
 
             <div
@@ -255,7 +369,7 @@ export func WaveformAudioPlayer({ demo, activeId, onActivate }) {
                     <line x1="0" y1={String(viewH / 2)} x2={String(viewW)} y2={String(viewH / 2)} className="audio-wave-axis" />
                     {peaks.map((pk, idx) => {
                         const x = idx * barSlot
-                        const h = Math.max(4, pk * (viewH - 12))
+                        const h = Math.max(4, pk * (viewH - (compact ? 8 : 12)))
                         const y = (viewH - h) * 0.5
                         const played = (idx + 0.5) / barCount <= progress
                         return <rect
@@ -279,7 +393,7 @@ export func WaveformAudioPlayer({ demo, activeId, onActivate }) {
             </div>
 
             <span className="audio-time-readout">
-                {formatSec(currentTime)} / {formatSec(duration)}
+                {formatAudioTime(currentTime)} / {duration > 0 ? formatAudioTime(duration) : "--:--"}
             </span>
 
             <button
@@ -301,9 +415,16 @@ export func WaveformAudioPlayer({ demo, activeId, onActivate }) {
             </a>
         </div>
 
-        <div className="audio-fft-strip">
-            <span className="audio-fft-label">{playing ? "LIVE FFT SPECTRUM" : "FFT ANALYZER READY"}</span>
+        {status === "error" && <div className="audio-error-bar" role="alert">
+            <span>{errorMsg || "Unable to play audio track."}</span>
+            <button type="button" className="audio-retry-btn" onClick={() => startPlayback(0)}>
+                Retry
+            </button>
+        </div>}
+
+        {!compact && <div className="audio-fft-strip">
+            <span className="audio-fft-label">{loading ? "LOADING AUDIO..." : playing ? "LIVE FFT SPECTRUM" : "FFT ANALYZER READY"}</span>
             <canvas ref={canvasRef} width={320} height={30} className="audio-fft-canvas" aria-hidden="true" />
-        </div>
+        </div>}
     </div>
 }

@@ -1,6 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CodeBlock, SegmentedControl, StepSlider } from 'wrapup'
 import { AUDIO_DEMOS } from '../data/demos.upx'
+import {
+    getAudioContext,
+    loadDecodedAudio,
+    registerActivePlayer,
+    stopOtherPlayers,
+    unlockAudioContext,
+    unregisterActivePlayer,
+} from '../lib/audioEngine.upx'
 
 const FILTER_TYPES = [
     { value: "lowpass", label: "Lowpass" },
@@ -116,21 +124,27 @@ export func BiquadExplorer() {
     const [qId, setQId] = useState("0.707")
     const [mixId, setMixId] = useState("1")
     const [trackId, setTrackId] = useState("moog_synth")
-    const [playing, setPlaying] = useState(false)
+    const [status, setStatus] = useState("idle")
+    const [errorMsg, setErrorMsg] = useState("")
+    const [duration, setDuration] = useState(0)
 
-    const audioRef = useRef(null)
     const canvasRef = useRef(null)
-    const ctxRef = useRef(null)
+    const sourceRef = useRef(null)
     const nodeRef = useRef(null)
     const dryGainRef = useRef(null)
     const wetGainRef = useRef(null)
     const analyserRef = useRef(null)
     const rafRef = useRef(0)
+    const genRef = useRef(0)
+    const mountedRef = useRef(true)
 
     const cutoffHz = Number(cutoffId)
     const qVal = Number(qId)
     const wetMix = Number(mixId)
     const sr = 44100
+    const playing = status === "playing"
+    const loading = status === "loading"
+    const playerKey = "biquad:explorer"
 
     const selectedDemo = useMemo(() => {
         for i in range(len(AUDIO_DEMOS)) {
@@ -144,50 +158,114 @@ export func BiquadExplorer() {
         label: shortTrackLabel(d.id)
     })), [])
 
-    const ensureAudioGraph = () => {
-        if typeof window === "undefined" { return }
-        const el = audioRef.current
-        if !el { return }
-        if !ctxRef.current {
-            const Ctx = window.AudioContext || window.webkitAudioContext
-            if !Ctx { return }
-            const ctx = new Ctx()
-            const src = ctx.createMediaElementSource(el)
-            const bq = ctx.createBiquadFilter()
-            const dryGain = ctx.createGain()
-            const wetGain = ctx.createGain()
-            const analyser = ctx.createAnalyser()
-
-            bq.type = filterType
-            bq.frequency.value = cutoffHz
-            bq.Q.value = qVal
-            bq.gain.value = filterType === "peaking" ? 6.0 : 0.0
-            dryGain.gain.value = 1.0 - wetMix
-            wetGain.gain.value = wetMix
-            analyser.fftSize = 128
-            analyser.smoothingTimeConstant = 0.78
-
-            src.connect(dryGain)
-            src.connect(bq)
-            bq.connect(wetGain)
-            dryGain.connect(analyser)
-            wetGain.connect(analyser)
-            analyser.connect(ctx.destination)
-
-            ctxRef.current = ctx
-            nodeRef.current = bq
-            dryGainRef.current = dryGain
-            wetGainRef.current = wetGain
-            analyserRef.current = analyser
+    const stopSource = () => {
+        genRef.current = genRef.current + 1
+        const src = sourceRef.current
+        sourceRef.current = null
+        if src {
+            try { src.stop(0) } catch (e) {}
+            try { src.disconnect() } catch (e) {}
         }
     }
 
+    const stopPlayback = () => {
+        stopSource()
+        if mountedRef.current {
+            setStatus((prev) => (prev === "playing" || prev === "loading" ? "paused" : prev))
+        }
+    }
+
+    const ensureAudioGraph = (ctx) => {
+        if nodeRef.current && nodeRef.current.context === ctx { return }
+        const bq = ctx.createBiquadFilter()
+        const dryGain = ctx.createGain()
+        const wetGain = ctx.createGain()
+        const analyser = ctx.createAnalyser()
+
+        bq.type = filterType
+        bq.frequency.value = cutoffHz
+        bq.Q.value = qVal
+        bq.gain.value = filterType === "peaking" ? 6.0 : 0.0
+        dryGain.gain.value = 1.0 - wetMix
+        wetGain.gain.value = wetMix
+        analyser.fftSize = 128
+        analyser.smoothingTimeConstant = 0.78
+
+        bq.connect(wetGain)
+        dryGain.connect(analyser)
+        wetGain.connect(analyser)
+        analyser.connect(ctx.destination)
+
+        nodeRef.current = bq
+        dryGainRef.current = dryGain
+        wetGainRef.current = wetGain
+        analyserRef.current = analyser
+    }
+
+    const startTrack = (demoObj) => {
+        const ctx = getAudioContext()
+        if !ctx {
+            setErrorMsg("Web Audio API is not supported in this browser.")
+            setStatus("error")
+            return
+        }
+        stopOtherPlayers(playerKey)
+        stopSource()
+        ensureAudioGraph(ctx)
+
+        const myGen = genRef.current
+        setErrorMsg("")
+        setStatus("loading")
+
+        const unlockPromise = unlockAudioContext(ctx)
+        Promise.all([unlockPromise, loadDecodedAudio(demoObj.wavPath, ctx)])
+            .then((results) => {
+                if !mountedRef.current || genRef.current !== myGen { return }
+                const audioBuf = results[1]
+                const src = ctx.createBufferSource()
+                src.buffer = audioBuf
+                src.loop = true
+                src.connect(dryGainRef.current)
+                src.connect(nodeRef.current)
+                src.start(0)
+                sourceRef.current = src
+                setDuration(audioBuf.duration || 0)
+                setErrorMsg("")
+                setStatus("playing")
+            })
+            .catch((err) => {
+                if !mountedRef.current || genRef.current !== myGen { return }
+                setErrorMsg(err && err.message ? err.message : "Failed to load audio track.")
+                setStatus("error")
+            })
+    }
+
+    useEffect(() => {
+        mountedRef.current = true
+        registerActivePlayer(playerKey, stopPlayback)
+        return () => {
+            mountedRef.current = false
+            unregisterActivePlayer(playerKey)
+            stopSource()
+            if rafRef.current { cancelAnimationFrame(rafRef.current) }
+            if nodeRef.current { try { nodeRef.current.disconnect() } catch (e) {} }
+            if dryGainRef.current { try { dryGainRef.current.disconnect() } catch (e) {} }
+            if wetGainRef.current { try { wetGainRef.current.disconnect() } catch (e) {} }
+            if analyserRef.current { try { analyserRef.current.disconnect() } catch (e) {} }
+            nodeRef.current = null
+            dryGainRef.current = null
+            wetGainRef.current = null
+            analyserRef.current = null
+        }
+    }, [])
+
     useEffect(() => {
         const bq = nodeRef.current
-        const ctx = ctxRef.current
         const dryGain = dryGainRef.current
         const wetGain = wetGainRef.current
-        if !bq || !ctx { return }
+        if !bq { return }
+        const ctx = bq.context
+        if !ctx { return }
         bq.type = filterType
         bq.frequency.setTargetAtTime(cutoffHz, ctx.currentTime, 0.015)
         bq.Q.setTargetAtTime(qVal, ctx.currentTime, 0.015)
@@ -242,39 +320,26 @@ export func BiquadExplorer() {
         }
     }, [playing])
 
-    useEffect(() => {
-        const el = audioRef.current
-        if !el { return }
-        el.pause()
-        el.currentTime = 0
-        setPlaying(false)
-    }, [trackId])
-
-    useEffect(() => {
-        return () => {
-            if ctxRef.current && typeof ctxRef.current.close === "function" {
-                ctxRef.current.close().catch(() => {})
+    const handleTrackChange = (nextTrackId) => {
+        setTrackId(nextTrackId)
+        if playing || loading {
+            let nextDemo = AUDIO_DEMOS[0]
+            for i in range(len(AUDIO_DEMOS)) {
+                if AUDIO_DEMOS[i].id === nextTrackId { nextDemo = AUDIO_DEMOS[i] }
             }
+            startTrack(nextDemo)
+        } else {
+            stopSource()
+            setStatus("idle")
         }
-    }, [])
+    }
 
     const toggleLivePlay = () => {
-        const el = audioRef.current
-        if !el { return }
-        if playing {
-            el.pause()
-            setPlaying(false)
+        if playing || loading {
+            stopPlayback()
             return
         }
-        ensureAudioGraph()
-        if ctxRef.current && ctxRef.current.state === "suspended" {
-            ctxRef.current.resume().catch(() => {})
-        }
-        const p = el.play()
-        if p && typeof p.catch === "function" {
-            p.catch(() => setPlaying(false))
-        }
-        setPlaying(true)
+        startTrack(selectedDemo)
     }
 
     const plotData = useMemo(() => {
@@ -347,9 +412,12 @@ export func BiquadExplorer() {
         return "import { " + fnSym + ", saveWav, synthChordFm } from up.audio\n\nfunc main() {\n    sr = 44100\n    src = synthChordFm([60.0, 64.0, 67.0, 71.0], 1.5, sr, 2.0, 2.5).toStereo(0.0)\n    flt = " + fnMap[filterType] + "\n    wet = flt.process(src)\n    out = src.applyGain(" + (1.0 - wetMix).toFixed(2) + ").mixAt(wet, 0, " + wetMix.toFixed(2) + ")\n    _ = saveWav(\"filtered.wav\", out)\n    print(\"filtered.wav rmsDb:\", formatFloat(out.rmsDb(), 2))\n}"
     }, [filterType, cutoffHz, qVal, wetMix, selectedDemo.id])
 
-    return <div className="biquad-studio">
-        <audio ref={audioRef} src={selectedDemo.wavPath} loop={true} preload="metadata" onPause={() => setPlaying(false)} onPlay={() => setPlaying(true)} />
-
+    return <div
+        className="biquad-studio"
+        data-biquad-state={status}
+        data-audio-src={selectedDemo.wavPath}
+        data-duration={duration > 0 ? duration.toFixed(3) : String(selectedDemo.durationSec || 0)}
+    >
         <div className="biquad-toolbar">
             <SegmentedControl
                 options={FILTER_TYPES}
@@ -361,19 +429,27 @@ export func BiquadExplorer() {
                 <SegmentedControl
                     options={trackOptions}
                     value={trackId}
-                    onChange={setTrackId}
+                    onChange={handleTrackChange}
                     ariaLabel="Source audio track"
                 />
                 <button
                     type="button"
-                    className="audio-primary-btn"
+                    className="audio-primary-btn biquad-play-btn"
                     onClick={toggleLivePlay}
+                    aria-busy={loading ? "true" : "false"}
                 >
-                    <i className={playing ? "ri-pause-fill" : "ri-play-fill"} aria-hidden="true" />
-                    <span>{playing ? "Pause Live Filter" : "Hear Live Filter"}</span>
+                    <i className={loading ? "ri-loader-4-line audio-spin" : playing ? "ri-pause-fill" : "ri-play-fill"} aria-hidden="true" />
+                    <span>{loading ? "Loading..." : playing ? "Pause Live Filter" : "Hear Live Filter"}</span>
                 </button>
             </div>
         </div>
+
+        {status === "error" && <div className="audio-error-bar" role="alert">
+            <span>{errorMsg || "Unable to play live filter track."}</span>
+            <button type="button" className="audio-retry-btn" onClick={() => startTrack(selectedDemo)}>
+                Retry
+            </button>
+        </div>}
 
         <div className="biquad-sliders biquad-sliders-3">
             <StepSlider
@@ -449,7 +525,7 @@ export func BiquadExplorer() {
             </svg>
 
             <div className="audio-fft-strip">
-                <span className="audio-fft-label">{playing ? "POST-FILTER LIVE FFT" : "POST-FILTER FFT ANALYZER"}</span>
+                <span className="audio-fft-label">{loading ? "LOADING TRACK..." : playing ? "POST-FILTER LIVE FFT" : "POST-FILTER FFT ANALYZER"}</span>
                 <canvas ref={canvasRef} width={480} height={36} className="audio-fft-canvas" aria-hidden="true" />
             </div>
         </div>
