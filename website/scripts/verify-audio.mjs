@@ -244,6 +244,8 @@ async function waitForPort(port, timeoutMs = 15000) {
 
 async function runBrowserChecks(chromeBin, baseUrl) {
   const debugPort = 9300 + Math.floor(Math.random() * 500);
+  const tmpProfileDir = fs.mkdtempSync(path.join(os.tmpdir(), "up-audio-chrome-"));
+  let chromeStderr = "";
   const chrome = spawn(
     chromeBin,
     [
@@ -251,16 +253,30 @@ async function runBrowserChecks(chromeBin, baseUrl) {
       "--no-sandbox",
       "--disable-gpu",
       "--disable-dev-shm-usage",
+      "--no-first-run",
+      "--no-default-browser-check",
       "--autoplay-policy=no-user-gesture-required",
+      `--user-data-dir=${tmpProfileDir}`,
       `--remote-debugging-port=${debugPort}`,
       "about:blank",
     ],
-    { stdio: "ignore" }
+    { stdio: ["ignore", "ignore", "pipe"] }
   );
+  if (chrome.stderr) {
+    chrome.stderr.on("data", (chunk) => {
+      chromeStderr += chunk.toString("utf8");
+      if (chromeStderr.length > 4000) chromeStderr = chromeStderr.slice(-4000);
+    });
+  }
 
   let ws = null;
   try {
-    const wsUrl = await waitForPort(debugPort);
+    let wsUrl;
+    try {
+      wsUrl = await waitForPort(debugPort);
+    } catch (err) {
+      throw new Error(`${err.message}${chromeStderr ? `\nChrome stderr:\n${chromeStderr.trim()}` : ""}`);
+    }
     ws = new WebSocket(wsUrl);
     let seq = 1;
     const pending = new Map();
@@ -491,6 +507,7 @@ async function runBrowserChecks(chromeBin, baseUrl) {
       try { ws.close(); } catch {}
     }
     try { chrome.kill("SIGKILL"); } catch {}
+    try { fs.rmSync(tmpProfileDir, { recursive: true, force: true }); } catch {}
   }
 }
 
