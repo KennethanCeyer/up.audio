@@ -1,0 +1,437 @@
+# Extreme boundary defense, codec fuzzing, IIR/Moog/SVF NaN & denormal stability,
+# and resampling edge-case unit tests for up.audio core DSP modules.
+
+import bytes
+import math
+import {
+    AUDIO_TAU,
+    AdditiveSynth,
+    AudioBuffer,
+    AudioRingBuffer,
+    BiquadFilter,
+    GranularSynth,
+    MelStreamProcessor,
+    RfftPlan,
+    SosFilter,
+    SosSection,
+    Spectrogram,
+    StftProcessor,
+    StreamingOverlapAdd,
+    SvfFilter,
+    aLawDecode,
+    aiffDecode,
+    aiffEncode16,
+    applyAdsr,
+    applyFir,
+    applyLfoTremolo,
+    applyLfoVibrato,
+    auDecode,
+    auEncode16,
+    audioFftInPlace,
+    audioFromMono,
+    audioNew,
+    biquadBandpass,
+    biquadHighShelf,
+    biquadHighpass,
+    biquadLowShelf,
+    biquadLowpass,
+    biquadNotch,
+    biquadPeaking,
+    bs1770Stage1Coeffs,
+    bs1770Stage2Coeffs,
+    dcBlock,
+    deEmphasis,
+    decimate,
+    detectOnsets,
+    detectPitchAutocorr,
+    eqThreeBand,
+    firLowpassKernel,
+    freqToMidi,
+    hzToMel,
+    hzToMelSlaney,
+    karplusStrong,
+    measureLoudness,
+    melFilterbank,
+    melSpectrogram,
+    mfcc,
+    moogLadderLowpass,
+    muLawDecode,
+    noisePink,
+    noiseWhite,
+    oscFm,
+    oscSaw,
+    oscSine,
+    oscSquare,
+    oscTriangle,
+    oscWavetable,
+    pitchEstimateYin,
+    polyBlep,
+    preEmphasis,
+    renderSpectrogramSvg,
+    renderWaveformSvg,
+    resamplePoly,
+    spectralCentroid,
+    spectralRolloff,
+    stft,
+    stftMagnitude,
+    synthChordFm,
+    synthChordPoly,
+    thdPercent,
+    upaudDecode,
+    wavDecode,
+    wavEncode16,
+    windowBlackman,
+    windowHamming,
+    windowHann,
+    windowKaiser,
+} from mod
+
+func allFinite(xs: List<float>, maxAbs: float = 1e6) -> bool {
+    for i in range(len(xs)) {
+        v = xs[i]
+        if v != v || abs(v) > maxAbs { return false }
+    }
+    return true
+}
+
+test "Boundary: zero and negative sample rates and 0-frame buffers across core DSP" {
+    # Negative / zero dimensions in audioNew and AudioBuffer
+    empty0 = audioNew(0, 1, 44100)
+    emptyNeg = audioNew(-16, 0, -48000)
+    assertEq(empty0.frames, 0)
+    assertEq(emptyNeg.frames, 0)
+    assertEq(emptyNeg.channels, 1)
+    assertEq(emptyNeg.sampleRate, 0)
+    assertEq(emptyNeg.duration(), 0.0)
+    assertEq(empty0.toMono().frames, 0)
+    assertEq(empty0.toStereo(0.2).frames, 0)
+    assertEq(empty0.fadeIn(0.5).frames, 0)
+    assertEq(empty0.fadeOut(0.5).frames, 0)
+    assertEq(emptyNeg.fadeIn(-1.0).frames, 0)
+    assertEq(emptyNeg.fadeOut(-1.0).frames, 0)
+
+    # Oscillators and synths with sr <= 0 or duration <= 0
+    assertEq(oscSine(440.0, 0.5, 0, 0.5).frames, 0)
+    assertEq(oscSine(440.0, -0.5, 44100, 0.5).frames, 0)
+    assertEq(oscSaw(220.0, 0.2, -100, 0.5).frames, 0)
+    assertEq(oscSquare(220.0, 0.0, 44100, 0.5).frames, 0)
+    assertEq(oscTriangle(-100.0, 0.01, 44100, 0.5).frames, 441)
+    assertEq(oscFm(220.0, 2.0, 3.0, 0.2, 0, 0.5).frames, 0)
+    assertEq(noiseWhite(0.1, 0, 0.5, 1).frames, 0)
+    assertEq(noisePink(0.1, -44100, 0.5, 1).frames, 0)
+    assertEq(karplusStrong(220.0, 0.1, 0, 0.99, 1).frames, 0)
+    assertEq(synthChordFm([60.0, 64.0], 0.1, 0, 2.0, 2.0).frames, 0)
+    assertEq(synthChordPoly([60.0], "saw", -1.0, 44100, 0.01, 0.05, 0.5, 0.05).frames, 0)
+    assertEq(oscWavetable([0.0, 1.0, 0.0, -1.0], 440.0, 0.1, 0, 0.5).frames, 0)
+    assertEq(AdditiveSynth([1.0, 0.5], 44100).render(440.0, 0.0).frames, 0)
+    assertEq(GranularSynth(emptyNeg).render(0.1).frames, 0)
+
+    # Safe freqToMidi / polyBlep / karplusStrong decay clamping
+    assertEq(freqToMidi(0.0), 0.0)
+    assertEq(freqToMidi(-440.0), 0.0)
+    assertEq(polyBlep(0.1, 0.0), 0.0)
+    assertEq(polyBlep(0.1, -0.05), 0.0)
+    ksExplode = karplusStrong(220.0, 0.05, 16000, 5.0, 7)
+    assertTrue(allFinite(ksExplode.samples, 2.0))
+
+    # Envelopes, LFO, Loudness, THD, Spectral & Pitch on 0-frame / 0-sr buffers
+    assertEq(applyAdsr(emptyNeg, 0.01, 0.05, 0.5, 0.05).frames, 0)
+    assertEq(applyLfoTremolo(emptyNeg, 5.0, 0.5).frames, 0)
+    assertEq(applyLfoVibrato(emptyNeg, 5.0, 500.0).frames, 0)
+    rep = measureLoudness(emptyNeg)
+    assertTrue(rep.integratedLufs <= -200.0)
+    c1 = bs1770Stage1Coeffs(0)
+    c2 = bs1770Stage2Coeffs(-10)
+    assertTrue(allFinite(c1) && allFinite(c2))
+    assertEq(thdPercent(emptyNeg, 440.0, 5), 0.0)
+    assertEq(spectralCentroid(emptyNeg, 512), 0.0)
+    assertEq(spectralRolloff(emptyNeg, 512, 0.85), 0.0)
+    assertEq(detectPitchAutocorr(emptyNeg, 80.0, 800.0), 0.0)
+    assertEq(pitchEstimateYin(emptyNeg, 80.0, 800.0, 0.15), 0.0)
+    assertEq(len(detectOnsets(emptyNeg, 512, 128, 0.3)), 0)
+    assertEq(len(melFilterbank(0, 512, 40)), 0)
+    assertEq(len(mfcc(empty0, 512, 128, 0, 13)), 0)
+    assertTrue(hzToMel(-1000.0) == 0.0)
+    assertTrue(hzToMelSlaney(-500.0) == 0.0)
+
+    # SVG renderers on empty buffers & zero dimensions
+    wSvg = renderWaveformSvg(empty0, 0, -10, "#fff", "#000")
+    assertTrue(wSvg.startsWith("<svg"))
+    emptySpec = Spectrogram(0, 0, 44100, 512, 128, List<float>())
+    sSvg = renderSpectrogramSvg(emptySpec, 0, 0, true)
+    assertTrue(sSvg.startsWith("<svg"))
+    assertEq(emptySpec.at(-1, 5), 0.0)
+    assertEq(emptySpec.realAt(0, 0), 0.0)
+    assertEq(emptySpec.imagAt(0, 0), 0.0)
+}
+
+test "Boundary: malformed WAV, AIFF, AU, and UPAUD chunk sizes rejected cleanly" {
+    # 0-frame valid WAV / AIFF / AU roundtrips succeed cleanly
+    zeroBuf = audioNew(0, 2, 44100)
+    assertEq(wavDecode(wavEncode16(zeroBuf)).frames, 0)
+    assertEq(aiffDecode(aiffEncode16(zeroBuf)).frames, 0)
+    assertEq(auDecode(auEncode16(zeroBuf)).frames, 0)
+
+    # 1. Malformed WAV: oversized data chunk size (0x7FFFFFFF)
+    badWavSize = wavEncode16(oscSine(440.0, 0.01, 8000, 0.5))
+    _ = badWavSize.writeU32Le(40, 2147483647)
+    caughtWav1 = false
+    try { _ = wavDecode(badWavSize) } catch e { caughtWav1 = true }
+    assertTrue(caughtWav1)
+
+    # 2. Malformed WAV: zero channels in fmt chunk
+    badWavCh = wavEncode16(oscSine(440.0, 0.01, 8000, 0.5))
+    _ = badWavCh.writeU16Le(22, 0)
+    caughtWav2 = false
+    try { _ = wavDecode(badWavCh) } catch e { caughtWav2 = true }
+    assertTrue(caughtWav2)
+
+    # 3. Malformed WAV: zero sample rate in fmt chunk
+    badWavSr = wavEncode16(oscSine(440.0, 0.01, 8000, 0.5))
+    _ = badWavSr.writeU32Le(24, 0)
+    caughtWav3 = false
+    try { _ = wavDecode(badWavSr) } catch e { caughtWav3 = true }
+    assertTrue(caughtWav3)
+
+    # 4. Malformed WAV: truncated fmt chunk size (< 16)
+    badWavFmt = wavEncode16(oscSine(440.0, 0.01, 8000, 0.5))
+    _ = badWavFmt.writeU32Le(16, 8)
+    caughtWav4 = false
+    try { _ = wavDecode(badWavFmt) } catch e { caughtWav4 = true }
+    assertTrue(caughtWav4)
+
+    # 5. Malformed WAV: data chunk before fmt chunk
+    noFmtWav = bytes.alloc(44)
+    _ = noFmtWav.writeU32Be(0, 0x52494646)
+    _ = noFmtWav.writeU32Le(4, 36)
+    _ = noFmtWav.writeU32Be(8, 0x57415645)
+    _ = noFmtWav.writeU32Be(12, 0x64617461)
+    _ = noFmtWav.writeU32Le(16, 4)
+    caughtWav5 = false
+    try { _ = wavDecode(noFmtWav) } catch e { caughtWav5 = true }
+    assertTrue(caughtWav5)
+
+    # 6. Malformed AIFF: forged huge frame count in COMM exceeding SSND payload
+    badAiffFrames = aiffEncode16(oscSine(440.0, 0.01, 8000, 0.5))
+    _ = badAiffFrames.writeU32Be(22, 999999)
+    caughtAiff1 = false
+    try { _ = aiffDecode(badAiffFrames) } catch e { caughtAiff1 = true }
+    assertTrue(caughtAiff1)
+
+    # 7. Malformed AIFF: oversized SSND chunk size
+    badAiffSz = aiffEncode16(oscSine(440.0, 0.01, 8000, 0.5))
+    _ = badAiffSz.writeU32Be(42, 99999999)
+    caughtAiff2 = false
+    try { _ = aiffDecode(badAiffSz) } catch e { caughtAiff2 = true }
+    assertTrue(caughtAiff2)
+
+    # 8. Malformed AIFF: invalid huge IEEE-80 exponent in COMM
+    badAiffExp = aiffEncode16(oscSine(440.0, 0.01, 8000, 0.5))
+    _ = badAiffExp.set(28, 127)
+    _ = badAiffExp.set(29, 255)
+    caughtAiff3 = false
+    try { _ = aiffDecode(badAiffExp) } catch e { caughtAiff3 = true }
+    assertTrue(caughtAiff3)
+
+    # 9. Malformed AU: oversized data size
+    badAuSz = auEncode16(oscSine(440.0, 0.01, 8000, 0.5))
+    _ = badAuSz.writeU32Be(8, 99999999)
+    caughtAu1 = false
+    try { _ = auDecode(badAuSz) } catch e { caughtAu1 = true }
+    assertTrue(caughtAu1)
+
+    # 10. Malformed AU: zero channels & invalid data offset (< 24)
+    badAuCh = auEncode16(oscSine(440.0, 0.01, 8000, 0.5))
+    _ = badAuCh.writeU32Be(20, 0)
+    caughtAu2 = false
+    try { _ = auDecode(badAuCh) } catch e { caughtAu2 = true }
+    assertTrue(caughtAu2)
+
+    badAuOff = auEncode16(oscSine(440.0, 0.01, 8000, 0.5))
+    _ = badAuOff.writeU32Be(4, 10)
+    caughtAu3 = false
+    try { _ = auDecode(badAuOff) } catch e { caughtAu3 = true }
+    assertTrue(caughtAu3)
+
+    # 11. Malformed UPAU: zero channels
+    badUpau = bytes.alloc(20)
+    _ = badUpau.copyFrom(0, bytes.fromStr("UPAU"), 0, 4)
+    _ = badUpau.writeU32Le(4, 44100)
+    _ = badUpau.writeU32Le(8, 0)
+    _ = badUpau.writeU32Le(12, 10)
+    caughtUpau = false
+    try { _ = upaudDecode(badUpau) } catch e { caughtUpau = true }
+    assertTrue(caughtUpau)
+
+    # 12. G.711 out-of-range offset safety
+    tinyBytes = bytes.alloc(4)
+    assertEq(muLawDecode(tinyBytes, 8000, 1, -10, 4).frames, 4)
+    assertEq(muLawDecode(tinyBytes, 8000, 1, 999, 4).frames, 0)
+    assertEq(aLawDecode(tinyBytes, 8000, 1, 999, 4).frames, 0)
+}
+
+test "Boundary: IIR, Moog ladder, SVF, SOS, FIR, and deEmphasis NaN/denormal/resonance stability" {
+    nanVal = 0.0 / 0.0
+
+    # Zero-denominator & NaN BiquadFilter fall back cleanly to unity passthrough
+    zeroBq = BiquadFilter(0.5, 0.5, 0.5, 0.0, 0.1, 0.1)
+    assertEq(zeroBq.b0, 1.0)
+    assertEq(zeroBq.a1, 0.0)
+    nanBq = BiquadFilter(nanVal, 0.0, 0.0, nanVal, 0.0, 0.0)
+    assertEq(nanBq.b0, 1.0)
+
+    # RBJ designers with invalid sr <= 0, NaN cutoff, Nyquist+ cutoff, extreme Q
+    lpZeroSr = biquadLowpass(1000.0, 0.707, 0)
+    assertEq(lpZeroSr.b0, 1.0)
+    hpNan = biquadHighpass(nanVal, 0.707, 44100)
+    assertEq(hpNan.b0, 1.0)
+    bpHi = biquadBandpass(99999.0, 9999.0, 44100)
+    ntLo = biquadNotch(-50.0, 0.0, 44100)
+    pkExt = biquadPeaking(1000.0, 50.0, 200.0, 44100)
+    lsExt = biquadLowShelf(500.0, -200.0, 44100)
+    hsExt = biquadHighShelf(5000.0, 200.0, 44100)
+
+    # Build a hostile signal containing normal samples, NaN, huge spike, and subnormal tail
+    hostile = listFill(256, 0.0)
+    hostile[0] = 1.0
+    hostile[1] = -1.0
+    hostile[2] = nanVal
+    hostile[3] = 1e20
+    hostile[4] = 0.5
+    hostile[100] = 1e-315
+    hostile[101] = -1e-315
+    hBuf = audioFromMono(hostile, 44100)
+    hStereo = hBuf.toStereo(0.0)
+
+    for flt in [bpHi, ntLo, pkExt, lsExt, hsExt] {
+        outM = flt.process(hBuf)
+        assertTrue(allFinite(outM.samples))
+        outS = flt.process(hStereo)
+        assertTrue(allFinite(outS.samples))
+    }
+
+    # Verify denormal flushing in decaying IIR tail
+    imp = listFill(1024, 0.0)
+    imp[0] = 1e-22
+    lpFast = biquadLowpass(1000.0, 0.707, 44100)
+    tailOut = lpFast.process(audioFromMono(imp, 44100))
+    assertTrue(allFinite(tailOut.samples))
+    assertEq(tailOut.samples[1023], 0.0)
+
+    # Moog 4-pole ladder at extreme resonance (0.95 & 5.0) with full-scale square + NaN injection
+    sq = oscSquare(110.0, 0.05, 44100, 1.0)
+    sq.samples[10] = nanVal
+    sq.samples[11] = 1e15
+    moogHot = moogLadderLowpass(sq, 1200.0, 5.0)
+    assertTrue(allFinite(moogHot.samples, 1.0))
+    moogZeroSr = moogLadderLowpass(audioNew(16, 1, 0), 1000.0, 0.9)
+    assertEq(moogZeroSr.frames, 16)
+
+    # SVF with tiny sampleRate=1 (previously lo > hi bug), NaN params, extreme Q, and NaN input
+    svfTiny = SvfFilter("lowpass", 1000.0, 1000.0, 1)
+    assertTrue(svfTiny.a1 == svfTiny.a1 && abs(svfTiny.a1) < 1e6)
+    svfTiny.setParams(nanVal, nanVal)
+    svfOut = svfTiny.processBuffer(hBuf)
+    assertTrue(allFinite(svfOut.samples))
+
+    # SOS filter stability with NaN / spike injection
+    sos = SosFilter([SosSection(bpHi.b0, bpHi.b1, bpHi.b2, bpHi.a1, bpHi.a2)])
+    sosOut = sos.processBuffer(hBuf)
+    assertTrue(allFinite(sosOut.samples))
+
+    # eqThreeBand, dcBlock, preEmphasis, deEmphasis (with explosive coeff > 1.0)
+    assertTrue(allFinite(eqThreeBand(hBuf, 12.0, -6.0, 12.0, 200.0, 4000.0).samples))
+    assertTrue(allFinite(dcBlock(hBuf).samples))
+    assertTrue(allFinite(preEmphasis(hBuf, 0.97).samples))
+    deOut = deEmphasis(hBuf, 2.5)
+    assertTrue(allFinite(deOut.samples))
+
+    # FIR kernel edge cases (taps=0, taps=1, sr=0, cutoff=0)
+    assertEq(len(firLowpassKernel(1000.0, 0, 31)), 1)
+    assertEq(len(firLowpassKernel(1000.0, 44100, 0)), 1)
+    assertEq(len(firLowpassKernel(1000.0, 44100, 1)), 1)
+    kZeroCut = firLowpassKernel(0.0, 44100, 15)
+    assertTrue(allFinite(kZeroCut))
+    assertEq(applyFir(audioNew(0, 1, 44100), kZeroCut).frames, 0)
+}
+
+test "Boundary: resampling, RFFT non-power-of-2, RingBuffer, and windowing edge cases" {
+    tone = oscSine(440.0, 0.02, 16000, 0.7)
+    empty = audioNew(0, 1, 16000)
+    oneFrame = audioFromMono([0.42], 16000)
+    zeroSr = AudioBuffer(16, 1, 0, listFill(16, 0.1))
+
+    # Zero / negative target sampleRate
+    assertEq(tone.resampleLinear(0).frames, 0)
+    assertEq(tone.resampleLinear(-8000).frames, 0)
+    assertEq(tone.resampleSinc(0, 8).frames, 0)
+    assertEq(tone.resampleSinc(-8000, 8).frames, 0)
+
+    # Zero source sampleRate or 0-frame input
+    assertEq(zeroSr.resampleLinear(44100).frames, 0)
+    assertEq(zeroSr.resampleSinc(44100, 8).frames, 0)
+    assertEq(empty.resampleLinear(44100).sampleRate, 44100)
+    assertEq(empty.resampleSinc(44100, 8).sampleRate, 44100)
+
+    # 1-frame and identical sampleRate
+    r1 = oneFrame.resampleSinc(48000, 8)
+    assertEq(r1.frames, 1)
+    assertEq(r1.sampleRate, 48000)
+    assertEq(tone.resampleLinear(16000).frames, tone.frames)
+    assertEq(decimate(zeroSr, 4).frames, 16)
+    assertEq(resamplePoly(zeroSr, 3, 2).frames, 16)
+
+    # Extreme upsampling and downsampling ratios
+    upExt = tone.resampleSinc(96000, 6)
+    assertEq(upExt.sampleRate, 96000)
+    assertTrue(allFinite(upExt.samples, 2.0))
+    dnExt = upExt.resampleLinear(4000)
+    assertEq(dnExt.sampleRate, 4000)
+    assertTrue(allFinite(dnExt.samples, 2.0))
+
+    # Non-power-of-2 and <= 0 RfftPlan / StreamingOverlapAdd / audioFftInPlace / windows
+    planNP2 = RfftPlan(100)
+    assertEq(planNP2.nFft, 128)
+    planZero = RfftPlan(0)
+    assertEq(planZero.nFft, 4)
+    mag0 = listFill(16, 0.0)
+    planNP2.batchMagnitude(tone.samples, tone.frames, 0, 0, mag0)
+    planNP2.forwardPowerInto(tone.samples, -10, tone.frames, listFill(planNP2.bins, 0.0))
+
+    ola = StreamingOverlapAdd(100, 0)
+    assertEq(ola.nFft, 128)
+    assertEq(ola.hopSize, 1)
+
+    nonPowRe = [1.0, 2.0, 3.0]
+    nonPowIm = [0.0, 0.0, 0.0]
+    audioFftInPlace(nonPowRe, nonPowIm, false)
+    assertEq(nonPowRe[0], 1.0)
+
+    # Zero-frame STFT / MelStreamProcessor
+    sp0 = stft(empty, 256, 64)
+    assertEq(sp0.frames, 1)
+    assertTrue(allFinite(sp0.mag))
+    sp0M = stftMagnitude(empty, 256, 64)
+    assertEq(sp0M.frames, 1)
+    mel0 = melSpectrogram(empty, 256, 64, 16)
+    assertEq(mel0.frames, 1)
+    assertTrue(allFinite(mel0.mag))
+
+    # AudioRingBuffer out-of-bounds offsets
+    rb = AudioRingBuffer(8)
+    assertEq(rb.pushBlock([1.0, 2.0], -5, 2), 0)
+    assertEq(rb.pushBlock([1.0, 2.0], 10, 2), 0)
+    assertEq(rb.pushBlock([1.0, 2.0], 0, 99), 2)
+    dst = listFill(4, 0.0)
+    assertEq(rb.peekBlock(dst, -1, 2), 0)
+    assertEq(rb.peekBlock(dst, 10, 2), 0)
+    assertEq(rb.dropSamples(-5), 0)
+    assertEq(rb.popBlock(dst, 0, 99), 2)
+
+    # Window edge lengths
+    assertEq(len(windowHann(0)), 0)
+    assertEq(len(windowHann(-3)), 0)
+    assertEq(len(windowHamming(0)), 0)
+    assertEq(len(windowBlackman(0)), 0)
+    assertEq(len(windowKaiser(0, 5.0)), 0)
+}

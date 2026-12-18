@@ -170,9 +170,9 @@ class AudioBuffer {
     ## @param sampleRate Sampling rate in Hz.
     ## @param samples Interleaved float samples of length frames * channels.
     func init(frames: int, channels: int, sampleRate: int, samples: List<float>) {
-        this.frames = frames
-        this.channels = channels
-        this.sampleRate = sampleRate
+        this.frames = max(0, frames)
+        this.channels = max(1, channels)
+        this.sampleRate = max(0, sampleRate)
         this.samples = samples
     }
 
@@ -220,7 +220,8 @@ class AudioBuffer {
     ##
     ## @return Single channel AudioBuffer with the same frame count and sample rate.
     func toMono() -> AudioBuffer {
-        if this.channels == 1 { return this.clone() }
+        if this.frames <= 0 { return AudioBuffer(0, 1, this.sampleRate, List<float>()) }
+        if this.channels <= 1 { return this.clone() }
         out = listFill(this.frames, 0.0)
         invC = 1.0 / float(this.channels)
         for i in range(this.frames) {
@@ -237,6 +238,7 @@ class AudioBuffer {
     ## @param pan Stereo position clamped to [-1.0, 1.0] where -1.0 is left and 1.0 is right.
     ## @return Stereo AudioBuffer with equal power left and right gains.
     func toStereo(pan: float = 0.0) -> AudioBuffer {
+        if this.frames <= 0 { return AudioBuffer(0, 2, this.sampleRate, List<float>()) }
         p = clampF(pan, -1.0, 1.0)
         ang = (p + 1.0) * 0.25 * AUDIO_PI
         gl = math.cos(ang)
@@ -376,6 +378,7 @@ class AudioBuffer {
     ## @return New AudioBuffer with the fade in applied.
     func fadeIn(seconds: float) -> AudioBuffer {
         out = this.clone()
+        if this.frames <= 0 || this.sampleRate <= 0 || seconds <= 0.0 { return out }
         nf = int(round(seconds * float(this.sampleRate)))
         if nf > this.frames { nf = this.frames }
         if nf <= 0 { return out }
@@ -394,6 +397,7 @@ class AudioBuffer {
     ## @return New AudioBuffer with the fade out applied.
     func fadeOut(seconds: float) -> AudioBuffer {
         out = this.clone()
+        if this.frames <= 0 || this.sampleRate <= 0 || seconds <= 0.0 { return out }
         nf = int(round(seconds * float(this.sampleRate)))
         if nf > this.frames { nf = this.frames }
         if nf <= 0 { return out }
@@ -413,7 +417,11 @@ class AudioBuffer {
     ## @param targetSr Target sampling rate in Hz.
     ## @return Resampled AudioBuffer at targetSr.
     func resampleLinear(targetSr: int) -> AudioBuffer {
-        if targetSr == this.sampleRate || this.frames <= 1 { return this.clone() }
+        if targetSr <= 0 { return AudioBuffer(0, this.channels, 0, List<float>()) }
+        if this.sampleRate <= 0 || this.frames <= 0 { return AudioBuffer(0, this.channels, targetSr, List<float>()) }
+        if targetSr == this.sampleRate || this.frames <= 1 {
+            return AudioBuffer(this.frames, this.channels, targetSr, this.samples.clone())
+        }
         newFrames = int(round(float(this.frames) * float(targetSr) / float(this.sampleRate)))
         if newFrames < 1 { newFrames = 1 }
         out = listFill(newFrames * this.channels, 0.0)
@@ -468,7 +476,11 @@ class AudioBuffer {
     ## @param halfWidth Number of zero crossings on each side of the sinc kernel (for example 8).
     ## @return Resampled AudioBuffer at targetSr.
     func resampleSinc(targetSr: int, halfWidth: int = 8) -> AudioBuffer {
-        if targetSr == this.sampleRate || this.frames <= 1 { return this.clone() }
+        if targetSr <= 0 { return AudioBuffer(0, this.channels, 0, List<float>()) }
+        if this.sampleRate <= 0 || this.frames <= 0 { return AudioBuffer(0, this.channels, targetSr, List<float>()) }
+        if targetSr == this.sampleRate || this.frames <= 1 {
+            return AudioBuffer(this.frames, this.channels, targetSr, this.samples.clone())
+        }
         hw = max(2, halfWidth)
         newFrames = int(round(float(this.frames) * float(targetSr) / float(this.sampleRate)))
         if newFrames < 1 { newFrames = 1 }
@@ -563,10 +575,11 @@ func bs1770Stage1Coeffs(sr: int) -> List<float> {
     if sr == 48000 {
         return [1.53512485958697, -2.69169618940638, 1.19839281085285, -1.69065929318241, 0.73248077421585]
     }
+    safeSr = max(4000, sr)
     f0 = 1681.974450955533
     gDb = 3.999843853973347
     q = 0.7071752369554196
-    k = math.tan(AUDIO_PI * f0 / float(sr))
+    k = math.tan(AUDIO_PI * f0 / float(safeSr))
     vh = pow(10.0, gDb / 20.0)
     vb = pow(vh, 0.4996667741545416)
     a0 = 1.0 + k / q + k * k
@@ -586,9 +599,10 @@ func bs1770Stage2Coeffs(sr: int) -> List<float> {
     if sr == 48000 {
         return [1.0, -2.0, 1.0, -1.99004745483398, 0.99007225036621]
     }
+    safeSr = max(4000, sr)
     f0 = 38.13547087602444
     q = 0.5003270373238773
-    k = math.tan(AUDIO_PI * f0 / float(sr))
+    k = math.tan(AUDIO_PI * f0 / float(safeSr))
     a0 = 1.0 + k / q + k * k
     b0 = 1.0 / a0
     b1 = -2.0 / a0
@@ -827,7 +841,7 @@ func snrDb(clean: AudioBuffer, noisy: AudioBuffer) -> float {
 func thdPercent(buf: AudioBuffer, fundamentalHz: float, harmonics: int = 5) -> float {
     mono = buf.toMono()
     n = mono.frames
-    if n < 16 || fundamentalHz <= 0.0 { return 0.0 }
+    if n < 16 || fundamentalHz <= 0.0 || buf.sampleRate <= 0 { return 0.0 }
     fsr = float(buf.sampleRate)
     # Apply Hann window for accurate tonal power estimation
     winS = listFill(n, 0.0)
@@ -905,7 +919,7 @@ func detrend(buf: AudioBuffer, mode: str = "linear") -> AudioBuffer {
 ## @return Decimated AudioBuffer at sampleRate / factor.
 func decimate(buf: AudioBuffer, factor: int) -> AudioBuffer {
     q = max(1, factor)
-    if q == 1 || buf.frames <= 1 { return buf.clone() }
+    if q == 1 || buf.frames <= 1 || buf.sampleRate <= 0 { return buf.clone() }
     targetSr = max(1, buf.sampleRate / q)
     return buf.resampleSinc(targetSr, 8)
 }
@@ -919,7 +933,7 @@ func decimate(buf: AudioBuffer, factor: int) -> AudioBuffer {
 func resamplePoly(buf: AudioBuffer, upFactor: int, downFactor: int) -> AudioBuffer {
     u = max(1, upFactor)
     d = max(1, downFactor)
-    if u == d || buf.frames <= 1 { return buf.clone() }
+    if u == d || buf.frames <= 1 || buf.sampleRate <= 0 { return buf.clone() }
     targetSr = max(1, int(round(float(buf.sampleRate) * float(u) / float(d))))
     return buf.resampleSinc(targetSr, 10)
 }
@@ -983,7 +997,10 @@ func crossCorrelate(a: AudioBuffer, b: AudioBuffer, maxLag: int = 0) -> List<flo
 ##     print(buf.frames, buf.channels)
 ## }
 func audioNew(frames: int, channels: int, sampleRate: int) -> AudioBuffer {
-    return AudioBuffer(frames, channels, sampleRate, listFill(frames * channels, 0.0))
+    nf = max(0, frames)
+    ch = max(1, channels)
+    sr = max(0, sampleRate)
+    return AudioBuffer(nf, ch, sr, listFill(nf * ch, 0.0))
 }
 
 ## Create a mono AudioBuffer by cloning a list of floating point samples.

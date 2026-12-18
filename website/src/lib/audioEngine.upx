@@ -14,12 +14,64 @@ export func getAudioContext() {
     const Ctx = window.AudioContext || window.webkitAudioContext
     if !Ctx { return null }
     sharedCtx = new Ctx()
-    audioUnlocked = false
+    audioUnlocked = sharedCtx.state === "running"
     return sharedCtx
 }
 
+export func isAudioUnlocked() {
+    if audioUnlocked && sharedCtx && sharedCtx.state === "running" { return true }
+    return false
+}
+
+export func getAudioContextState() {
+    if typeof window === "undefined" { return "ssr" }
+    if !sharedCtx { return "idle" }
+    return sharedCtx.state || "unknown"
+}
+
+export func isIosOrSafari() {
+    if typeof navigator === "undefined" { return false }
+    const ua = navigator.userAgent || ""
+    const isIos = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+    const isSafari = /Safari/.test(ua) && !/Chrome|Chromium|CriOS|FxiOS|Edg|OPR/.test(ua)
+    return isIos || isSafari
+}
+
+export func prefersReducedMotion() {
+    if typeof window === "undefined" || typeof window.matchMedia !== "function" { return false }
+    try {
+        return window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    } catch (e) {
+        return false
+    }
+}
+
+export func describeAudioError(err) {
+    const raw = err && err.message ? String(err.message) : ""
+    const low = raw.toLowerCase()
+    if low.indexOf("unavailable") >= 0 || low.indexOf("not supported") >= 0 {
+        return "Web Audio API is unavailable in this browser. Download the WAV file to listen locally."
+    }
+    if low.indexOf("http 404") >= 0 {
+        return "Audio sample file could not be found (HTTP 404). Try refreshing the page or downloading the WAV."
+    }
+    if low.indexOf("http ") >= 0 {
+        return "Network error while fetching the audio sample (" + raw + "). Check your connection and press Retry."
+    }
+    if low.indexOf("failed to fetch") >= 0 || low.indexOf("networkerror") >= 0 || low.indexOf("load failed") >= 0 {
+        return "Unable to reach the audio server. Check your internet connection and press Retry."
+    }
+    if low.indexOf("decode") >= 0 || low.indexOf("invalid audio payload") >= 0 {
+        return "Could not decode this WAV stream in the browser. Press Retry or use the Download button."
+    }
+    if raw {
+        return "Playback failed: " + raw + ". Press Retry or download the WAV directly."
+    }
+    return "Unable to play this audio track right now. Press Retry or download the WAV directly."
+}
+
 export func unlockAudioContext(ctx) {
-    if !ctx { return Promise.resolve() }
+    if !ctx { return Promise.resolve("unsupported") }
     try {
         if !audioUnlocked && typeof ctx.createBuffer === "function" {
             const silent = ctx.createBuffer(1, 1, 22050)
@@ -27,18 +79,23 @@ export func unlockAudioContext(ctx) {
             src.buffer = silent
             src.connect(ctx.destination)
             src.start(0)
-            audioUnlocked = true
         }
         if (ctx.state === "suspended" || ctx.state === "interrupted") && typeof ctx.resume === "function" {
             const p = ctx.resume()
             if p && typeof p.then === "function" {
-                return p.catch(() => {})
+                return p
+                    .then(() => {
+                        audioUnlocked = ctx.state === "running"
+                        return ctx.state || "running"
+                    })
+                    .catch(() => ctx.state || "suspended")
             }
         }
+        audioUnlocked = ctx.state === "running"
+        return Promise.resolve(ctx.state || "running")
     } catch (e) {
-        return Promise.resolve()
+        return Promise.resolve(ctx.state || "suspended")
     }
-    return Promise.resolve()
 }
 
 export func registerActivePlayer(id, stopFn) {
@@ -263,8 +320,14 @@ export func extractPeaksFromBuffer(audioBuf, barCount) {
 }
 
 export func formatAudioTime(sec) {
-    if !Number.isFinite(sec) || sec < 0 { return "0:00" }
+    if !Number.isFinite(sec) || sec < 0 { return "0:00.0" }
     const m = Math.floor(sec / 60)
-    const s = Math.floor(sec % 60)
-    return String(m) + ":" + (s < 10 ? "0" + String(s) : String(s))
+    const rem = sec % 60
+    const s = Math.floor(rem)
+    const tenths = Math.floor((rem - s) * 10)
+    const sStr = s < 10 ? "0" + String(s) : String(s)
+    if m > 0 {
+        return String(m) + ":" + sStr
+    }
+    return String(m) + ":" + sStr + "." + String(tenths)
 }

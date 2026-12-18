@@ -10,7 +10,7 @@ name = "my-audio-app"
 version = "0.1.0"
 
 [toolchain]
-up = "0.3.0"
+up = "0.4.2"
 
 [dependencies]
 "up.audio" = "0.1.0"`,
@@ -58,6 +58,7 @@ export func DocsPage({ slug, navigate, theme }) {
         docsBasePath="/docs"
         navigate={navigate}
         theme={theme}
+        asMain={false}
         renderWidget={renderWidget}
         editUrl="https://github.com/KennethanCeyer/up.audio/edit/main/website/src/data/docs.upx"
         issueUrl="https://github.com/KennethanCeyer/up.audio/issues/new"

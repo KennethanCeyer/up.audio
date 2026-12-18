@@ -247,8 +247,10 @@ export func App({ initialPath }) {
             onOpenSearch={() => setSearchOpen(true)}
             repoUrl="https://github.com/KennethanCeyer/up.audio"
             repoTitle="GitHub: KennethanCeyer/up.audio"
+            skipToContentHref="#main-content"
+            skipToContentLabel="Skip to content"
         />
-        <main className="app-main">{page}</main>
+        <main id="main-content" className="app-main" tabIndex={-1}>{page}</main>
         <SiteFooter
             brandName="up.audio"
             metaText="Apache-2.0. Built in .upx with uptrans."

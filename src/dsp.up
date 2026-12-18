@@ -10,8 +10,9 @@ import RfftPlan, AudioRingBuffer from rfft
 ## @param n Window length in samples.
 ## @return List of n Hann window weights in [0.0, 1.0].
 func windowHann(n: int) -> List<float> {
+    if n <= 0 { return List<float>() }
+    if n == 1 { return [1.0] }
     out = listFill(n, 0.0)
-    if n <= 1 { return [1.0] }
     for i in range(n) {
         out[i] = 0.5 * (1.0 - math.cos(AUDIO_TAU * float(i) / float(n - 1)))
     }
@@ -23,8 +24,9 @@ func windowHann(n: int) -> List<float> {
 ## @param n Window length in samples.
 ## @return List of n Hamming window weights.
 func windowHamming(n: int) -> List<float> {
+    if n <= 0 { return List<float>() }
+    if n == 1 { return [1.0] }
     out = listFill(n, 0.0)
-    if n <= 1 { return [1.0] }
     for i in range(n) {
         out[i] = 0.54 - 0.46 * math.cos(AUDIO_TAU * float(i) / float(n - 1))
     }
@@ -38,8 +40,9 @@ func windowHamming(n: int) -> List<float> {
 ## @param n Window length in samples.
 ## @return List of n Blackman window weights.
 func windowBlackman(n: int) -> List<float> {
+    if n <= 0 { return List<float>() }
+    if n == 1 { return [1.0] }
     out = listFill(n, 0.0)
-    if n <= 1 { return [1.0] }
     for i in range(n) {
         r = float(i) / float(n - 1)
         out[i] = 0.42 - 0.5 * math.cos(AUDIO_TAU * r) + 0.08 * math.cos(2.0 * AUDIO_TAU * r)
@@ -65,7 +68,7 @@ func windowBlackman(n: int) -> List<float> {
 ## }
 func audioFftInPlace(re: List<float>, im: List<float>, inverse: bool) -> nil {
     n = len(re)
-    if n <= 1 { return }
+    if n <= 1 || len(im) < n || (n & (n - 1)) != 0 { return }
     j = 0
     for i in range(1, n) {
         bit = n >> 1
@@ -186,6 +189,7 @@ class Spectrogram {
     ## @param bin Frequency bin index starting at 0.
     ## @return Magnitude value at (frame, bin).
     func at(frame: int, bin: int) -> float {
+        if frame < 0 || frame >= this.frames || bin < 0 || bin >= this.bins { return 0.0 }
         return this.mag[frame * this.bins + bin]
     }
 
@@ -202,6 +206,7 @@ class Spectrogram {
     ## @param bin Frequency bin index starting at 0.
     ## @return Real part value.
     func realAt(frame: int, bin: int) -> float {
+        if frame < 0 || frame >= this.frames || bin < 0 || bin >= this.bins { return 0.0 }
         if this.hasComplex() { return this.re[frame * this.bins + bin] }
         return this.mag[frame * this.bins + bin]
     }
@@ -212,6 +217,7 @@ class Spectrogram {
     ## @param bin Frequency bin index starting at 0.
     ## @return Imaginary part value.
     func imagAt(frame: int, bin: int) -> float {
+        if frame < 0 || frame >= this.frames || bin < 0 || bin >= this.bins { return 0.0 }
         if this.hasComplex() { return this.im[frame * this.bins + bin] }
         return 0.0
     }
@@ -508,8 +514,10 @@ class StreamingOverlapAdd {
     ## @param nFft Power-of-2 FFT window length in samples (default 512).
     ## @param hopSize Hop advance in samples (default 128).
     func init(nFft: int = 512, hopSize: int = 128) {
-        this.nFft = max(16, nFft)
-        this.hopSize = max(1, hopSize)
+        n = 16
+        while n < nFft { n = n << 1 }
+        this.nFft = n
+        this.hopSize = min(n, max(1, hopSize))
         this.bins = this.nFft / 2 + 1
         this.win = windowHann(this.nFft)
         this.inRing = AudioRingBuffer(this.nFft * 4)
@@ -632,7 +640,7 @@ func AudioBuffer.stftMagnitude(nFft: int = 1024, hop: int = 256) -> Spectrogram 
 ## @param hz Frequency in Hz.
 ## @return Corresponding Mel scale value.
 func hzToMel(hz: float) -> float {
-    return 2595.0 * math.log10(1.0 + hz / 700.0)
+    return 2595.0 * math.log10(1.0 + max(0.0, hz) / 700.0)
 }
 
 ## Convert a value on the HTK Mel scale back to Hertz.
@@ -673,6 +681,7 @@ func melSpectrogram(buf: AudioBuffer, nFft: int, hopSize: int, nMels: int) -> Sp
 ##     print(len(coeffs), len(coeffs[0]))
 ## }
 func mfcc(buf: AudioBuffer, nFft: int, hopSize: int, nMels: int, nMfcc: int) -> List<List<float>> {
+    if nMels <= 0 || nMfcc <= 0 { return List<List<float>>() }
     mel = melSpectrogram(buf, nFft, hopSize, nMels)
     res = List<List<float>>()
     for fi in range(mel.frames) {
@@ -711,11 +720,12 @@ func zeroCrossingRate(buf: AudioBuffer) -> float {
 ## @param nFft Power of 2 FFT window length used for the spectrum.
 ## @return Weighted mean frequency in Hz, or 0.0 for silent input.
 func spectralCentroid(buf: AudioBuffer, nFft: int) -> float {
-    sp = stft(buf, nFft, nFft)
+    if buf.frames <= 0 || buf.sampleRate <= 0 { return 0.0 }
+    sp = stft(buf, nFft, max(1, nFft))
     num = 0.0
     den = 0.0
     for b in range(sp.bins) {
-        hz = float(b) * float(buf.sampleRate) / float(nFft)
+        hz = float(b) * float(buf.sampleRate) / float(sp.nFft)
         m = sp.at(0, b)
         num += hz * m
         den += m
@@ -732,8 +742,10 @@ func spectralCentroid(buf: AudioBuffer, nFft: int) -> float {
 ## @return Estimated fundamental frequency in Hz.
 func detectPitchAutocorr(buf: AudioBuffer, minHz: float, maxHz: float) -> float {
     mono = buf.toMono()
+    if mono.frames < 4 || buf.sampleRate <= 0 || minHz <= 0.0 || maxHz <= 0.0 || minHz >= maxHz { return 0.0 }
     minLag = max(2, int(floor(float(buf.sampleRate) / maxHz)))
     maxLag = min(mono.frames / 2, int(ceil(float(buf.sampleRate) / minHz)))
+    if maxLag < minLag { return 0.0 }
     bestLag = minLag
     bestCorr = -1e18
     for lag in range(minLag, maxLag + 1) {
@@ -757,15 +769,17 @@ func detectPitchAutocorr(buf: AudioBuffer, minHz: float, maxHz: float) -> float 
 ## @param bgHex CSS hex color for the background rectangle.
 ## @return Complete SVG markup string.
 func renderWaveformSvg(buf: AudioBuffer, width: int, height: int, strokeHex: str, bgHex: str) -> str {
+    w = max(1, width)
+    h = max(1, height)
     mono = buf.toMono()
     sb = StrBuf()
-    sb.append("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 " + str(width) + " " + str(height) + "\" width=\"" + str(width) + "\" height=\"" + str(height) + "\">\n")
-    sb.append("<rect width=\"" + str(width) + "\" height=\"" + str(height) + "\" fill=\"" + bgHex + "\" rx=\"6\" />\n")
-    mid = float(height) * 0.5
-    sb.append("<line x1=\"0\" y1=\"" + formatFloat(mid, 1) + "\" x2=\"" + str(width) + "\" y2=\"" + formatFloat(mid, 1) + "\" stroke=\"#333333\" stroke-width=\"1\" stroke-dasharray=\"3,3\" />\n")
+    sb.append("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 " + str(w) + " " + str(h) + "\" width=\"" + str(w) + "\" height=\"" + str(h) + "\">\n")
+    sb.append("<rect width=\"" + str(w) + "\" height=\"" + str(h) + "\" fill=\"" + bgHex + "\" rx=\"6\" />\n")
+    mid = float(h) * 0.5
+    sb.append("<line x1=\"0\" y1=\"" + formatFloat(mid, 1) + "\" x2=\"" + str(w) + "\" y2=\"" + formatFloat(mid, 1) + "\" stroke=\"#333333\" stroke-width=\"1\" stroke-dasharray=\"3,3\" />\n")
     if mono.frames > 0 {
-        step = max(1, mono.frames / width)
-        for x in range(width) {
+        step = max(1, mono.frames / w)
+        for x in range(w) {
             st = x * step
             en = min(mono.frames, st + step)
             lo = 0.0; hi = 0.0
@@ -934,14 +948,15 @@ func griffinLim(spec: Spectrogram, nIter: int = 32, momentum: float = 0.99) -> A
 ## @param hz Frequency in Hz.
 ## @return Slaney Mel frequency.
 func hzToMelSlaney(hz: float) -> float {
+    h = max(0.0, hz)
     fSp = 200.0 / 3.0
     minLogHz = 1000.0
     minLogMel = minLogHz / fSp
     logStep = math.log(6.4) / 27.0
-    if hz >= minLogHz {
-        return minLogMel + math.log(hz / minLogHz) / logStep
+    if h >= minLogHz {
+        return minLogMel + math.log(h / minLogHz) / logStep
     }
-    return hz / fSp
+    return h / fSp
 }
 
 ## Convert a Slaney Mel frequency back to Hz.
@@ -969,11 +984,13 @@ func melToHzSlaney(mel: float) -> float {
 ## @param htk Use HTK formula when true, or Slaney area-normalized bands when false (default false).
 ## @return List of nMels rows, each of length nFft / 2 + 1.
 func melFilterbank(sr: int, nFft: int, nMels: int = 128, fMin: float = 0.0, fMax: float = 0.0, htk: bool = false) -> List<List<float>> {
-    bins = nFft / 2 + 1
+    if nMels <= 0 || nFft <= 0 || sr <= 0 { return List<List<float>>() }
+    safeFft = max(2, nFft)
+    bins = safeFft / 2 + 1
     nyq = float(sr) * 0.5
     hi = fMax
     if hi <= 0.0 || hi > nyq { hi = nyq }
-    lo = max(0.0, fMin)
+    lo = min(hi, max(0.0, fMin))
     mMin = hzToMelSlaney(lo)
     mMax = hzToMelSlaney(hi)
     if htk {
@@ -987,7 +1004,7 @@ func melFilterbank(sr: int, nFft: int, nMels: int = 128, fMin: float = 0.0, fMax
     }
     fftFreqs = listFill(bins, 0.0)
     for b in range(bins) {
-        fftFreqs[b] = float(b) * float(sr) / float(nFft)
+        fftFreqs[b] = float(b) * float(sr) / float(safeFft)
     }
     bank = List<List<float>>()
     for m in range(nMels) {
@@ -1227,7 +1244,8 @@ func Spectrogram.fromDb(ref: float = 1.0) -> Spectrogram {
 ## @param rollPercent Cumulative energy fraction in (0.0, 1.0], typically 0.85.
 ## @return Rolloff frequency in Hz, or 0.0 for silent input.
 func spectralRolloff(buf: AudioBuffer, nFft: int, rollPercent: float) -> float {
-    sp = stft(buf, nFft, nFft)
+    if buf.frames <= 0 || buf.sampleRate <= 0 { return 0.0 }
+    sp = stft(buf, nFft, max(1, nFft))
     total = 0.0
     for b in range(sp.bins) {
         m = sp.at(0, b)
@@ -1240,7 +1258,7 @@ func spectralRolloff(buf: AudioBuffer, nFft: int, rollPercent: float) -> float {
         m = sp.at(0, b)
         acc += m * m
         if acc >= target {
-            return float(b) * float(buf.sampleRate) / float(nFft)
+            return float(b) * float(buf.sampleRate) / float(sp.nFft)
         }
     }
     return float(buf.sampleRate) * 0.5
@@ -1301,6 +1319,7 @@ func onsetStrength(buf: AudioBuffer, nFft: int, hopSize: int) -> List<float> {
 ##     print(len(onsets))
 ## }
 func detectOnsets(buf: AudioBuffer, nFft: int, hopSize: int, threshold: float) -> List<float> {
+    if buf.frames <= 0 || buf.sampleRate <= 0 || hopSize <= 0 { return List<float>() }
     env = onsetStrength(buf, nFft, hopSize)
     res = List<float>()
     n = len(env)
@@ -1331,6 +1350,7 @@ func detectOnsets(buf: AudioBuffer, nFft: int, hopSize: int, threshold: float) -
 ## }
 func pitchEstimateYin(buf: AudioBuffer, minHz: float, maxHz: float, threshold: float) -> float {
     mono = buf.toMono()
+    if mono.frames < 4 || buf.sampleRate <= 0 || minHz <= 0.0 || maxHz <= 0.0 || minHz >= maxHz { return 0.0 }
     minLag = max(2, int(floor(float(buf.sampleRate) / maxHz)))
     maxLag = min(mono.frames / 2 - 1, int(ceil(float(buf.sampleRate) / minHz)))
     if maxLag <= minLag { return 0.0 }
@@ -1402,8 +1422,13 @@ func pitchEstimateYin(buf: AudioBuffer, minHz: float, maxHz: float, threshold: f
 ## @param darkTheme True for a dark canvas (#0a0a0a), false for a light canvas (#ffffff).
 ## @return Complete SVG markup string.
 func renderSpectrogramSvg(spec: Spectrogram, width: int, height: int, darkTheme: bool) -> str {
+    w = max(1, width)
+    h = max(1, height)
     bg = "#ffffff"
     if darkTheme { bg = "#0a0a0a" }
+    if spec.frames <= 0 || spec.bins <= 0 || len(spec.mag) == 0 {
+        return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 " + str(w) + " " + str(h) + "\" width=\"" + str(w) + "\" height=\"" + str(h) + "\">\n<rect width=\"" + str(w) + "\" height=\"" + str(h) + "\" fill=\"" + bg + "\" rx=\"6\" />\n</svg>\n"
+    }
     rampLight = ["#fafafa", "#e4e4e7", "#c4c4cc", "#9f9fa9", "#71717a", "#52525b", "#27272a", "#0a0a0a"]
     rampDark = ["#111111", "#202024", "#323238", "#52525b", "#71717a", "#a1a1aa", "#d4d4d8", "#ffffff"]
 
@@ -1420,12 +1445,12 @@ func renderSpectrogramSvg(spec: Spectrogram, width: int, height: int, darkTheme:
     rows = min(spec.bins, 32)
     if cols < 1 { cols = 1 }
     if rows < 1 { rows = 1 }
-    cw = float(width) / float(cols)
-    ch = float(height) / float(rows)
+    cw = float(w) / float(cols)
+    ch = float(h) / float(rows)
 
     sb = StrBuf()
-    sb.append("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 " + str(width) + " " + str(height) + "\" width=\"" + str(width) + "\" height=\"" + str(height) + "\">\n")
-    sb.append("<rect width=\"" + str(width) + "\" height=\"" + str(height) + "\" fill=\"" + bg + "\" rx=\"6\" />\n")
+    sb.append("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 " + str(w) + " " + str(h) + "\" width=\"" + str(w) + "\" height=\"" + str(h) + "\">\n")
+    sb.append("<rect width=\"" + str(w) + "\" height=\"" + str(h) + "\" fill=\"" + bg + "\" rx=\"6\" />\n")
     for c in range(cols) {
         fi = int(floor(float(c) * float(spec.frames) / float(cols)))
         if fi >= spec.frames { fi = spec.frames - 1 }

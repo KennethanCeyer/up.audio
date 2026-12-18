@@ -394,6 +394,48 @@ async function runBrowserChecks(chromeBin, baseUrl) {
           await new Promise(r => setTimeout(r, 120));
           const stateAfterPause = card.getAttribute("data-audio-state");
 
+          // On the first player of the route, also test keyboard shortcuts (Space, ArrowRight, ArrowLeft, M)
+          // and pointer-drag scrubbing + aria-live announcement
+          let uxCheck = null;
+          if (i === 0) {
+            wave.focus();
+            wave.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
+            const kPlayState = await waitState(card, "playing");
+            await new Promise(r => setTimeout(r, 120));
+
+            const beforeSeek = Number(card.getAttribute("data-current-time"));
+            wave.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+            await new Promise(r => setTimeout(r, 80));
+            const afterRight = Number(card.getAttribute("data-current-time"));
+
+            wave.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
+            await new Promise(r => setTimeout(r, 80));
+            const afterLeft = Number(card.getAttribute("data-current-time"));
+
+            wave.dispatchEvent(new KeyboardEvent("keydown", { key: "m", bubbles: true, cancelable: true }));
+            await new Promise(r => setTimeout(r, 60));
+            const mutedOn = card.getAttribute("data-muted");
+
+            wave.dispatchEvent(new KeyboardEvent("keydown", { key: "m", bubbles: true, cancelable: true }));
+            await new Promise(r => setTimeout(r, 60));
+            const mutedOff = card.getAttribute("data-muted");
+
+            // Pointer drag scrub from 25% -> 75%
+            wave.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 1, clientX: rect.left + rect.width * 0.25, clientY: rect.top + rect.height * 0.5 }));
+            wave.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, button: 0, pointerId: 1, clientX: rect.left + rect.width * 0.75, clientY: rect.top + rect.height * 0.5 }));
+            wave.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, button: 0, pointerId: 1, clientX: rect.left + rect.width * 0.75, clientY: rect.top + rect.height * 0.5 }));
+            await new Promise(r => setTimeout(r, 120));
+            const timeAfterDrag = Number(card.getAttribute("data-current-time"));
+
+            // Space to pause
+            wave.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
+            await new Promise(r => setTimeout(r, 100));
+            const kPauseState = card.getAttribute("data-audio-state");
+            const liveText = card.querySelector('[aria-live="polite"]')?.textContent?.trim() || "";
+
+            uxCheck = { kPlayState, beforeSeek, afterRight, afterLeft, mutedOn, mutedOff, timeAfterDrag, kPauseState, liveText };
+          }
+
           results.push({
             id,
             src,
@@ -405,13 +447,32 @@ async function runBrowserChecks(chromeBin, baseUrl) {
             stateAfterPause,
             prevStillPlaying,
             errorText,
+            uxCheck,
           });
         }
-        return { count: cards.length, bareAudioCount: document.querySelectorAll("audio[controls]").length, results };
+        const skipLink = document.querySelector('a.wu-skip-link[href="#main-content"], a.skip-to-content[href="#main-content"]');
+        const mainCount = document.querySelectorAll("main").length;
+        const mainTarget = Boolean(document.getElementById("main-content"));
+        const liveRegions = document.querySelectorAll('[aria-live="polite"]').length;
+        return {
+          count: cards.length,
+          bareAudioCount: document.querySelectorAll("audio[controls]").length,
+          hasSkipLink: Boolean(skipLink),
+          mainCount,
+          mainTarget,
+          liveRegions,
+          results,
+        };
       })()`);
 
       if (report.bareAudioCount !== 0) {
         throw new Error(`${routePath}: found ${report.bareAudioCount} bare <audio controls> elements`);
+      }
+      if (!report.hasSkipLink || !report.mainTarget || report.mainCount !== 1) {
+        throw new Error(`${routePath}: landmark/skip-link check failed (skip=${report.hasSkipLink}, mainTarget=${report.mainTarget}, mainCount=${report.mainCount})`);
+      }
+      if (report.liveRegions < expectedMinCount) {
+        throw new Error(`${routePath}: expected >= ${expectedMinCount} aria-live="polite" regions, found ${report.liveRegions}`);
       }
       if (report.count < expectedMinCount) {
         throw new Error(`${routePath}: expected >= ${expectedMinCount} audio players, found ${report.count}`);
@@ -443,8 +504,27 @@ async function runBrowserChecks(chromeBin, baseUrl) {
         if (r.stateAfterPause !== "paused") {
           throw new Error(`${routePath} [${r.id}]: pause failed (state=${r.stateAfterPause})`);
         }
+        if (r.uxCheck) {
+          const u = r.uxCheck;
+          if (u.kPlayState !== "playing" || u.kPauseState !== "paused") {
+            throw new Error(`${routePath} [${r.id}]: keyboard Space play/pause failed (${JSON.stringify(u)})`);
+          }
+          if (!(u.afterRight > u.beforeSeek + 0.1) || !(u.afterLeft < u.afterRight)) {
+            throw new Error(`${routePath} [${r.id}]: keyboard ArrowLeft/Right seek failed (${JSON.stringify(u)})`);
+          }
+          if (u.mutedOn !== "true" || u.mutedOff !== "false") {
+            throw new Error(`${routePath} [${r.id}]: keyboard M mute toggle failed (${JSON.stringify(u)})`);
+          }
+          const expectedDrag = r.durAfterPlay * 0.75;
+          if (u.timeAfterDrag < expectedDrag * 0.7 || u.timeAfterDrag > expectedDrag * 1.3) {
+            throw new Error(`${routePath} [${r.id}]: pointer-drag waveform scrubbing failed (got ${u.timeAfterDrag}s, expected ~${expectedDrag.toFixed(2)}s)`);
+          }
+          if (!u.liveText) {
+            throw new Error(`${routePath} [${r.id}]: aria-live="polite" announcement remained empty`);
+          }
+        }
       }
-      console.log(`[verify-audio] ${routePath} PASS: ${report.results.length}/${report.results.length} audio players decoded, played, sought, and paused cleanly.`);
+      console.log(`[verify-audio] ${routePath} PASS: ${report.results.length}/${report.results.length} audio players + keyboard/drag-scrub/a11y verified.`);
     };
 
     await testPlayersOnRoute("/", 4);

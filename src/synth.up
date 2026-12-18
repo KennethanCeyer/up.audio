@@ -16,6 +16,7 @@ func midiToFreq(note: float) -> float {
 ## @param hz Frequency in Hz (must be positive).
 ## @return MIDI note number (440.0 Hz maps to 69.0).
 func freqToMidi(hz: float) -> float {
+    if hz <= 0.0 || hz != hz { return 0.0 }
     return 69.0 + 12.0 * math.log2(hz / 440.0)
 }
 
@@ -25,6 +26,7 @@ func freqToMidi(hz: float) -> float {
 ## @param dt Phase increment per sample (frequency / sampleRate).
 ## @return Correction term to subtract from or add to naive waveform transitions.
 func polyBlep(t: float, dt: float) -> float {
+    if dt <= 0.0 || dt >= 0.5 || dt != dt || t != t { return 0.0 }
     if t < dt {
         u = t / dt
         return u + u - u * u - 1.0
@@ -44,7 +46,8 @@ func polyBlep(t: float, dt: float) -> float {
 ## @param amp Peak amplitude.
 ## @return Mono AudioBuffer containing the sine wave.
 func oscSine(freq: float, duration: float, sr: int, amp: float) -> AudioBuffer {
-    n = int(round(duration * float(sr)))
+    if sr <= 0 || duration <= 0.0 { return audioFromMono(List<float>(), max(0, sr)) }
+    n = max(0, int(round(duration * float(sr))))
     out = listFill(n, 0.0)
     inc = AUDIO_TAU * freq / float(sr)
     for i in range(n) {
@@ -61,9 +64,10 @@ func oscSine(freq: float, duration: float, sr: int, amp: float) -> AudioBuffer {
 ## @param amp Peak amplitude.
 ## @return Mono AudioBuffer containing the sawtooth wave.
 func oscSaw(freq: float, duration: float, sr: int, amp: float) -> AudioBuffer {
-    n = int(round(duration * float(sr)))
+    if sr <= 0 || duration <= 0.0 { return audioFromMono(List<float>(), max(0, sr)) }
+    n = max(0, int(round(duration * float(sr))))
     out = listFill(n, 0.0)
-    dt = freq / float(sr)
+    dt = clampF(freq, 0.0, float(sr) * 0.499) / float(sr)
     phase = 0.0
     for i in range(n) {
         v = 2.0 * phase - 1.0 - polyBlep(phase, dt)
@@ -82,9 +86,10 @@ func oscSaw(freq: float, duration: float, sr: int, amp: float) -> AudioBuffer {
 ## @param amp Peak amplitude.
 ## @return Mono AudioBuffer containing the square wave.
 func oscSquare(freq: float, duration: float, sr: int, amp: float) -> AudioBuffer {
-    n = int(round(duration * float(sr)))
+    if sr <= 0 || duration <= 0.0 { return audioFromMono(List<float>(), max(0, sr)) }
+    n = max(0, int(round(duration * float(sr))))
     out = listFill(n, 0.0)
-    dt = freq / float(sr)
+    dt = clampF(freq, 0.0, float(sr) * 0.499) / float(sr)
     phase = 0.0
     for i in range(n) {
         v = 1.0
@@ -108,9 +113,10 @@ func oscSquare(freq: float, duration: float, sr: int, amp: float) -> AudioBuffer
 ## @param amp Peak amplitude.
 ## @return Mono AudioBuffer containing the triangle wave.
 func oscTriangle(freq: float, duration: float, sr: int, amp: float) -> AudioBuffer {
-    n = int(round(duration * float(sr)))
+    if sr <= 0 || duration <= 0.0 { return audioFromMono(List<float>(), max(0, sr)) }
+    n = max(0, int(round(duration * float(sr))))
     out = listFill(n, 0.0)
-    dt = freq / float(sr)
+    dt = clampF(freq, 0.0, float(sr) * 0.499) / float(sr)
     phase = 0.0
     for i in range(n) {
         v = 4.0 * abs(phase - 0.5) - 1.0
@@ -137,7 +143,8 @@ func oscTriangle(freq: float, duration: float, sr: int, amp: float) -> AudioBuff
 ##     print(ep.frames, formatFloat(ep.peak(), 3))
 ## }
 func oscFm(carrierHz: float, modRatio: float, modIndex: float, duration: float, sr: int, amp: float) -> AudioBuffer {
-    n = int(round(duration * float(sr)))
+    if sr <= 0 || duration <= 0.0 { return audioFromMono(List<float>(), max(0, sr)) }
+    n = max(0, int(round(duration * float(sr))))
     out = listFill(n, 0.0)
     if n <= 0 { return audioFromMono(out, sr) }
     lutN = 4096
@@ -186,7 +193,8 @@ func oscFm(carrierHz: float, modRatio: float, modIndex: float, duration: float, 
 ## @param seed Integer seed (must not be 0) for reproducible output.
 ## @return Mono AudioBuffer containing white noise.
 func noiseWhite(duration: float, sr: int, amp: float, seed: int) -> AudioBuffer {
-    n = int(round(duration * float(sr)))
+    if sr <= 0 || duration <= 0.0 { return audioFromMono(List<float>(), max(0, sr)) }
+    n = max(0, int(round(duration * float(sr))))
     out = listFill(n, 0.0)
     st = seed
     if st == 0 { st = 1234567 }
@@ -207,7 +215,8 @@ func noiseWhite(duration: float, sr: int, amp: float, seed: int) -> AudioBuffer 
 ## @param seed Deterministic excitation noise seed.
 ## @return Mono AudioBuffer containing the plucked string tone.
 func karplusStrong(freq: float, duration: float, sr: int, decay: float, seed: int) -> AudioBuffer {
-    n = int(round(duration * float(sr)))
+    if sr <= 0 || duration <= 0.0 { return audioFromMono(List<float>(), max(0, sr)) }
+    n = max(0, int(round(duration * float(sr))))
     delayLen = max(2, int(round(float(sr) / max(20.0, freq))))
     ring = listFill(delayLen, 0.0)
     st = seed + 918273
@@ -216,7 +225,7 @@ func karplusStrong(freq: float, duration: float, sr: int, decay: float, seed: in
         ring[i] = float(st) / 1073741824.0 - 1.0
     }
     out = listFill(n, 0.0)
-    halfDecay = 0.5 * decay
+    halfDecay = 0.5 * clampF(decay, 0.0, 1.0)
     dm1 = delayLen - 1
     pos = 0
     while pos < n {
@@ -257,6 +266,7 @@ func karplusStrong(freq: float, duration: float, sr: int, decay: float, seed: in
 ## @return Enveloped AudioBuffer.
 func applyAdsr(buf: AudioBuffer, attack: float, decay: float, sustain: float, release: float) -> AudioBuffer {
     out = buf.clone()
+    if buf.frames <= 0 || buf.sampleRate <= 0 { return out }
     sr = float(buf.sampleRate)
     aN = max(1, int(round(attack * sr)))
     dN = max(1, int(round(decay * sr)))
@@ -297,7 +307,8 @@ func applyAdsr(buf: AudioBuffer, attack: float, decay: float, sustain: float, re
 ##     print(chord.frames, formatFloat(chord.peak(), 3))
 ## }
 func synthChordFm(midiNotes: List<float>, duration: float, sr: int, modRatio: float, modIndex: float) -> AudioBuffer {
-    n = int(round(duration * float(sr)))
+    if sr <= 0 || duration <= 0.0 { return audioFromMono(List<float>(), max(0, sr)) }
+    n = max(0, int(round(duration * float(sr))))
     acc = listFill(n, 0.0)
     nNotes = len(midiNotes)
     if n <= 0 || nNotes == 0 { return audioFromMono(acc, sr) }
@@ -695,6 +706,7 @@ class AdditiveSynth {
     ## @param amp Overall amplitude scaling (default 0.7).
     ## @return Rendered mono AudioBuffer.
     func render(freqHz: float, durationSec: float, amp: float = 0.7) -> AudioBuffer {
+        if durationSec <= 0.0 { return audioFromMono(List<float>(), this.sampleRate) }
         n = max(1, int(math.round(durationSec * float(this.sampleRate))))
         out = listFill(n, 0.0)
         nyq = float(this.sampleRate) * 0.49
@@ -743,6 +755,7 @@ class GranularSynth {
     ## @return Granular synthesized mono AudioBuffer.
     func render(durationSec: float, scatter: float = 0.1, seed: int = 42) -> AudioBuffer {
         sr = this.source.sampleRate
+        if sr <= 0 || durationSec <= 0.0 { return audioFromMono(List<float>(), max(0, sr)) }
         outFrames = max(1, int(math.round(durationSec * float(sr))))
         out = listFill(outFrames, 0.0)
         srcLen = this.source.frames
@@ -811,7 +824,8 @@ class KarplusStrong {
 ## @param seed Integer seed (must not be 0) for reproducible output.
 ## @return Mono AudioBuffer containing pink noise.
 func noisePink(duration: float, sr: int, amp: float, seed: int) -> AudioBuffer {
-    n = int(round(duration * float(sr)))
+    if sr <= 0 || duration <= 0.0 { return audioFromMono(List<float>(), max(0, sr)) }
+    n = max(0, int(round(duration * float(sr))))
     out = listFill(n, 0.0)
     st = seed
     if st == 0 { st = 2468135 }
@@ -892,6 +906,7 @@ class AdsrEnvelope {
 func applyLfoTremolo(buf: AudioBuffer, rateHz: float, depth: float) -> AudioBuffer {
     d = clamp(depth, 0.0, 1.0)
     out = buf.clone()
+    if buf.frames <= 0 || buf.sampleRate <= 0 { return out }
     for f in range(buf.frames) {
         lfo = 0.5 * (math.sin(AUDIO_TAU * rateHz * float(f) / float(buf.sampleRate)) + 1.0)
         g = 1.0 - d + d * lfo
@@ -909,9 +924,11 @@ func applyLfoTremolo(buf: AudioBuffer, rateHz: float, depth: float) -> AudioBuff
 ## @param depthMs Peak delay sweep depth in milliseconds (typically 1.0 to 4.0).
 ## @return Pitch modulated AudioBuffer.
 func applyLfoVibrato(buf: AudioBuffer, rateHz: float, depthMs: float) -> AudioBuffer {
-    depthSamples = max(0.1, depthMs * 0.001 * float(buf.sampleRate))
-    maxBuf = int(ceil(depthSamples * 2.0)) + 4
     out = buf.clone()
+    if buf.frames <= 0 || buf.sampleRate <= 0 { return out }
+    safeDepthMs = clampF(depthMs, 0.0, 100.0)
+    depthSamples = max(0.1, safeDepthMs * 0.001 * float(buf.sampleRate))
+    maxBuf = int(ceil(depthSamples * 2.0)) + 4
     for c in range(buf.channels) {
         ring = listFill(maxBuf, 0.0)
         wPos = 0
@@ -941,11 +958,12 @@ func applyLfoVibrato(buf: AudioBuffer, rateHz: float, depthMs: float) -> AudioBu
 ## @param amp Peak amplitude multiplier.
 ## @return Mono AudioBuffer synthesized from table.
 func oscWavetable(table: List<float>, freq: float, duration: float, sr: int, amp: float) -> AudioBuffer {
+    if sr <= 0 || duration <= 0.0 { return audioFromMono(List<float>(), max(0, sr)) }
     tLen = len(table)
-    n = int(round(duration * float(sr)))
+    n = max(0, int(round(duration * float(sr))))
     out = listFill(n, 0.0)
     if tLen == 0 { return audioFromMono(out, sr) }
-    dt = freq / float(sr)
+    dt = clampF(freq, 0.0, float(sr) * 0.499) / float(sr)
     phase = 0.0
     for i in range(n) {
         pos = phase * float(tLen)
@@ -973,7 +991,8 @@ func oscWavetable(table: List<float>, freq: float, duration: float, sr: int, amp
 ## @param release Release time in seconds.
 ## @return Mono AudioBuffer containing the summed polyphonic chord.
 func synthChordPoly(midiNotes: List<float>, wave: str, duration: float, sr: int, attack: float, decay: float, sustain: float, release: float) -> AudioBuffer {
-    n = int(round(duration * float(sr)))
+    if sr <= 0 || duration <= 0.0 { return audioFromMono(List<float>(), max(0, sr)) }
+    n = max(0, int(round(duration * float(sr))))
     acc = listFill(n, 0.0)
     scale = 0.8 / float(max(1, len(midiNotes)))
     env = AdsrEnvelope(attack, decay, sustain, release)

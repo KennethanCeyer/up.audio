@@ -2,8 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { CodeBlock, SegmentedControl, StepSlider } from 'wrapup'
 import { AUDIO_DEMOS } from '../data/demos.upx'
 import {
+    describeAudioError,
+    formatAudioTime,
     getAudioContext,
+    isAudioUnlocked,
+    isIosOrSafari,
     loadDecodedAudio,
+    prefersReducedMotion,
     registerActivePlayer,
     stopOtherPlayers,
     unlockAudioContext,
@@ -125,7 +130,11 @@ export func BiquadExplorer() {
     const [mixId, setMixId] = useState("1")
     const [trackId, setTrackId] = useState("moog_synth")
     const [status, setStatus] = useState("idle")
+    const [muted, setMuted] = useState(false)
     const [errorMsg, setErrorMsg] = useState("")
+    const [unlockHint, setUnlockHint] = useState("")
+    const [announcement, setAnnouncement] = useState("")
+    const [currentTime, setCurrentTime] = useState(0)
     const [duration, setDuration] = useState(0)
 
     const canvasRef = useRef(null)
@@ -133,9 +142,12 @@ export func BiquadExplorer() {
     const nodeRef = useRef(null)
     const dryGainRef = useRef(null)
     const wetGainRef = useRef(null)
+    const masterGainRef = useRef(null)
     const analyserRef = useRef(null)
     const rafRef = useRef(0)
     const genRef = useRef(0)
+    const startedAtRef = useRef(0)
+    const activeDurRef = useRef(0)
     const mountedRef = useRef(true)
 
     const cutoffHz = Number(cutoffId)
@@ -168,10 +180,13 @@ export func BiquadExplorer() {
         }
     }
 
-    const stopPlayback = () => {
+    const stopPlayback = (silentAnnounce) => {
         stopSource()
         if mountedRef.current {
             setStatus((prev) => (prev === "playing" || prev === "loading" ? "paused" : prev))
+            if !silentAnnounce {
+                setAnnouncement("Paused live Biquad filter playback")
+            }
         }
     }
 
@@ -180,6 +195,7 @@ export func BiquadExplorer() {
         const bq = ctx.createBiquadFilter()
         const dryGain = ctx.createGain()
         const wetGain = ctx.createGain()
+        const masterGain = ctx.createGain()
         const analyser = ctx.createAnalyser()
 
         bq.type = filterType
@@ -188,24 +204,29 @@ export func BiquadExplorer() {
         bq.gain.value = filterType === "peaking" ? 6.0 : 0.0
         dryGain.gain.value = 1.0 - wetMix
         wetGain.gain.value = wetMix
+        masterGain.gain.value = muted ? 0.0 : 1.0
         analyser.fftSize = 128
         analyser.smoothingTimeConstant = 0.78
 
         bq.connect(wetGain)
-        dryGain.connect(analyser)
-        wetGain.connect(analyser)
+        dryGain.connect(masterGain)
+        wetGain.connect(masterGain)
+        masterGain.connect(analyser)
         analyser.connect(ctx.destination)
 
         nodeRef.current = bq
         dryGainRef.current = dryGain
         wetGainRef.current = wetGain
+        masterGainRef.current = masterGain
         analyserRef.current = analyser
     }
 
     const startTrack = (demoObj) => {
         const ctx = getAudioContext()
         if !ctx {
-            setErrorMsg("Web Audio API is not supported in this browser.")
+            const msg = describeAudioError(new Error("Web Audio API is unavailable"))
+            setErrorMsg(msg)
+            setAnnouncement(msg)
             setStatus("error")
             return
         }
@@ -216,11 +237,13 @@ export func BiquadExplorer() {
         const myGen = genRef.current
         setErrorMsg("")
         setStatus("loading")
+        setAnnouncement("Loading " + shortTrackLabel(demoObj.id) + " into live Biquad filter")
 
         const unlockPromise = unlockAudioContext(ctx)
         Promise.all([unlockPromise, loadDecodedAudio(demoObj.wavPath, ctx)])
             .then((results) => {
                 if !mountedRef.current || genRef.current !== myGen { return }
+                const ctxState = results[0]
                 const audioBuf = results[1]
                 const src = ctx.createBufferSource()
                 src.buffer = audioBuf
@@ -229,20 +252,34 @@ export func BiquadExplorer() {
                 src.connect(nodeRef.current)
                 src.start(0)
                 sourceRef.current = src
+                startedAtRef.current = ctx.currentTime
+                activeDurRef.current = audioBuf.duration || 0
                 setDuration(audioBuf.duration || 0)
+                setCurrentTime(0)
                 setErrorMsg("")
+                if ctxState === "suspended" || ctxState === "interrupted" {
+                    setUnlockHint("Audio context is paused by your browser — tap Play again to unlock Safari / iOS audio.")
+                } else {
+                    setUnlockHint("")
+                }
                 setStatus("playing")
+                setAnnouncement("Playing " + shortTrackLabel(demoObj.id) + " through live " + filterType + " filter at " + String(cutoffHz) + " Hz")
             })
             .catch((err) => {
                 if !mountedRef.current || genRef.current !== myGen { return }
-                setErrorMsg(err && err.message ? err.message : "Failed to load audio track.")
+                const friendly = describeAudioError(err)
+                setErrorMsg(friendly)
+                setAnnouncement(friendly)
                 setStatus("error")
             })
     }
 
     useEffect(() => {
         mountedRef.current = true
-        registerActivePlayer(playerKey, stopPlayback)
+        if isIosOrSafari() && !isAudioUnlocked() {
+            setUnlockHint("Safari / iOS: tap Hear Live Filter once to unlock Web Audio output.")
+        }
+        registerActivePlayer(playerKey, () => stopPlayback(true))
         return () => {
             mountedRef.current = false
             unregisterActivePlayer(playerKey)
@@ -251,10 +288,12 @@ export func BiquadExplorer() {
             if nodeRef.current { try { nodeRef.current.disconnect() } catch (e) {} }
             if dryGainRef.current { try { dryGainRef.current.disconnect() } catch (e) {} }
             if wetGainRef.current { try { wetGainRef.current.disconnect() } catch (e) {} }
+            if masterGainRef.current { try { masterGainRef.current.disconnect() } catch (e) {} }
             if analyserRef.current { try { analyserRef.current.disconnect() } catch (e) {} }
             nodeRef.current = null
             dryGainRef.current = null
             wetGainRef.current = null
+            masterGainRef.current = null
             analyserRef.current = null
         }
     }, [])
@@ -275,9 +314,22 @@ export func BiquadExplorer() {
     }, [filterType, cutoffHz, qVal, wetMix])
 
     useEffect(() => {
+        const mg = masterGainRef.current
+        if mg {
+            const ctx = mg.context
+            if ctx {
+                mg.gain.setValueAtTime(muted ? 0.0 : 1.0, ctx.currentTime)
+            } else {
+                mg.gain.value = muted ? 0.0 : 1.0
+            }
+        }
+    }, [muted])
+
+    useEffect(() => {
         const canvas = canvasRef.current
-        if !canvas { return }
+        const reduced = prefersReducedMotion()
         const drawIdle = () => {
+            if !canvas { return }
             const g = canvas.getContext("2d")
             if !g { return }
             g.clearRect(0, 0, canvas.width, canvas.height)
@@ -296,20 +348,28 @@ export func BiquadExplorer() {
         }
         const bins = new Uint8Array(64)
         const tick = () => {
-            const g = canvas.getContext("2d")
-            const analyser = analyserRef.current
-            if g && analyser {
-                analyser.getByteFrequencyData(bins)
-                g.clearRect(0, 0, canvas.width, canvas.height)
-                const cs = getComputedStyle(document.documentElement)
-                g.fillStyle = (cs.getPropertyValue("--text-primary") || "").trim() || "currentColor"
-                const bars = 48
-                const slot = canvas.width / bars
-                const bw = Math.max(2, slot - 2)
-                for i in range(bars) {
-                    const v = bins[i] / 255.0
-                    const bh = Math.max(3, v * (canvas.height - 2))
-                    g.fillRect(i * slot, canvas.height - bh, bw, bh)
+            const ctx = getAudioContext()
+            const dur = activeDurRef.current
+            if ctx && dur > 0 {
+                const elapsed = Math.max(0, ctx.currentTime - startedAtRef.current) % dur
+                setCurrentTime(elapsed)
+            }
+            if canvas && !reduced {
+                const g = canvas.getContext("2d")
+                const analyser = analyserRef.current
+                if g && analyser {
+                    analyser.getByteFrequencyData(bins)
+                    g.clearRect(0, 0, canvas.width, canvas.height)
+                    const cs = getComputedStyle(document.documentElement)
+                    g.fillStyle = (cs.getPropertyValue("--text-primary") || "").trim() || "currentColor"
+                    const bars = 48
+                    const slot = canvas.width / bars
+                    const bw = Math.max(2, slot - 2)
+                    for i in range(bars) {
+                        const v = bins[i] / 255.0
+                        const bh = Math.max(3, v * (canvas.height - 2))
+                        g.fillRect(i * slot, canvas.height - bh, bw, bh)
+                    }
                 }
             }
             rafRef.current = requestAnimationFrame(tick)
@@ -320,8 +380,29 @@ export func BiquadExplorer() {
         }
     }, [playing])
 
+    const handleFilterTypeChange = (nextType) => {
+        setFilterType(nextType)
+        setAnnouncement("Filter topology set to " + nextType)
+    }
+
+    const handleCutoffChange = (nextId) => {
+        setCutoffId(nextId)
+        setAnnouncement("Cutoff frequency set to " + String(nextId) + " Hz")
+    }
+
+    const handleQChange = (nextId) => {
+        setQId(nextId)
+        setAnnouncement("Resonance Q set to " + String(nextId))
+    }
+
+    const handleMixChange = (nextId) => {
+        setMixId(nextId)
+        setAnnouncement("Dry wet mix set to " + String(Math.round(Number(nextId) * 100)) + " percent")
+    }
+
     const handleTrackChange = (nextTrackId) => {
         setTrackId(nextTrackId)
+        setAnnouncement("Selected track " + shortTrackLabel(nextTrackId))
         if playing || loading {
             let nextDemo = AUDIO_DEMOS[0]
             for i in range(len(AUDIO_DEMOS)) {
@@ -330,16 +411,38 @@ export func BiquadExplorer() {
             startTrack(nextDemo)
         } else {
             stopSource()
+            setCurrentTime(0)
             setStatus("idle")
         }
     }
 
     const toggleLivePlay = () => {
         if playing || loading {
-            stopPlayback()
+            stopPlayback(false)
             return
         }
         startTrack(selectedDemo)
+    }
+
+    const toggleMute = () => {
+        setMuted((prev) => {
+            const next = !prev
+            setAnnouncement(next ? "Muted live Biquad filter" : "Unmuted live Biquad filter")
+            return next
+        })
+    }
+
+    const handleStudioKeyDown = (e) => {
+        if e.metaKey || e.ctrlKey || e.altKey { return }
+        const tag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : ""
+        if tag === "input" || tag === "textarea" || tag === "select" { return }
+        if e.key === "m" || e.key === "M" {
+            e.preventDefault()
+            toggleMute()
+        } else if (e.key === " " || e.key === "Spacebar") && tag !== "button" && tag !== "a" {
+            e.preventDefault()
+            toggleLivePlay()
+        }
     }
 
     const plotData = useMemo(() => {
@@ -412,17 +515,27 @@ export func BiquadExplorer() {
         return "import { " + fnSym + ", saveWav, synthChordFm } from up.audio\n\nfunc main() {\n    sr = 44100\n    src = synthChordFm([60.0, 64.0, 67.0, 71.0], 1.5, sr, 2.0, 2.5).toStereo(0.0)\n    flt = " + fnMap[filterType] + "\n    wet = flt.process(src)\n    out = src.applyGain(" + (1.0 - wetMix).toFixed(2) + ").mixAt(wet, 0, " + wetMix.toFixed(2) + ")\n    _ = saveWav(\"filtered.wav\", out)\n    print(\"filtered.wav rmsDb:\", formatFloat(out.rmsDb(), 2))\n}"
     }, [filterType, cutoffHz, qVal, wetMix, selectedDemo.id])
 
+    const displayDur = duration > 0 ? duration : (selectedDemo.durationSec || 0)
+
     return <div
         className="biquad-studio"
+        role="region"
+        aria-label="Live Web Audio Biquad Filter Studio"
+        onKeyDown={handleStudioKeyDown}
         data-biquad-state={status}
+        data-muted={muted ? "true" : "false"}
         data-audio-src={selectedDemo.wavPath}
-        data-duration={duration > 0 ? duration.toFixed(3) : String(selectedDemo.durationSec || 0)}
+        data-duration={displayDur.toFixed(3)}
     >
+        <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+            {announcement}
+        </span>
+
         <div className="biquad-toolbar">
             <SegmentedControl
                 options={FILTER_TYPES}
                 value={filterType}
-                onChange={setFilterType}
+                onChange={handleFilterTypeChange}
                 ariaLabel="Biquad filter topology"
             />
             <div className="biquad-live-bar">
@@ -432,19 +545,40 @@ export func BiquadExplorer() {
                     onChange={handleTrackChange}
                     ariaLabel="Source audio track"
                 />
-                <button
-                    type="button"
-                    className="audio-primary-btn biquad-play-btn"
-                    onClick={toggleLivePlay}
-                    aria-busy={loading ? "true" : "false"}
-                >
-                    <i className={loading ? "ri-loader-4-line audio-spin" : playing ? "ri-pause-fill" : "ri-play-fill"} aria-hidden="true" />
-                    <span>{loading ? "Loading..." : playing ? "Pause Live Filter" : "Hear Live Filter"}</span>
-                </button>
+                <div className="biquad-transport-group">
+                    <button
+                        type="button"
+                        className="audio-primary-btn biquad-play-btn"
+                        onClick={toggleLivePlay}
+                        aria-pressed={playing ? "true" : "false"}
+                        aria-busy={loading ? "true" : "false"}
+                    >
+                        <i className={loading ? "ri-loader-4-line audio-spin" : playing ? "ri-pause-fill" : "ri-play-fill"} aria-hidden="true" />
+                        <span>{loading ? "Loading..." : playing ? "Pause Live Filter" : "Hear Live Filter"}</span>
+                    </button>
+                    <button
+                        type="button"
+                        className={muted ? "audio-icon-btn is-active" : "audio-icon-btn"}
+                        onClick={toggleMute}
+                        aria-label={muted ? "Unmute live filter" : "Mute live filter"}
+                        aria-pressed={muted ? "true" : "false"}
+                        title={muted ? "Unmute (M)" : "Mute (M)"}
+                    >
+                        <i className={muted ? "ri-volume-mute-line" : "ri-volume-up-line"} aria-hidden="true" />
+                    </button>
+                    <span className="audio-time-readout biquad-time-readout" aria-label="Loop playback time">
+                        {formatAudioTime(currentTime)} / {displayDur > 0 ? formatAudioTime(displayDur) : "--:--"}
+                    </span>
+                </div>
             </div>
         </div>
 
-        {status === "error" && <div className="audio-error-bar" role="alert">
+        {unlockHint && status !== "error" && <div className="audio-unlock-hint" role="note">
+            <i className="ri-volume-up-line" aria-hidden="true" />
+            <span>{unlockHint}</span>
+        </div>}
+
+        {status === "error" && <div className="audio-error-bar" role="alert" aria-live="assertive">
             <span>{errorMsg || "Unable to play live filter track."}</span>
             <button type="button" className="audio-retry-btn" onClick={() => startTrack(selectedDemo)}>
                 Retry
@@ -455,21 +589,21 @@ export func BiquadExplorer() {
             <StepSlider
                 options={CUTOFF_STEPS}
                 value={cutoffId}
-                onChange={setCutoffId}
+                onChange={handleCutoffChange}
                 label="Cutoff Frequency"
                 ariaLabel="Cutoff frequency in Hz"
             />
             <StepSlider
                 options={Q_STEPS}
                 value={qId}
-                onChange={setQId}
+                onChange={handleQChange}
                 label="Resonance (Q)"
                 ariaLabel="Filter quality factor Q"
             />
             <StepSlider
                 options={MIX_STEPS}
                 value={mixId}
-                onChange={setMixId}
+                onChange={handleMixChange}
                 label="Dry / Wet Mix"
                 ariaLabel="Filter dry wet mix"
             />
@@ -525,7 +659,10 @@ export func BiquadExplorer() {
             </svg>
 
             <div className="audio-fft-strip">
-                <span className="audio-fft-label">{loading ? "LOADING TRACK..." : playing ? "POST-FILTER LIVE FFT" : "POST-FILTER FFT ANALYZER"}</span>
+                <div className="audio-fft-meta">
+                    <span className="audio-fft-label">{loading ? "LOADING TRACK..." : playing ? "POST-FILTER LIVE FFT" : "POST-FILTER FFT ANALYZER"}</span>
+                    <span className="audio-shortcuts-hint" aria-hidden="true">Space: Play/Pause · M: Mute</span>
+                </div>
                 <canvas ref={canvasRef} width={480} height={36} className="audio-fft-canvas" aria-hidden="true" />
             </div>
         </div>

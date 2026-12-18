@@ -49,7 +49,8 @@ class RfftPlan {
     ##
     ## @param nFft Power-of-2 FFT window size in samples (e.g. 256, 512, 1024, 2048).
     func init(nFft: int) {
-        n = max(4, nFft)
+        n = 4
+        while n < nFft { n = n << 1 }
         m = n >> 1
         qN = m >> 1
         this.nFft = n
@@ -164,7 +165,8 @@ class RfftPlan {
         re = this.bRe
         im = this.bIm
 
-        if start + nFft <= totalFrames {
+        tf = min(totalFrames, len(sig))
+        if start >= 0 && start + nFft <= tf {
             for k in range(m) {
                 k2 = k << 1
                 rk = rev[k]
@@ -175,13 +177,15 @@ class RfftPlan {
             for k in range(m) {
                 k2 = k << 1
                 rk = rev[k]
-                if start + k2 < totalFrames {
-                    re[rk] = sig[start + k2] * win[k2]
+                i0 = start + k2
+                if i0 >= 0 && i0 < tf {
+                    re[rk] = sig[i0] * win[k2]
                 } else {
                     re[rk] = 0.0
                 }
-                if start + k2 + 1 < totalFrames {
-                    im[rk] = sig[start + k2 + 1] * win[k2 + 1]
+                i1 = i0 + 1
+                if i1 >= 0 && i1 < tf {
+                    im[rk] = sig[i1] * win[k2 + 1]
                 } else {
                     im[rk] = 0.0
                 }
@@ -321,7 +325,10 @@ class RfftPlan {
     ## @param mag Flattened output magnitude array of length nFrames * bins.
     ## @return nil
     func batchMagnitude(sig: List<float>, totalFrames: int, hopSize: int, nFrames: int, mag: List<float>) -> nil {
-        if this.nFft == 1024 && (nFrames - 1) * hopSize + 1024 <= totalFrames {
+        if nFrames <= 0 { return }
+        hop = max(1, hopSize)
+        tf = min(max(0, totalFrames), len(sig))
+        if this.nFft == 1024 && (nFrames - 1) * hop + 1024 <= tf {
             win = this.win
             w8R1 = this.w8R1; w8I1 = this.w8I1
             w8R2 = this.w8R2; w8I2 = this.w8I2
@@ -341,7 +348,7 @@ class RfftPlan {
             halfM = 256
             bins = 513
             for fi in range(nFrames) {
-                st = fi * hopSize
+                st = fi * hop
                 for j in range(64) {
                     p0 = j << 1
                     p1 = p0 + 128; p2 = p0 + 256; p3 = p0 + 384
@@ -465,7 +472,7 @@ class RfftPlan {
         re = this.bRe; im = this.bIm
         uwr = this.uwr; uwi = this.uwi
         for fi in range(nFrames) {
-            this.runGeneralHalfFft(sig, fi * hopSize, totalFrames)
+            this.runGeneralHalfFft(sig, fi * hop, tf)
             base = fi * bins
             baseM = base + m
             z0r = re[0]; z0i = im[0]
@@ -502,8 +509,11 @@ class RfftPlan {
     ## @param mag Flattened output magnitude array of length nFrames * bins.
     ## @return nil
     func batchComplex(sig: List<float>, totalFrames: int, hopSize: int, nFrames: int, outRe: List<float>, outIm: List<float>, mag: List<float>) -> nil {
+        if nFrames <= 0 { return }
+        hop = max(1, hopSize)
+        tf = min(max(0, totalFrames), len(sig))
         bins = this.bins
-        if this.nFft == 1024 && (nFrames - 1) * hopSize + 1024 <= totalFrames {
+        if this.nFft == 1024 && (nFrames - 1) * hop + 1024 <= tf {
             win = this.win
             w8R1 = this.w8R1; w8I1 = this.w8I1
             w8R2 = this.w8R2; w8I2 = this.w8I2
@@ -521,7 +531,7 @@ class RfftPlan {
             mVal = 512
             halfM = 256
             for fi in range(nFrames) {
-                st = fi * hopSize
+                st = fi * hop
                 for j in range(64) {
                     p0 = j << 1
                     p1 = p0 + 128; p2 = p0 + 256; p3 = p0 + 384
@@ -637,7 +647,7 @@ class RfftPlan {
         }
 
         for fi in range(nFrames) {
-            this.forwardFrameInto(sig, fi * hopSize, totalFrames, outRe, outIm, mag, fi * bins)
+            this.forwardFrameInto(sig, fi * hop, tf, outRe, outIm, mag, fi * bins)
         }
     }
 
@@ -662,7 +672,10 @@ class RfftPlan {
         nMels: int, bandStart: List<int>, bandLen: List<int>, bandOff: List<int>,
         weights: List<float>, power: List<float>, melOut: List<float>
     ) -> nil {
-        if this.nFft == 1024 && (nFrames - 1) * hopSize + 1024 <= totalFrames {
+        if nFrames <= 0 || nMels <= 0 { return }
+        hop = max(1, hopSize)
+        tf = min(max(0, totalFrames), len(sig))
+        if this.nFft == 1024 && (nFrames - 1) * hop + 1024 <= tf {
             win = this.win
             w8R1 = this.w8R1; w8I1 = this.w8I1
             w8R2 = this.w8R2; w8I2 = this.w8I2
@@ -681,7 +694,7 @@ class RfftPlan {
             mVal = 512
             halfM = 256
             for fi in range(nFrames) {
-                st = fi * hopSize
+                st = fi * hop
                 for j in range(64) {
                     p0 = j << 1
                     p1 = p0 + 128; p2 = p0 + 256; p3 = p0 + 384
@@ -809,7 +822,7 @@ class RfftPlan {
         }
 
         for fi in range(nFrames) {
-            this.forwardPowerInto(sig, fi * hopSize, totalFrames, power)
+            this.forwardPowerInto(sig, fi * hop, tf, power)
             mBase = fi * nMels
             for m in range(nMels) {
                 bs = bandStart[m]; bl = bandLen[m]; bo = bandOff[m]
@@ -880,8 +893,10 @@ class AudioRingBuffer {
     ## @param n Number of samples to push (default -1 pushes remaining elements from srcOff).
     ## @return Number of samples actually written (clamped to freeSpace()).
     func pushBlock(src: List<float>, srcOff: int = 0, n: int = -1) -> int {
+        if srcOff < 0 || srcOff >= len(src) { return 0 }
+        availSrc = len(src) - srcOff
         req = n
-        if req < 0 { req = len(src) - srcOff }
+        if req < 0 || req > availSrc { req = availSrc }
         toWrite = min(req, this.cap - this.count)
         if toWrite <= 0 { return 0 }
         data = this.data
@@ -908,8 +923,10 @@ class AudioRingBuffer {
     ## @param n Number of samples to peek.
     ## @return Number of samples copied (clamped to available()).
     func peekBlock(dst: List<float>, dstOff: int = 0, n: int = -1) -> int {
+        if dstOff < 0 || dstOff >= len(dst) { return 0 }
+        availDst = len(dst) - dstOff
         req = n
-        if req < 0 { req = len(dst) - dstOff }
+        if req < 0 || req > availDst { req = availDst }
         toRead = min(req, this.count)
         if toRead <= 0 { return 0 }
         data = this.data
