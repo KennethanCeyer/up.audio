@@ -1,4 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 340" width="680" height="340" role="img" aria-label="Multi-Track Bounce and Codec Sizes">
+<title>Multi-Track Bounce and Codec Sizes</title>
+<desc>44.1 kHz stereo 3-track AudioMixer bounce (48510 frames, lower is smaller). Vector chart with 1 series: Codec Size (KB).</desc>
 <style>.up-mark{transition:opacity .15s ease}.up-mark:hover{opacity:.82}</style>
 <rect width="680" height="340" rx="12" fill="#ffffff" stroke="#e5e7eb" stroke-width="1" />
 <text x="28" y="34" fill="#101216" font-family="'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif" font-size="16" font-weight="600" letter-spacing="-0.02em">Multi-Track Bounce and Codec Sizes</text>
