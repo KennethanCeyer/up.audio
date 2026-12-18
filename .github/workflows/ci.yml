@@ -349,7 +349,15 @@ jobs:
 
       - name: Install website dependencies
         working-directory: website
-        run: npm install --no-audit --no-fund
+        run: |
+          for attempt in 1 2 3; do
+            if npm install --no-audit --no-fund; then
+              exit 0
+            fi
+            echo "npm install failed (attempt $attempt/3), retrying in 5s..."
+            sleep 5
+          done
+          exit 1
 
       - name: Install uptrans compiler
         run: |

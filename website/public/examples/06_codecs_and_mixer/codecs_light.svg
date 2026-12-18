@@ -1,33 +1,35 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 340" width="680" height="340" role="img" aria-label="Multi-Track Bounce and Codec Sizes">
-<title>Multi-Track Bounce and Codec Sizes</title>
-<desc>44.1 kHz stereo 3-track AudioMixer bounce (48510 frames, lower is smaller). Vector chart with 1 series: Codec Size (KB).</desc>
-<style>.up-mark{transition:opacity .15s ease}.up-mark:hover{opacity:.82}</style>
-<rect width="680" height="340" rx="12" fill="#ffffff" stroke="#e5e7eb" stroke-width="1" />
-<text x="28" y="34" fill="#101216" font-family="'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif" font-size="16" font-weight="600" letter-spacing="-0.02em">Multi-Track Bounce and Codec Sizes</text>
-<text x="28" y="52" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">44.1 kHz stereo 3-track AudioMixer bounce (48510 frames, lower is smaller)</text>
-<rect x="156.0" y="80.0" width="462.0" height="206.0" rx="10" fill="#f6f7f9" />
-<line x1="156.0" y1="80.0" x2="156.0" y2="286.0" stroke="#e7ebf1" stroke-width="1" />
-<text x="156.0" y="304.0" text-anchor="middle" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">0</text>
-<line x1="271.5" y1="80.0" x2="271.5" y2="286.0" stroke="#e7ebf1" stroke-width="1" />
-<text x="271.5" y="304.0" text-anchor="middle" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">100</text>
-<line x1="387.0" y1="80.0" x2="387.0" y2="286.0" stroke="#e7ebf1" stroke-width="1" />
-<text x="387.0" y="304.0" text-anchor="middle" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">200</text>
-<line x1="502.5" y1="80.0" x2="502.5" y2="286.0" stroke="#e7ebf1" stroke-width="1" />
-<text x="502.5" y="304.0" text-anchor="middle" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">300</text>
-<line x1="618.0" y1="80.0" x2="618.0" y2="286.0" stroke="#e7ebf1" stroke-width="1" />
-<text x="618.0" y="304.0" text-anchor="middle" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">400</text>
-<line x1="156.0" y1="80.0" x2="156.0" y2="286.0" stroke="#101216" stroke-width="1.2" />
-<text x="142.0" y="108.8" text-anchor="end" fill="#101216" font-family="'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" font-weight="500">Lossless .upaud</text>
-<rect class="up-mark" data-series="Codec Size (KB)" data-label="Lossless .upaud" data-value="154.2" x="156.0" y="91.3" width="178.1" height="28.9" rx="3" fill="#101216"><title>Codec Size (KB) - Lossless .upaud: 154.2</title></rect>
-<text x="343.1" y="111.5" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">154.2</text>
-<text x="142.0" y="160.3" text-anchor="end" fill="#101216" font-family="'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" font-weight="500">Sun/NeXT AU</text>
-<rect class="up-mark" data-series="Codec Size (KB)" data-label="Sun/NeXT AU" data-value="189.5" x="156.0" y="142.8" width="218.9" height="28.9" rx="3" fill="#101216"><title>Codec Size (KB) - Sun/NeXT AU: 189.5</title></rect>
-<text x="383.9" y="163.0" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">189.5</text>
-<text x="142.0" y="211.8" text-anchor="end" fill="#101216" font-family="'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" font-weight="500">WAV PCM16</text>
-<rect class="up-mark" data-series="Codec Size (KB)" data-label="WAV PCM16" data-value="189.5" x="156.0" y="194.3" width="218.9" height="28.9" rx="3" fill="#101216"><title>Codec Size (KB) - WAV PCM16: 189.5</title></rect>
-<text x="383.9" y="214.5" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">189.5</text>
-<text x="142.0" y="263.3" text-anchor="end" fill="#101216" font-family="'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" font-weight="500">WAV Float32</text>
-<rect class="up-mark" data-series="Codec Size (KB)" data-label="WAV Float32" data-value="379" x="156.0" y="245.8" width="437.7" height="28.9" rx="3" fill="#101216"><title>Codec Size (KB) - WAV Float32: 379</title></rect>
-<text x="602.7" y="266.0" fill="#6b7280" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">379</text>
-<text x="387.0" y="326.0" text-anchor="middle" fill="#6b7280" font-family="'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12">Serialized Size (KB)</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="340" viewBox="0 0 680 340" role="img" aria-label="Multi-Track Bounce and Codec Sizes">
+  <title>Multi-Track Bounce and Codec Sizes</title>
+  <desc>44.1 kHz stereo 3-track AudioMixer bounce (48510 frames, lower is smaller). Vector chart with 1 series: Codec Size (KB).</desc>
+  <style>
+    .up-mark { transition: opacity 140ms ease; cursor: pointer; }
+    .up-mark:hover { opacity: 0.86; }
+    .up-legend-item { cursor: pointer; transition: opacity 150ms ease; }
+  </style>
+  <rect x="0" y="0" width="680.0" height="340.0" fill="#ffffff"/>
+  <text x="24" y="30" font-family="'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif" font-size="17" font-weight="700" letter-spacing="-0.015em" fill="#101216">Multi-Track Bounce and Codec Sizes</text>
+  <text x="24" y="48" font-family="'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#6b7280">44.1 kHz stereo 3-track AudioMixer bounce (48510 frames, lower is smaller)</text>
+  <rect class="up-plot-area" data-ml="122.0" data-mt="78.0" data-pw="496.0" data-ph="218.0" x="122.0" y="78.0" width="496.0" height="218.0" fill="#f6f7f9"/>
+  <text x="122.0" y="312.0" text-anchor="middle" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#6b7280">0</text>
+  <line x1="246.0" y1="78.0" x2="246.0" y2="296.0" stroke="#e7ebf1" stroke-width="1"/>
+  <text x="246.0" y="312.0" text-anchor="middle" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#6b7280">100</text>
+  <line x1="370.0" y1="78.0" x2="370.0" y2="296.0" stroke="#e7ebf1" stroke-width="1"/>
+  <text x="370.0" y="312.0" text-anchor="middle" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#6b7280">200</text>
+  <line x1="494.0" y1="78.0" x2="494.0" y2="296.0" stroke="#e7ebf1" stroke-width="1"/>
+  <text x="494.0" y="312.0" text-anchor="middle" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#6b7280">300</text>
+  <line x1="618.0" y1="78.0" x2="618.0" y2="296.0" stroke="#e7ebf1" stroke-width="1"/>
+  <text x="618.0" y="312.0" text-anchor="middle" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#6b7280">400</text>
+  <line x1="122.0" y1="78.0" x2="122.0" y2="296.0" stroke="#101216" stroke-width="1.2"/>
+  <text x="112.0" y="109.2" text-anchor="end" font-family="'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#101216"><title>Lossless .upaud</title>Lossless .upaud</text>
+  <rect class="up-mark" data-series="Codec Size (KB)" data-label="Lossless .upaud" data-value="154.2" x="122.0" y="86.7" width="191.2" height="35.6" rx="2" fill="#101216"/>
+  <text x="319.2" y="108.2" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#101216">154.2</text>
+  <text x="112.0" y="163.8" text-anchor="end" font-family="'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#101216"><title>Sun/NeXT AU</title>Sun/NeXT AU</text>
+  <rect class="up-mark" data-series="Codec Size (KB)" data-label="Sun/NeXT AU" data-value="189.5" x="122.0" y="141.2" width="235.0" height="35.6" rx="2" fill="#101216"/>
+  <text x="363.0" y="162.8" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#101216">189.5</text>
+  <text x="112.0" y="218.2" text-anchor="end" font-family="'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#101216"><title>WAV PCM16</title>WAV PCM16</text>
+  <rect class="up-mark" data-series="Codec Size (KB)" data-label="WAV PCM16" data-value="189.5" x="122.0" y="195.7" width="235.0" height="35.6" rx="2" fill="#101216"/>
+  <text x="363.0" y="217.2" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#101216">189.5</text>
+  <text x="112.0" y="272.8" text-anchor="end" font-family="'Gilroy', -apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#101216"><title>WAV Float32</title>WAV Float32</text>
+  <rect class="up-mark" data-series="Codec Size (KB)" data-label="WAV Float32" data-value="379" x="122.0" y="250.2" width="470.0" height="35.6" rx="2" fill="#101216"/>
+  <text x="598.0" y="271.8" font-family="'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#101216">379</text>
 </svg>
