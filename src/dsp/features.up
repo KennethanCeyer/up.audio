@@ -1,0 +1,743 @@
+# up.audio: Mel filterbanks, MFCC + deltas, spectral descriptors, onset/pitch analysis, and MelStreamProcessor
+
+import math
+import AudioBuffer, AUDIO_PI, AUDIO_TAU, linearToDb from buffer
+import RfftPlan from rfft
+import AudioRingBuffer from ringbuffer
+import Spectrogram, stft, stftMagnitude, audioFftInPlace from dsp.stft
+
+## Reusable log-Mel spectrogram processor caching an RfftPlan, sparse contiguous Mel filterbank, and scratch buffers.
+##
+## Supports both high-throughput batch AudioBuffer processing and zero-allocation streaming frame extraction.
+class MelStreamProcessor {
+    plan: RfftPlan
+    sampleRate: int
+    nFft: int
+    hopSize: int
+    nMels: int
+    bins: int
+    bandStart: List<int>
+    bandLen: List<int>
+    bandOff: List<int>
+    weights: List<float>
+    power: List<float>
+    ring: AudioRingBuffer
+    frameBuf: List<float>
+
+    ## Construct a reusable MelStreamProcessor with precomputed sparse HTK Mel triangular filterbank.
+    ##
+    ## @param sampleRate Audio sample rate in Hz (default 44100).
+    ## @param nFft Power-of-2 FFT window length in samples (default 1024).
+    ## @param hopSize Hop stride in samples (default 256).
+    ## @param nMels Number of Mel bands (default 40).
+    func init(sampleRate: int = 44100, nFft: int = 1024, hopSize: int = 256, nMels: int = 40) {
+        this.plan = RfftPlan(nFft)
+        this.sampleRate = max(1, sampleRate)
+        this.nFft = this.plan.nFft
+        this.hopSize = max(1, hopSize)
+        this.nMels = max(1, nMels)
+        this.bins = this.plan.bins
+
+        melMin = hzToMel(0.0)
+        melMax = hzToMel(float(this.sampleRate) * 0.5)
+        pts = listFill(this.nMels + 2, 0)
+        for i in range(this.nMels + 2) {
+            mv = melMin + (melMax - melMin) * float(i) / float(this.nMels + 1)
+            hz = melToHz(mv)
+            p = int(floor(float(this.nFft + 1) * hz / float(this.sampleRate)))
+            if p >= this.bins { p = this.bins - 1 }
+            if p < 0 { p = 0 }
+            pts[i] = p
+        }
+
+        bStart = listFill(this.nMels, 0)
+        bLen = listFill(this.nMels, 0)
+        bOff = listFill(this.nMels, 0)
+        wts = List<float>()
+        for m in range(this.nMels) {
+            bL = pts[m]; bC = pts[m + 1]; bR = pts[m + 2]
+            bStart[m] = bL
+            bOff[m] = len(wts)
+            d1 = float(max(1, bC - bL))
+            for b in range(bL, bC) {
+                wts.push(float(b - bL) / d1)
+            }
+            d2 = float(max(1, bR - bC))
+            for b in range(bC, bR + 1) {
+                wts.push(float(bR - b) / d2)
+            }
+            bLen[m] = len(wts) - bOff[m]
+        }
+        this.bandStart = bStart
+        this.bandLen = bLen
+        this.bandOff = bOff
+        this.weights = wts
+        this.power = listFill(this.bins, 0.0)
+        this.ring = AudioRingBuffer(this.nFft * 4)
+        this.frameBuf = listFill(this.nFft, 0.0)
+    }
+
+    ## Compute a log power Mel filterbank Spectrogram for an AudioBuffer using fused RFFT + sparse Mel projection.
+    ##
+    ## @param buf Input AudioBuffer.
+    ## @return Spectrogram whose bins hold log Mel energies per frame.
+    func process(buf: AudioBuffer) -> Spectrogram {
+        mono = buf
+        if buf.channels != 1 { mono = buf.toMono() }
+        totalFrames = mono.frames
+        nFrames = 1
+        if totalFrames > this.nFft {
+            nFrames = (totalFrames - this.nFft) / this.hopSize + 1
+        }
+        out = listFill(nFrames * this.nMels, 0.0)
+        this.plan.batchLogMel(
+            mono.samples, totalFrames, this.hopSize, nFrames,
+            this.nMels, this.bandStart, this.bandLen, this.bandOff,
+            this.weights, this.power, out
+        )
+        return Spectrogram(nFrames, this.nMels, this.sampleRate, this.nFft, this.hopSize, out)
+    }
+
+    ## Compute one log-Mel frame from a sample slice into pre-allocated outMels without allocating.
+    ##
+    ## @param samples Input mono sample buffer.
+    ## @param offset Starting index in samples.
+    ## @param outMels Pre-allocated output list of length >= nMels.
+    ## @return nil
+    func processFrame(samples: List<float>, offset: int, outMels: List<float>) -> nil {
+        this.plan.forwardPowerInto(samples, offset, len(samples), this.power)
+        power = this.power
+        bStart = this.bandStart
+        bLen = this.bandLen
+        bOff = this.bandOff
+        wts = this.weights
+        for m in range(this.nMels) {
+            bs = bStart[m]; bl = bLen[m]; bo = bOff[m]
+            acc = 0.0
+            for j in range(bl) {
+                acc += power[bs + j] * wts[bo + j]
+            }
+            outMels[m] = math.log(acc + 1e-10)
+        }
+    }
+
+    ## Feed an arbitrary-sized streaming mono chunk into the internal ring buffer and extract all ready log-Mel frames.
+    ##
+    ## @param chunk Incoming mono sample block.
+    ## @param outFlat Destination flat buffer receiving ready frames (nMels floats per frame).
+    ## @return Number of complete Mel frames extracted into outFlat.
+    func pushChunk(chunk: List<float>, outFlat: List<float>) -> int {
+        srcOff = 0
+        srcLen = len(chunk)
+        emitted = 0
+        while srcOff < srcLen {
+            pushed = this.ring.pushBlock(chunk, srcOff, srcLen - srcOff)
+            if pushed <= 0 { break }
+            srcOff += pushed
+            while this.ring.available() >= this.nFft {
+                _ = this.ring.peekBlock(this.frameBuf, 0, this.nFft)
+                _ = this.ring.dropSamples(this.hopSize)
+                this.plan.forwardPowerInto(this.frameBuf, 0, this.nFft, this.power)
+                power = this.power
+                bStart = this.bandStart
+                bLen = this.bandLen
+                bOff = this.bandOff
+                wts = this.weights
+                base = emitted * this.nMels
+                if base + this.nMels <= len(outFlat) {
+                    for m in range(this.nMels) {
+                        bs = bStart[m]; bl = bLen[m]; bo = bOff[m]
+                        acc = 0.0
+                        for j in range(bl) {
+                            acc += power[bs + j] * wts[bo + j]
+                        }
+                        outFlat[base + m] = math.log(acc + 1e-10)
+                    }
+                    emitted += 1
+                } else {
+                    break
+                }
+            }
+        }
+        return emitted
+    }
+
+    ## Reset internal streaming ring buffer state without reallocating memory.
+    ##
+    ## @return nil
+    func reset() -> nil {
+        this.ring.clear()
+    }
+}
+
+## Convert a frequency in Hertz to the HTK Mel scale.
+##
+## @param hz Frequency in Hz.
+## @return Corresponding Mel scale value.
+func hzToMel(hz: float) -> float {
+    return 2595.0 * math.log10(1.0 + max(0.0, hz) / 700.0)
+}
+
+## Convert a value on the HTK Mel scale back to Hertz.
+##
+## @param mel Frequency in Mels.
+## @return Corresponding frequency in Hz.
+func melToHz(mel: float) -> float {
+    return 700.0 * (pow(10.0, mel / 2595.0) - 1.0)
+}
+
+## Compute a log power Mel filterbank spectrogram from an AudioBuffer.
+##
+## @param buf Input AudioBuffer.
+## @param nFft Power of 2 FFT window length in samples.
+## @param hopSize Frame hop stride in samples.
+## @param nMels Number of triangular Mel filterbank bands.
+## @return Spectrogram whose bins hold log Mel energies per frame.
+func melSpectrogram(buf: AudioBuffer, nFft: int, hopSize: int, nMels: int) -> Spectrogram {
+    proc = MelStreamProcessor(buf.sampleRate, nFft, hopSize, nMels)
+    return proc.process(buf)
+}
+
+## Extract Mel-Frequency Cepstral Coefficients (MFCC) per analysis frame.
+##
+## Applies a Type II Discrete Cosine Transform across the log Mel spectrogram bands.
+##
+## @param buf Input AudioBuffer.
+## @param nFft Power of 2 FFT window length in samples.
+## @param hopSize Frame hop stride in samples.
+## @param nMels Number of Mel filterbank channels.
+## @param nMfcc Number of cepstral coefficients to return per frame.
+## @return List of frames, each containing nMfcc float coefficients.
+## @example
+## import { mfcc, oscFm } from up.audio
+## func main() {
+##     buf = oscFm(440.0, 2.0, 2.0, 0.25, 44100, 0.7)
+##     coeffs = mfcc(buf, 1024, 512, 40, 13)
+##     print(len(coeffs), len(coeffs[0]))
+## }
+func mfcc(buf: AudioBuffer, nFft: int, hopSize: int, nMels: int, nMfcc: int) -> List<List<float>> {
+    if nMels <= 0 || nMfcc <= 0 { return List<List<float>>() }
+    mel = melSpectrogram(buf, nFft, hopSize, nMels)
+    res = List<List<float>>()
+    for fi in range(mel.frames) {
+        row = listFill(nMfcc, 0.0)
+        for k in range(nMfcc) {
+            acc = 0.0
+            for m in range(nMels) {
+                acc += mel.at(fi, m) * math.cos(AUDIO_PI * float(k) * (float(m) + 0.5) / float(nMels))
+            }
+            row[k] = acc
+        }
+        res.push(row)
+    }
+    return res
+}
+
+## Compute the normalized sign-change (zero crossing) rate across the buffer.
+##
+## @param buf Input AudioBuffer.
+## @return Fraction of adjacent mono sample pairs that cross 0.0, in [0.0, 1.0].
+func zeroCrossingRate(buf: AudioBuffer) -> float {
+    mono = buf.toMono()
+    if mono.frames < 2 { return 0.0 }
+    crossings = 0
+    for i in range(1, mono.frames) {
+        if (mono.samples[i - 1] >= 0.0) != (mono.samples[i] >= 0.0) {
+            crossings += 1
+        }
+    }
+    return float(crossings) / float(mono.frames - 1)
+}
+
+## Estimate the spectral centroid (center of mass of the magnitude spectrum) in Hz.
+##
+## @param buf Input AudioBuffer.
+## @param nFft Power of 2 FFT window length used for the spectrum.
+## @return Weighted mean frequency in Hz, or 0.0 for silent input.
+func spectralCentroid(buf: AudioBuffer, nFft: int) -> float {
+    if buf.frames <= 0 || buf.sampleRate <= 0 { return 0.0 }
+    sp = stft(buf, nFft, max(1, nFft))
+    num = 0.0
+    den = 0.0
+    for b in range(sp.bins) {
+        hz = float(b) * float(buf.sampleRate) / float(sp.nFft)
+        m = sp.at(0, b)
+        num += hz * m
+        den += m
+    }
+    if den < 1e-12 { return 0.0 }
+    return num / den
+}
+
+## Estimate the fundamental pitch in Hz using time domain autocorrelation.
+##
+## @param buf Input AudioBuffer.
+## @param minHz Lower bound of the search range in Hz.
+## @param maxHz Upper bound of the search range in Hz.
+## @return Estimated fundamental frequency in Hz.
+func detectPitchAutocorr(buf: AudioBuffer, minHz: float, maxHz: float) -> float {
+    mono = buf.toMono()
+    if mono.frames < 4 || buf.sampleRate <= 0 || minHz <= 0.0 || maxHz <= 0.0 || minHz >= maxHz { return 0.0 }
+    minLag = max(2, int(floor(float(buf.sampleRate) / maxHz)))
+    maxLag = min(mono.frames / 2, int(ceil(float(buf.sampleRate) / minHz)))
+    if maxLag < minLag { return 0.0 }
+    bestLag = minLag
+    bestCorr = -1e18
+    for lag in range(minLag, maxLag + 1) {
+        corr = 0.0
+        lim = mono.frames - lag
+        if lim > 2048 { lim = 2048 }
+        for i in range(lim) {
+            corr += mono.samples[i] * mono.samples[i + lag]
+        }
+        if corr > bestCorr { bestCorr = corr; bestLag = lag }
+    }
+    return float(buf.sampleRate) / float(bestLag)
+}
+
+## Convert a frequency in Hz to the Slaney Mel scale (linear below 1000 Hz, logarithmic above 1000 Hz).
+##
+## @param hz Frequency in Hz.
+## @return Slaney Mel frequency.
+func hzToMelSlaney(hz: float) -> float {
+    h = max(0.0, hz)
+    fSp = 200.0 / 3.0
+    minLogHz = 1000.0
+    minLogMel = minLogHz / fSp
+    logStep = math.log(6.4) / 27.0
+    if h >= minLogHz {
+        return minLogMel + math.log(h / minLogHz) / logStep
+    }
+    return h / fSp
+}
+
+## Convert a Slaney Mel frequency back to Hz.
+##
+## @param mel Slaney Mel value.
+## @return Frequency in Hz.
+func melToHzSlaney(mel: float) -> float {
+    fSp = 200.0 / 3.0
+    minLogHz = 1000.0
+    minLogMel = minLogHz / fSp
+    logStep = math.log(6.4) / 27.0
+    if mel >= minLogMel {
+        return minLogHz * math.exp(logStep * (mel - minLogMel))
+    }
+    return mel * fSp
+}
+
+## Build a triangular Mel filterbank matrix of shape [nMels][nFft/2 + 1] supporting Slaney and HTK scales.
+##
+## @param sr Sampling rate in Hz.
+## @param nFft FFT size in samples.
+## @param nMels Number of Mel bands (default 128).
+## @param fMin Minimum frequency in Hz (default 0.0).
+## @param fMax Maximum frequency in Hz (defaults to sr / 2 when <= 0.0).
+## @param htk Use HTK formula when true, or Slaney area-normalized bands when false (default false).
+## @return List of nMels rows, each of length nFft / 2 + 1.
+func melFilterbank(sr: int, nFft: int, nMels: int = 128, fMin: float = 0.0, fMax: float = 0.0, htk: bool = false) -> List<List<float>> {
+    if nMels <= 0 || nFft <= 0 || sr <= 0 { return List<List<float>>() }
+    safeFft = max(2, nFft)
+    bins = safeFft / 2 + 1
+    nyq = float(sr) * 0.5
+    hi = fMax
+    if hi <= 0.0 || hi > nyq { hi = nyq }
+    lo = min(hi, max(0.0, fMin))
+    mMin = hzToMelSlaney(lo)
+    mMax = hzToMelSlaney(hi)
+    if htk {
+        mMin = hzToMel(lo)
+        mMax = hzToMel(hi)
+    }
+    pts = listFill(nMels + 2, 0.0)
+    for m in range(nMels + 2) {
+        mv = mMin + (mMax - mMin) * float(m) / float(nMels + 1)
+        if htk { pts[m] = melToHz(mv) } else { pts[m] = melToHzSlaney(mv) }
+    }
+    fftFreqs = listFill(bins, 0.0)
+    for b in range(bins) {
+        fftFreqs[b] = float(b) * float(sr) / float(safeFft)
+    }
+    bank = List<List<float>>()
+    for m in range(nMels) {
+        row = listFill(bins, 0.0)
+        fLeft = pts[m]
+        fCenter = pts[m + 1]
+        fRight = pts[m + 2]
+        enorm = 1.0
+        if !htk && fRight > fLeft {
+            enorm = 2.0 / (fRight - fLeft)
+        }
+        for b in range(bins) {
+            f = fftFreqs[b]
+            if f >= fLeft && f <= fCenter && fCenter > fLeft {
+                row[b] = ((f - fLeft) / (fCenter - fLeft)) * enorm
+            } else if f > fCenter && f <= fRight && fRight > fCenter {
+                row[b] = ((fRight - f) / (fRight - fCenter)) * enorm
+            }
+        }
+        bank.push(row)
+    }
+    return bank
+}
+
+## Convert a power value (or power spectrogram) to decibels 10 * log10(max(amin, p) / ref).
+##
+## @param power Non-negative power value.
+## @param ref Reference power (default 1.0).
+## @param amin Minimum floor value to prevent log(0) (default 1e-10).
+## @return Value in decibels.
+func powerToDb(power: float, ref: float = 1.0, amin: float = 1e-10) -> float {
+    p = max(amin, power)
+    r = max(amin, ref)
+    return 10.0 * math.log10(p / r)
+}
+
+## Convert an amplitude value to decibels 20 * log10(max(amin, amp) / ref).
+##
+## @param amp Non-negative amplitude value.
+## @param ref Reference amplitude (default 1.0).
+## @param amin Minimum floor value (default 1e-5).
+## @return Value in decibels.
+func amplitudeToDb(amp: float, ref: float = 1.0, amin: float = 1e-5) -> float {
+    a = max(amin, abs(amp))
+    r = max(amin, abs(ref))
+    return 20.0 * math.log10(a / r)
+}
+
+## Convert decibels back to linear power ref * 10^(db / 10).
+##
+## @param db Value in decibels.
+## @param ref Reference power (default 1.0).
+## @return Linear power value.
+func dbToPower(db: float, ref: float = 1.0) -> float {
+    return ref * pow(10.0, db / 10.0)
+}
+
+## Convert decibels back to linear amplitude ref * 10^(db / 20).
+##
+## @param db Value in decibels.
+## @param ref Reference amplitude (default 1.0).
+## @return Linear amplitude value.
+func dbToAmplitude(db: float, ref: float = 1.0) -> float {
+    return ref * pow(10.0, db / 20.0)
+}
+
+## Compute first-order Savitzky-Golay / regression delta features over a sequence of MFCC frames.
+##
+## @param features Sequence of frame feature vectors [frames][coeffs].
+## @param width Half-window span N (default 2, using frames t - N .. t + N).
+## @return Delta feature matrix with identical dimensions.
+func mfccDelta(features: List<List<float>>, width: int = 2) -> List<List<float>> {
+    nFrames = len(features)
+    if nFrames == 0 { return List<List<float>>() }
+    nCoeffs = len(features[0])
+    w = max(1, width)
+    denom = 0.0
+    for n in range(1, w + 1) { denom += float(n * n) }
+    denom = 2.0 * denom
+    out = List<List<float>>()
+    for t in range(nFrames) {
+        row = listFill(nCoeffs, 0.0)
+        for c in range(nCoeffs) {
+            num = 0.0
+            for n in range(1, w + 1) {
+                tp = min(nFrames - 1, t + n)
+                tm = max(0, t - n)
+                num += float(n) * (features[tp][c] - features[tm][c])
+            }
+            row[c] = num / denom
+        }
+        out.push(row)
+    }
+    return out
+}
+
+## Compute second-order delta-delta (acceleration) features over a sequence of MFCC frames.
+##
+## @param features Sequence of frame feature vectors [frames][coeffs].
+## @param width Half-window span N (default 2).
+## @return Delta-delta feature matrix with identical dimensions.
+func mfccDeltaDelta(features: List<List<float>>, width: int = 2) -> List<List<float>> {
+    return mfccDelta(mfccDelta(features, width), width)
+}
+
+# ==================== Fluent AudioBuffer & Spectrogram Receiver Extensions ====================
+
+## Compute a log-Mel Spectrogram directly from an AudioBuffer.
+##
+## @param nFft FFT window length (default 1024).
+## @param hop Frame hop stride (default 256).
+## @param nMels Number of Mel bands (default 64).
+## @return Mel Spectrogram.
+func AudioBuffer.melSpectrogram(nFft: int = 1024, hop: int = 256, nMels: int = 64) -> Spectrogram {
+    return melSpectrogram(this, nFft, hop, nMels)
+}
+
+## Compute MFCC feature vectors directly from an AudioBuffer.
+##
+## @param nFft FFT window length (default 1024).
+## @param hop Frame hop stride (default 256).
+## @param nMels Number of Mel bands (default 40).
+## @param nMfcc Number of cepstral coefficients (default 13).
+## @return List of per-frame MFCC vectors.
+func AudioBuffer.mfcc(nFft: int = 1024, hop: int = 256, nMels: int = 40, nMfcc: int = 13) -> List<List<float>> {
+    return mfcc(this, nFft, hop, nMels, nMfcc)
+}
+
+## Project a linear STFT Spectrogram onto a Slaney or HTK Mel filterbank.
+##
+## @param nMels Number of Mel bands (default 128).
+## @param fMin Minimum frequency in Hz (default 0.0).
+## @param fMax Maximum frequency in Hz (0.0 uses Nyquist).
+## @param htk Use HTK scale when true, Slaney when false (default false).
+## @return Mel power Spectrogram.
+func Spectrogram.toMel(nMels: int = 128, fMin: float = 0.0, fMax: float = 0.0, htk: bool = false) -> Spectrogram {
+    bank = melFilterbank(this.sampleRate, this.nFft, nMels, fMin, fMax, htk)
+    outMag = listFill(this.frames * nMels, 0.0)
+    for fi in range(this.frames) {
+        sBase = fi * this.bins
+        oBase = fi * nMels
+        for m in range(nMels) {
+            row = bank[m]
+            acc = 0.0
+            for b in range(min(this.bins, len(row))) {
+                w = row[b]
+                if w > 0.0 {
+                    v = this.mag[sBase + b]
+                    acc += (v * v) * w
+                }
+            }
+            outMag[oBase + m] = acc
+        }
+    }
+    return Spectrogram(this.frames, nMels, this.sampleRate, this.nFft, this.hopSize, outMag)
+}
+
+## Convert Spectrogram power or magnitude bins to decibels clamped by topDb below the peak.
+##
+## @param ref Reference value (default 1.0).
+## @param topDb Maximum dynamic range below peak in dB (default 80.0).
+## @return Decibel-scaled Spectrogram.
+func Spectrogram.toDb(ref: float = 1.0, topDb: float = 80.0) -> Spectrogram {
+    n = len(this.mag)
+    out = listFill(n, 0.0)
+    mx = -1000.0
+    for i in range(n) {
+        d = powerToDb(this.mag[i], ref, 1e-10)
+        out[i] = d
+        if d > mx { mx = d }
+    }
+    if topDb > 0.0 {
+        floorDb = mx - topDb
+        for i in range(n) {
+            if out[i] < floorDb { out[i] = floorDb }
+        }
+    }
+    return Spectrogram(this.frames, this.bins, this.sampleRate, this.nFft, this.hopSize, out)
+}
+
+## Raise every Spectrogram magnitude bin to an exponent (default 2.0 for power spectrogram).
+##
+## @param exponent Power exponent (default 2.0).
+## @return Transformed Spectrogram.
+func Spectrogram.toPower(exponent: float = 2.0) -> Spectrogram {
+    n = len(this.mag)
+    out = listFill(n, 0.0)
+    for i in range(n) {
+        out[i] = pow(max(0.0, this.mag[i]), exponent)
+    }
+    return Spectrogram(this.frames, this.bins, this.sampleRate, this.nFft, this.hopSize, out)
+}
+
+## Convert a decibel Spectrogram back to linear power values.
+##
+## @param ref Reference power (default 1.0).
+## @return Linear power Spectrogram.
+func Spectrogram.fromDb(ref: float = 1.0) -> Spectrogram {
+    n = len(this.mag)
+    out = listFill(n, 0.0)
+    for i in range(n) {
+        out[i] = dbToPower(this.mag[i], ref)
+    }
+    return Spectrogram(this.frames, this.bins, this.sampleRate, this.nFft, this.hopSize, out)
+}
+
+## Compute the spectral rolloff frequency below which rollPercent of spectral energy lies.
+##
+## @param buf Input AudioBuffer.
+## @param nFft Power of 2 FFT window length.
+## @param rollPercent Cumulative energy fraction in (0.0, 1.0], typically 0.85.
+## @return Rolloff frequency in Hz, or 0.0 for silent input.
+func spectralRolloff(buf: AudioBuffer, nFft: int, rollPercent: float) -> float {
+    if buf.frames <= 0 || buf.sampleRate <= 0 { return 0.0 }
+    sp = stft(buf, nFft, max(1, nFft))
+    total = 0.0
+    for b in range(sp.bins) {
+        m = sp.at(0, b)
+        total += m * m
+    }
+    if total < 1e-12 { return 0.0 }
+    target = total * clamp(rollPercent, 0.01, 1.0)
+    acc = 0.0
+    for b in range(sp.bins) {
+        m = sp.at(0, b)
+        acc += m * m
+        if acc >= target {
+            return float(b) * float(buf.sampleRate) / float(sp.nFft)
+        }
+    }
+    return float(buf.sampleRate) * 0.5
+}
+
+## Compute frame by frame half wave rectified spectral flux from an STFT.
+##
+## Positive changes in magnitude across frequency bins highlight percussive transients and note attacks.
+##
+## @param buf Input AudioBuffer.
+## @param nFft Power of 2 FFT window length.
+## @param hopSize Frame hop stride in samples.
+## @return List of non-negative spectral flux values, 1 per STFT frame.
+func spectralFlux(buf: AudioBuffer, nFft: int, hopSize: int) -> List<float> {
+    sp = stft(buf, nFft, hopSize)
+    out = listFill(sp.frames, 0.0)
+    for fi in range(1, sp.frames) {
+        acc = 0.0
+        for b in range(sp.bins) {
+            diff = sp.at(fi, b) - sp.at(fi - 1, b)
+            if diff > 0.0 { acc += diff }
+        }
+        out[fi] = acc
+    }
+    return out
+}
+
+## Compute a normalized onset strength envelope in [0.0, 1.0] per STFT frame.
+##
+## @param buf Input AudioBuffer.
+## @param nFft Power of 2 FFT window length.
+## @param hopSize Frame hop stride in samples.
+## @return Normalized onset strength curve across all frames.
+func onsetStrength(buf: AudioBuffer, nFft: int, hopSize: int) -> List<float> {
+    flux = spectralFlux(buf, nFft, hopSize)
+    mx = 0.0
+    for i in range(len(flux)) {
+        if flux[i] > mx { mx = flux[i] }
+    }
+    if mx < 1e-12 { return flux }
+    out = listFill(len(flux), 0.0)
+    for i in range(len(flux)) { out[i] = flux[i] / mx }
+    return out
+}
+
+## Detect note and transient onset timestamps in seconds using peak picking on onsetStrength.
+##
+## @param buf Input AudioBuffer.
+## @param nFft Power of 2 FFT window length.
+## @param hopSize Frame hop stride in samples.
+## @param threshold Relative peak threshold in (0.0, 1.0), for example 0.35.
+## @return List of detected onset timestamps in seconds.
+## @example
+## import { detectOnsets, karplusStrong } from up.audio
+## func main() {
+##     buf = karplusStrong(220.0, 0.5, 44100, 0.996, 42)
+##     onsets = detectOnsets(buf, 1024, 256, 0.35)
+##     print(len(onsets))
+## }
+func detectOnsets(buf: AudioBuffer, nFft: int, hopSize: int, threshold: float) -> List<float> {
+    if buf.frames <= 0 || buf.sampleRate <= 0 || hopSize <= 0 { return List<float>() }
+    env = onsetStrength(buf, nFft, hopSize)
+    res = List<float>()
+    n = len(env)
+    for i in range(1, n - 1) {
+        if env[i] >= threshold && env[i] >= env[i - 1] && env[i] > env[i + 1] {
+            sec = float(i * hopSize) / float(buf.sampleRate)
+            res.push(sec)
+        }
+    }
+    return res
+}
+
+## Estimate the fundamental frequency in Hz using the YIN cumulative mean normalized difference algorithm.
+##
+## Applies parabolic interpolation around the detected lag minimum for sub-sample pitch precision.
+##
+## @param buf Input AudioBuffer.
+## @param minHz Minimum searchable pitch in Hz.
+## @param maxHz Maximum searchable pitch in Hz.
+## @param threshold Aperiodicity threshold in (0.0, 1.0), typically 0.15.
+## @return Estimated fundamental frequency in Hz, or 0.0 if no periodic lag is found.
+## @example
+## import { oscSine, pitchEstimateYin } from up.audio
+## func main() {
+##     buf = oscSine(440.0, 0.25, 44100, 0.8)
+##     hz = pitchEstimateYin(buf, 80.0, 1200.0, 0.15)
+##     print(formatFloat(hz, 2))
+## }
+func pitchEstimateYin(buf: AudioBuffer, minHz: float, maxHz: float, threshold: float) -> float {
+    mono = buf.toMono()
+    if mono.frames < 4 || buf.sampleRate <= 0 || minHz <= 0.0 || maxHz <= 0.0 || minHz >= maxHz { return 0.0 }
+    minLag = max(2, int(floor(float(buf.sampleRate) / maxHz)))
+    maxLag = min(mono.frames / 2 - 1, int(ceil(float(buf.sampleRate) / minHz)))
+    if maxLag <= minLag { return 0.0 }
+    winLen = min(2048, mono.frames - maxLag)
+    if winLen < 16 { return 0.0 }
+
+    diff = listFill(maxLag + 1, 0.0)
+    for tau in range(1, maxLag + 1) {
+        acc = 0.0
+        for j in range(winLen) {
+            d = mono.samples[j] - mono.samples[j + tau]
+            acc += d * d
+        }
+        diff[tau] = acc
+    }
+
+    cmnd = listFill(maxLag + 1, 1.0)
+    runSum = 0.0
+    for tau in range(1, maxLag + 1) {
+        runSum += diff[tau]
+        if runSum > 1e-12 {
+            cmnd[tau] = diff[tau] * float(tau) / runSum
+        }
+    }
+
+    bestTau = -1
+    for tau in range(minLag, maxLag) {
+        if cmnd[tau] < threshold {
+            t = tau
+            while t + 1 <= maxLag && cmnd[t + 1] < cmnd[t] {
+                t += 1
+            }
+            bestTau = t
+            break
+        }
+    }
+    if bestTau < 0 {
+        bestTau = minLag
+        bestVal = cmnd[minLag]
+        for tau in range(minLag + 1, maxLag + 1) {
+            if cmnd[tau] < bestVal {
+                bestVal = cmnd[tau]
+                bestTau = tau
+            }
+        }
+    }
+
+    refined = float(bestTau)
+    if bestTau > 1 && bestTau < maxLag {
+        s0 = cmnd[bestTau - 1]
+        s1 = cmnd[bestTau]
+        s2 = cmnd[bestTau + 1]
+        denom = 2.0 * (s0 - 2.0 * s1 + s2)
+        if abs(denom) > 1e-9 {
+            refined = float(bestTau) + (s0 - s2) / denom
+        }
+    }
+    if refined <= 0.0 { return 0.0 }
+    return float(buf.sampleRate) / refined
+}
+
+## Render a monochrome STFT or Mel Spectrogram as a standalone SVG string.
+##
+## Uses an 8 step achromatic luminance ramp matching the flat Light and Dark design tokens.

@@ -2,7 +2,9 @@
 
 import math
 import AudioBuffer, AUDIO_PI, AUDIO_TAU, clampF, linearToDb from buffer
-import Spectrogram, stft, istft, windowHann, onsetStrength, detectOnsets, pitchEstimateYin, zeroCrossingRate from dsp
+import windowHann from dsp.window
+import Spectrogram, stft, istft from dsp.stft
+import onsetStrength, detectOnsets, pitchEstimateYin, zeroCrossingRate from dsp.features
 
 ## Pair of harmonic and percussive AudioBuffers returned by hpss().
 class HpssResult {
@@ -740,93 +742,4 @@ func splitSilence(buf: AudioBuffer, topDb: float = 35.0, frameLen: int = 1024, h
         intervals.push(AudioInterval(segStart, mono.frames))
     }
     return intervals
-}
-
-# ==================== Fluent AudioBuffer MIR Receiver Extensions ====================
-
-## Compute the Constant-Q Transform spectrogram directly on an AudioBuffer.
-##
-## @param hopSize Frame hop stride (default 512).
-## @param fMin Lowest bin frequency in Hz (default 32.703).
-## @param nBins Number of CQT bins (default 60).
-## @param binsPerOctave Bins per octave (default 12).
-## @return Constant-Q Spectrogram.
-func AudioBuffer.cqt(hopSize: int = 512, fMin: float = 32.70319566, nBins: int = 60, binsPerOctave: int = 12) -> Spectrogram {
-    return cqt(this, hopSize, fMin, nBins, binsPerOctave)
-}
-
-## Compute the pitch chromagram directly on an AudioBuffer.
-##
-## @param nFft FFT length (default 2048).
-## @param hopSize Hop stride (default 512).
-## @param nChroma Pitch classes per octave (default 12).
-## @return Chroma Spectrogram.
-func AudioBuffer.chromaStft(nFft: int = 2048, hopSize: int = 512, nChroma: int = 12) -> Spectrogram {
-    return chromaStft(this, nFft, hopSize, nChroma)
-}
-
-## Separate an AudioBuffer into harmonic and percussive components via HPSS.
-##
-## @param nFft FFT length (default 1024).
-## @param hopSize Hop stride (default 256).
-## @param kernelSize Median filter length (default 17).
-## @return HpssResult with harmonic and percussive AudioBuffers.
-func AudioBuffer.hpss(nFft: int = 1024, hopSize: int = 256, kernelSize: int = 17) -> HpssResult {
-    return hpss(this, nFft, hopSize, kernelSize, 2.0)
-}
-
-## Time-stretch an AudioBuffer without changing pitch.
-##
-## @param rate Speed multiplier (> 1.0 faster, < 1.0 slower).
-## @return Time-stretched AudioBuffer.
-func AudioBuffer.timeStretch(rate: float) -> AudioBuffer {
-    return timeStretch(this, rate, 1024, 256)
-}
-
-## Pitch-shift an AudioBuffer by semitones while preserving duration.
-##
-## @param semitones Semitone shift.
-## @return Pitch-shifted AudioBuffer.
-func AudioBuffer.pitchShift(semitones: float) -> AudioBuffer {
-    return pitchShift(this, semitones, 1024, 256)
-}
-
-## Estimate global tempo in BPM on an AudioBuffer.
-##
-## @return Tempo in beats per minute.
-func AudioBuffer.tempo() -> float {
-    return tempo(this, 1024, 256, 60.0, 180.0)
-}
-
-## Run dynamic-programming beat tracking on an AudioBuffer.
-##
-## @return BeatResult with BPM and beat timestamps.
-func AudioBuffer.beatTrack() -> BeatResult {
-    return beatTrack(this, 1024, 256, 60.0, 180.0)
-}
-
-## Run frame-by-frame YIN pitch tracking on an AudioBuffer.
-##
-## @param minHz Minimum F0 in Hz (default 60.0).
-## @param maxHz Maximum F0 in Hz (default 1000.0).
-## @return PitchTrack contour.
-func AudioBuffer.yin(minHz: float = 60.0, maxHz: float = 1000.0) -> PitchTrack {
-    return yin(this, 2048, 512, minHz, maxHz, 0.15)
-}
-
-## Run probabilistic pYIN pitch tracking on an AudioBuffer.
-##
-## @param minHz Minimum F0 in Hz (default 60.0).
-## @param maxHz Maximum F0 in Hz (default 1000.0).
-## @return PitchTrack contour with voicing probabilities.
-func AudioBuffer.pyin(minHz: float = 60.0, maxHz: float = 1000.0) -> PitchTrack {
-    return pyin(this, 2048, 512, minHz, maxHz)
-}
-
-## Split an AudioBuffer into non-silent AudioInterval regions.
-##
-## @param topDb Silence threshold in dB below peak (default 35.0).
-## @return List of non-silent AudioInterval regions.
-func AudioBuffer.splitSilence(topDb: float = 35.0) -> List<AudioInterval> {
-    return splitSilence(this, topDb, 1024, 256)
 }

@@ -1,0 +1,759 @@
+# up.audio: Pure-up Vorbis I (Ogg Vorbis) audio decoder (Floor 1, Residue 0/1/2, polar coupling, fast IMDCT)
+
+import bytes
+import math
+import AudioBuffer, AUDIO_PI, AUDIO_TAU, clampI from buffer
+import audioFftInPlace from dsp.stft
+import oggExtractPackets, OggBitReader, VorbisCodebook, vorbisIlog, vorbisReadCodebook from codec_ogg
+
+## Vorbis Floor 1 specification configuration for a single floor setup entry.
+class VorbisFloor1 {
+    partClass: List<int>
+    classDim: List<int>
+    classSubs: List<int>
+    classBook: List<int>
+    classSubBooks: List<List<int>>
+    multiplier: int
+    rangeBits: int
+    xList: List<int>
+    order: List<int>
+    lowN: List<int>
+    highN: List<int>
+
+    ## Construct a VorbisFloor1 configuration.
+    ##
+    ## @param partClass Partition class indices.
+    ## @param classDim Dimensions per class.
+    ## @param classSubs Subclass bit count per class.
+    ## @param classBook Master codebook per class.
+    ## @param classSubBooks Subclass codebook matrix.
+    ## @param multiplier Floor Y-value multiplier (1..4).
+    ## @param rangeBits Bit width of X coordinates.
+    ## @param xList Unsorted floor X coordinates.
+    ## @param order Sorted index order of xList.
+    ## @param lowN Precomputed low neighbor indices in xList.
+    ## @param highN Precomputed high neighbor indices in xList.
+    func init(
+        partClass: List<int>, classDim: List<int>, classSubs: List<int>, classBook: List<int>,
+        classSubBooks: List<List<int>>, multiplier: int, rangeBits: int, xList: List<int>,
+        order: List<int>, lowN: List<int>, highN: List<int>
+    ) {
+        this.partClass = partClass
+        this.classDim = classDim
+        this.classSubs = classSubs
+        this.classBook = classBook
+        this.classSubBooks = classSubBooks
+        this.multiplier = multiplier
+        this.rangeBits = rangeBits
+        this.xList = xList
+        this.order = order
+        this.lowN = lowN
+        this.highN = highN
+    }
+}
+
+## Vorbis Residue (types 0, 1, and 2) configuration.
+class VorbisResidue {
+    resType: int
+    begin: int
+    end: int
+    partSize: int
+    classifications: int
+    classBook: int
+    cascade: List<int>
+    books: List<int>
+
+    ## Construct a VorbisResidue configuration.
+    ##
+    ## @param resType Residue format (0, 1, or 2).
+    ## @param begin Start vector offset.
+    ## @param end End vector offset.
+    ## @param partSize Partition size in samples.
+    ## @param classifications Number of classification categories.
+    ## @param classBook Classification codebook index.
+    ## @param cascade Per-class 8-bit pass bitmasks.
+    ## @param books Flattened classifications * 8 stage codebook indices (-1 if unused).
+    func init(resType: int, begin: int, end: int, partSize: int, classifications: int, classBook: int, cascade: List<int>, books: List<int>) {
+        this.resType = resType
+        this.begin = begin
+        this.end = end
+        this.partSize = partSize
+        this.classifications = classifications
+        this.classBook = classBook
+        this.cascade = cascade
+        this.books = books
+    }
+}
+
+## Vorbis channel mapping configuration (coupling steps and submap floor/residue links).
+class VorbisMapping {
+    submaps: int
+    couplingMag: List<int>
+    couplingAng: List<int>
+    mux: List<int>
+    subFloor: List<int>
+    subResidue: List<int>
+
+    ## Construct a VorbisMapping configuration.
+    ##
+    ## @param submaps Number of submaps.
+    ## @param couplingMag Polar coupling magnitude channel indices.
+    ## @param couplingAng Polar coupling angle channel indices.
+    ## @param mux Per-channel submap index.
+    ## @param subFloor Per-submap floor index.
+    ## @param subResidue Per-submap residue index.
+    func init(submaps: int, couplingMag: List<int>, couplingAng: List<int>, mux: List<int>, subFloor: List<int>, subResidue: List<int>) {
+        this.submaps = submaps
+        this.couplingMag = couplingMag
+        this.couplingAng = couplingAng
+        this.mux = mux
+        this.subFloor = subFloor
+        this.subResidue = subResidue
+    }
+}
+
+## Vorbis frame mode descriptor selecting block size (short vs long) and channel mapping.
+class VorbisMode {
+    blockFlag: int
+    mapping: int
+
+    ## Construct a VorbisMode entry.
+    ##
+    ## @param blockFlag 0 for short blocksize_0, 1 for long blocksize_1.
+    ## @param mapping Channel mapping index.
+    func init(blockFlag: int, mapping: int) {
+        this.blockFlag = blockFlag
+        this.mapping = mapping
+    }
+}
+
+## Complete parsed Vorbis I stream state holding headers, codebooks, floors, residues, mappings, and modes.
+class VorbisStream {
+    channels: int
+    sampleRate: int
+    bs0: int
+    bs1: int
+    books: List<VorbisCodebook>
+    floors: List<VorbisFloor1>
+    residues: List<VorbisResidue>
+    mappings: List<VorbisMapping>
+    modes: List<VorbisMode>
+
+    ## Construct a VorbisStream container.
+    ##
+    ## @param channels Channel count.
+    ## @param sampleRate Sampling rate in Hz.
+    ## @param bs0 Short block size.
+    ## @param bs1 Long block size.
+    ## @param books Decoded codebooks.
+    ## @param floors Decoded Floor 1 configs.
+    ## @param residues Decoded Residue configs.
+    ## @param mappings Decoded channel mappings.
+    ## @param modes Decoded frame modes.
+    func init(
+        channels: int, sampleRate: int, bs0: int, bs1: int,
+        books: List<VorbisCodebook>, floors: List<VorbisFloor1>,
+        residues: List<VorbisResidue>, mappings: List<VorbisMapping>, modes: List<VorbisMode>
+    ) {
+        this.channels = channels
+        this.sampleRate = sampleRate
+        this.bs0 = bs0
+        this.bs1 = bs1
+        this.books = books
+        this.floors = floors
+        this.residues = residues
+        this.mappings = mappings
+        this.modes = modes
+    }
+}
+
+## Parse a Vorbis Floor 1 configuration from OggBitReader r.
+##
+## @param r Active OggBitReader positioned after floorType == 1.
+## @return Parsed VorbisFloor1.
+func vorbisReadFloor1(r: OggBitReader) -> VorbisFloor1 {
+    partitions = r.readBits(5)
+    partClass = listFill(partitions, 0)
+    maxClass = -1
+    for i in range(partitions) {
+        c = r.readBits(4)
+        partClass[i] = c
+        if c > maxClass { maxClass = c }
+    }
+    nClass = maxClass + 1
+    classDim = listFill(nClass, 0)
+    classSubs = listFill(nClass, 0)
+    classBook = listFill(nClass, 0)
+    classSubBooks = List<List<int>>()
+    for i in range(nClass) {
+        classDim[i] = r.readBits(3) + 1
+        classSubs[i] = r.readBits(2)
+        if classSubs[i] > 0 { classBook[i] = r.readBits(8) }
+        nSub = 1 << classSubs[i]
+        sb = listFill(nSub, -1)
+        for j in range(nSub) { sb[j] = r.readBits(8) - 1 }
+        classSubBooks.push(sb)
+    }
+    mult = r.readBits(2) + 1
+    rangeBits = r.readBits(4)
+    xList = List<int>()
+    xList.push(0)
+    xList.push(1 << rangeBits)
+    for i in range(partitions) {
+        dim = classDim[partClass[i]]
+        for _ in range(dim) { xList.push(r.readBits(rangeBits)) }
+    }
+    nVals = len(xList)
+    order = listFill(nVals, 0)
+    for i in range(nVals) { order[i] = i }
+    for i in range(nVals) {
+        for j in range(i + 1, nVals) {
+            if xList[order[j]] < xList[order[i]] {
+                tmp = order[i]; order[i] = order[j]; order[j] = tmp
+            }
+        }
+    }
+    lowN = listFill(nVals, 0)
+    highN = listFill(nVals, 1)
+    for i in range(2, nVals) {
+        lo = 0; loX = -1
+        hi = 1; hiX = 1 << 20
+        xi = xList[i]
+        for j in range(i) {
+            xj = xList[j]
+            if xj < xi && xj > loX { loX = xj; lo = j }
+            if xj > xi && xj < hiX { hiX = xj; hi = j }
+        }
+        lowN[i] = lo
+        highN[i] = hi
+    }
+    return VorbisFloor1(partClass, classDim, classSubs, classBook, classSubBooks, mult, rangeBits, xList, order, lowN, highN)
+}
+
+## Parse Vorbis setup packet (packet 2) into a complete VorbisStream ready for audio decoding.
+##
+## @param pkt Setup packet Bytes starting with [0x05, "vorbis"].
+## @param channels Channel count from identification packet.
+## @param sampleRate Sample rate from identification packet.
+## @param bs0 Short block size.
+## @param bs1 Long block size.
+## @return Parsed VorbisStream.
+func vorbisParseSetup(pkt: Bytes, channels: int, sampleRate: int, bs0: int, bs1: int) -> VorbisStream {
+    if pkt.len() < 8 || pkt.get(0) != 5 || pkt.slice(1, 7).toStr() != "vorbis" {
+        throw Error("vorbisParseSetup: invalid setup header")
+    }
+    r = OggBitReader(pkt, 7)
+    nBooks = r.readBits(8) + 1
+    books = List<VorbisCodebook>()
+    for _ in range(nBooks) { books.push(vorbisReadCodebook(r)) }
+
+    timeCount = r.readBits(6) + 1
+    for _ in range(timeCount) { _ = r.readBits(16) }
+
+    nFloors = r.readBits(6) + 1
+    floors = List<VorbisFloor1>()
+    for _ in range(nFloors) {
+        ft = r.readBits(16)
+        if ft != 1 { throw Error("vorbisParseSetup: only Floor 1 is supported") }
+        floors.push(vorbisReadFloor1(r))
+    }
+
+    nRes = r.readBits(6) + 1
+    residues = List<VorbisResidue>()
+    for _ in range(nRes) {
+        rt = r.readBits(16)
+        rBeg = r.readBits(24)
+        rEnd = r.readBits(24)
+        pSz = r.readBits(24) + 1
+        cls = r.readBits(6) + 1
+        cBook = r.readBits(8)
+        casc = listFill(cls, 0)
+        for i in range(cls) {
+            lo = r.readBits(3)
+            hi = 0
+            if r.readBits(1) == 1 { hi = r.readBits(5) }
+            casc[i] = (hi << 3) | lo
+        }
+        rBooks = listFill(cls * 8, -1)
+        for i in range(cls) {
+            for b in range(8) {
+                if ((casc[i] >> b) & 1) != 0 { rBooks[i * 8 + b] = r.readBits(8) }
+            }
+        }
+        residues.push(VorbisResidue(rt, rBeg, rEnd, pSz, cls, cBook, casc, rBooks))
+    }
+
+    nMaps = r.readBits(6) + 1
+    mappings = List<VorbisMapping>()
+    for _ in range(nMaps) {
+        _ = r.readBits(16) # mapping type 0
+        submaps = 1
+        if r.readBits(1) == 1 { submaps = r.readBits(4) + 1 }
+        cMag = List<int>(); cAng = List<int>()
+        if r.readBits(1) == 1 {
+            cSteps = r.readBits(8) + 1
+            cBits = vorbisIlog(channels - 1)
+            for _ in range(cSteps) {
+                cMag.push(r.readBits(cBits))
+                cAng.push(r.readBits(cBits))
+            }
+        }
+        _ = r.readBits(2) # reserved
+        mux = listFill(channels, 0)
+        if submaps > 1 {
+            for c in range(channels) { mux[c] = r.readBits(4) }
+        }
+        sFloor = listFill(submaps, 0)
+        sRes = listFill(submaps, 0)
+        for s in range(submaps) {
+            _ = r.readBits(8) # time config unused
+            sFloor[s] = r.readBits(8)
+            sRes[s] = r.readBits(8)
+        }
+        mappings.push(VorbisMapping(submaps, cMag, cAng, mux, sFloor, sRes))
+    }
+
+    nModes = r.readBits(6) + 1
+    modes = List<VorbisMode>()
+    for _ in range(nModes) {
+        bf = r.readBits(1)
+        _ = r.readBits(16)
+        _ = r.readBits(16)
+        mp = r.readBits(8)
+        modes.push(VorbisMode(bf, mp))
+    }
+    return VorbisStream(channels, sampleRate, bs0, bs1, books, floors, residues, mappings, modes)
+}
+
+## Linearly interpolate a Vorbis Floor 1 control point Y value between neighbors (x0, y0) and (x1, y1).
+##
+## @param x0 Left neighbor X.
+## @param y0 Left neighbor Y.
+## @param x1 Right neighbor X.
+## @param y1 Right neighbor Y.
+## @param x Target X coordinate.
+## @return Predicted integer Y coordinate.
+func vorbisRenderPoint(x0: int, y0: int, x1: int, y1: int, x: int) -> int {
+    dy = y1 - y0
+    adx = x1 - x0
+    if adx == 0 { return y0 }
+    ady = abs(dy)
+    off = (ady * (x - x0)) / adx
+    if dy < 0 { return y0 - off }
+    return y0 + off
+}
+
+## Decode and synthesize a Vorbis Floor 1 linear-amplitude envelope curve of length n2.
+##
+## @param fl Floor 1 configuration.
+## @param books Stream codebooks.
+## @param r Active OggBitReader.
+## @param n2 Half block size (spectrum length).
+## @param outCurve Output linear amplitude floor curve of length n2.
+## @return true if this channel is non-zero, false if floor is silent.
+func vorbisDecodeFloor1(fl: VorbisFloor1, books: List<VorbisCodebook>, r: OggBitReader, n2: int, outCurve: List<float>) -> bool {
+    if r.readBits(1) == 0 { return false }
+    ranges = [256, 128, 86, 64]
+    rng = ranges[clampI(fl.multiplier - 1, 0, 3)]
+    yBits = vorbisIlog(rng - 1)
+    nVals = len(fl.xList)
+    yRaw = listFill(nVals, 0)
+    yRaw[0] = r.readBits(yBits)
+    yRaw[1] = r.readBits(yBits)
+    offset = 2
+    for i in range(len(fl.partClass)) {
+        cls = fl.partClass[i]
+        cdim = fl.classDim[cls]
+        csub = fl.classSubs[cls]
+        cval = 0
+        if csub > 0 { cval = books[fl.classBook[cls]].decodeScalar(r) }
+        mask = (1 << csub) - 1
+        for _ in range(cdim) {
+            bk = fl.classSubBooks[cls][cval & mask]
+            cval = cval >> csub
+            if bk >= 0 && offset < nVals {
+                yRaw[offset] = books[bk].decodeScalar(r)
+            }
+            offset += 1
+        }
+    }
+
+    step2 = listFill(nVals, false)
+    finalY = listFill(nVals, 0)
+    step2[0] = true; step2[1] = true
+    finalY[0] = yRaw[0]; finalY[1] = yRaw[1]
+    for i in range(2, nVals) {
+        lo = fl.lowN[i]; hi = fl.highN[i]
+        pred = vorbisRenderPoint(fl.xList[lo], finalY[lo], fl.xList[hi], finalY[hi], fl.xList[i])
+        val = yRaw[i]
+        highroom = rng - pred
+        lowroom = pred
+        room = min(highroom, lowroom) * 2
+        if val != 0 {
+            step2[lo] = true; step2[hi] = true; step2[i] = true
+            if val >= room {
+                if highroom > lowroom { finalY[i] = val - lowroom + pred }
+                else { finalY[i] = pred - val + highroom - 1 }
+            } else if (val & 1) != 0 {
+                finalY[i] = pred - ((val + 1) >> 1)
+            } else {
+                finalY[i] = pred + (val >> 1)
+            }
+        } else {
+            finalY[i] = pred
+        }
+    }
+
+    # Render piecewise-linear dB curve and convert via Vorbis FLOOR1_fromdB_LOOKUP
+    hx = 0
+    lx = 0
+    ly = finalY[0] * fl.multiplier
+    for oi in range(1, nVals) {
+        idx = fl.order[oi]
+        if !step2[idx] { continue }
+        hx = fl.xList[idx]
+        hy = finalY[idx] * fl.multiplier
+        if hx > lx {
+            adx = hx - lx
+            dy = hy - ly
+            ady = abs(dy)
+            sy = 1
+            if dy < 0 { sy = -1 }
+            baseStep = dy / adx
+            remStep = ady - abs(baseStep) * adx
+            err = 0
+            cy = ly
+            for x in range(lx, min(hx, n2)) {
+                if x >= 0 {
+                    outCurve[x] = math.pow(10.0, float(clampI(cy, 0, 255) - 255) * 0.02734375)
+                }
+                err += remStep
+                if err >= adx { err -= adx; cy += baseStep + sy }
+                else { cy += baseStep }
+            }
+            lx = hx; ly = hy
+        }
+    }
+    tailAmp = math.pow(10.0, float(clampI(ly, 0, 255) - 255) * 0.02734375)
+    for x in range(lx, n2) { outCurve[x] = tailAmp }
+    return true
+}
+
+## Decode Vorbis Residue (type 0, 1, or 2) into channel spectral vectors.
+##
+## @param res Residue configuration.
+## @param books Stream codebooks.
+## @param r Active OggBitReader.
+## @param vecs Output per-channel spectral vectors (length ch * n2).
+## @param chCount Number of channels in this submap.
+## @param n2 Half block size.
+## @param doNotDecode Per-channel skip flags.
+## @return nil
+func vorbisDecodeResidue(
+    res: VorbisResidue, books: List<VorbisCodebook>, r: OggBitReader,
+    vecs: List<List<float>>, chCount: int, n2: int, doNotDecode: List<bool>
+) -> nil {
+    if chCount <= 0 { return }
+    isType2 = res.resType == 2
+    maxLim = n2
+    if isType2 { maxLim = n2 * chCount }
+    actualBeg = min(res.begin, maxLim)
+    actualEnd = min(res.end, maxLim)
+    nToRead = actualEnd - actualBeg
+    if nToRead <= 0 { return }
+    pSize = res.partSize
+    partsToRead = nToRead / pSize
+    if partsToRead <= 0 { return }
+
+    effCh = chCount
+    if isType2 {
+        anyActive = false
+        for c in range(chCount) {
+            if !doNotDecode[c] { anyActive = true }
+        }
+        if !anyActive { return }
+        effCh = 1
+    }
+
+    cBook = books[res.classBook]
+    cPerWord = max(1, cBook.dims)
+    clsGrid = listFill(effCh * partsToRead, 0)
+
+    for stagePass in range(8) {
+        pCount = 0
+        while pCount < partsToRead {
+            if stagePass == 0 {
+                for j in range(effCh) {
+                    if !isType2 && doNotDecode[j] { continue }
+                    temp = cBook.decodeScalar(r)
+                    if temp < 0 { return }
+                    k = cPerWord - 1
+                    while k >= 0 {
+                        if pCount + k < partsToRead {
+                            clsGrid[j * partsToRead + pCount + k] = temp % res.classifications
+                        }
+                        temp = temp / res.classifications
+                        k -= 1
+                    }
+                }
+            }
+            for _ in range(cPerWord) {
+                if pCount >= partsToRead { break }
+                for j in range(effCh) {
+                    if !isType2 && doNotDecode[j] { continue }
+                    cIdx = clsGrid[j * partsToRead + pCount]
+                    vqBkIdx = res.books[cIdx * 8 + stagePass]
+                    if vqBkIdx < 0 { continue }
+                    bk = books[vqBkIdx]
+                    dim = max(1, bk.dims)
+                    off = actualBeg + pCount * pSize
+                    if res.resType == 0 {
+                        step = pSize / dim
+                        for i in range(step) {
+                            sym = bk.decodeScalar(r)
+                            if sym < 0 { return }
+                            vBase = sym * dim
+                            for d in range(dim) {
+                                pos = off + i + d * step
+                                if pos < n2 { vecs[j][pos] += bk.vqTable[vBase + d] }
+                            }
+                        }
+                    } else if res.resType == 1 {
+                        i = 0
+                        while i < pSize {
+                            sym = bk.decodeScalar(r)
+                            if sym < 0 { return }
+                            vBase = sym * dim
+                            for d in range(dim) {
+                                if off + i < n2 { vecs[j][off + i] += bk.vqTable[vBase + d] }
+                                i += 1
+                            }
+                        }
+                    } else {
+                        i = 0
+                        while i < pSize {
+                            sym = bk.decodeScalar(r)
+                            if sym < 0 { return }
+                            vBase = sym * dim
+                            for d in range(dim) {
+                                flat = off + i
+                                chIdx = flat % chCount
+                                binIdx = flat / chCount
+                                if binIdx < n2 { vecs[chIdx][binIdx] += bk.vqTable[vBase + d] }
+                                i += 1
+                            }
+                        }
+                    }
+                }
+                pCount += 1
+            }
+        }
+    }
+}
+
+## Compute the Vorbis I Inverse MDCT of length n from n/2 spectral coefficients via an n/4-point radix-2 FFT.
+##
+## @param spec Spectral input of length n / 2.
+## @param n Power-of-2 block size (>= 64).
+## @return Time-domain IMDCT output of length n.
+func vorbisImdct(spec: List<float>, n: int) -> List<float> {
+    n2 = n >> 1
+    n4 = n >> 2
+    re = listFill(n4, 0.0)
+    im = listFill(n4, 0.0)
+    step = AUDIO_PI / float(n2)
+    for k in range(n4) {
+        xr = spec[2 * k]
+        xi = spec[n2 - 1 - 2 * k]
+        ang = -step * float(k)
+        c = math.cos(ang); s = math.sin(ang)
+        re[k] = xr * c - xi * s
+        im[k] = xr * s + xi * c
+    }
+    audioFftInPlace(re, im, false)
+    y = listFill(n2, 0.0)
+    for m in range(n4) {
+        ang = -step * (float(m) + 0.25)
+        c = math.cos(ang); s = math.sin(ang)
+        tr = re[m] * c - im[m] * s
+        ti = re[m] * s + im[m] * c
+        y[2 * m] = tr
+        y[n2 - 1 - 2 * m] = -ti
+    }
+    out = listFill(n, 0.0)
+    for i in range(n4) {
+        out[i] = y[n4 + i]
+        out[n4 + i] = -y[n2 - 1 - i]
+        out[n2 + i] = -y[n4 - 1 - i]
+        out[3 * n4 + i] = -y[i]
+    }
+    return out
+}
+
+## Apply the Vorbis I sine-squared slope window in-place to an N-sample IMDCT block.
+##
+## @param block Time-domain block of length n (mutated in-place).
+## @param n Current block size.
+## @param leftN Left overlap window size (bs0 or n).
+## @param rightN Right overlap window size (bs0 or n).
+## @return nil
+func vorbisApplyWindow(block: List<float>, n: int, leftN: int, rightN: int) -> nil {
+    n4 = n >> 2
+    lStart = n4 - (leftN >> 2)
+    lEnd = n4 + (leftN >> 2)
+    rStart = 3 * n4 - (rightN >> 2)
+    rEnd = 3 * n4 + (rightN >> 2)
+    for i in range(lStart) { block[i] = 0.0 }
+    halfL = float(leftN >> 1)
+    for i in range(lStart, lEnd) {
+        s = math.sin(AUDIO_PI * (float(i - lStart) + 0.5) / (2.0 * halfL))
+        block[i] *= math.sin(0.5 * AUDIO_PI * s * s)
+    }
+    halfR = float(rightN >> 1)
+    for i in range(rStart, rEnd) {
+        s = math.sin(AUDIO_PI * (float(i - rStart) + 0.5) / (2.0 * halfR) + 0.5 * AUDIO_PI)
+        block[i] *= math.sin(0.5 * AUDIO_PI * s * s)
+    }
+    for i in range(rEnd, n) { block[i] = 0.0 }
+}
+
+## Decode one Vorbis I audio packet into per-channel windowed time-domain blocks.
+##
+## @param st Parsed VorbisStream.
+## @param pkt Raw audio packet Bytes.
+## @param outBlocks Output list populated with channels windowed time blocks.
+## @return Block size N of this decoded packet (0 if packet is non-audio or invalid).
+func vorbisDecodePacket(st: VorbisStream, pkt: Bytes, outBlocks: List<List<float>>) -> int {
+    r = OggBitReader(pkt, 0)
+    if r.readBits(1) != 0 { return 0 }
+    modeIdx = r.readBits(vorbisIlog(len(st.modes) - 1))
+    if modeIdx < 0 || modeIdx >= len(st.modes) { return 0 }
+    md = st.modes[modeIdx]
+    n = st.bs0
+    leftN = st.bs0
+    rightN = st.bs0
+    if md.blockFlag == 1 {
+        n = st.bs1
+        if r.readBits(1) == 1 { leftN = st.bs1 }
+        if r.readBits(1) == 1 { rightN = st.bs1 }
+    }
+    n2 = n >> 1
+    mp = st.mappings[md.mapping]
+    ch = st.channels
+
+    floors = List<List<float>>()
+    noRes = listFill(ch, false)
+    for c in range(ch) {
+        flCurve = listFill(n2, 0.0)
+        fl = st.floors[mp.subFloor[mp.mux[c]]]
+        nz = vorbisDecodeFloor1(fl, st.books, r, n2, flCurve)
+        noRes[c] = !nz
+        floors.push(flCurve)
+    }
+    for j in range(len(mp.couplingMag)) {
+        mc = mp.couplingMag[j]; ac = mp.couplingAng[j]
+        if !noRes[mc] || !noRes[ac] { noRes[mc] = false; noRes[ac] = false }
+    }
+
+    specs = List<List<float>>()
+    for _ in range(ch) { specs.push(listFill(n2, 0.0)) }
+    for sm in range(mp.submaps) {
+        subVecs = List<List<float>>()
+        subSkip = List<bool>()
+        for c in range(ch) {
+            if mp.mux[c] == sm {
+                subVecs.push(specs[c])
+                subSkip.push(noRes[c])
+            }
+        }
+        vorbisDecodeResidue(st.residues[mp.subResidue[sm]], st.books, r, subVecs, len(subVecs), n2, subSkip)
+    }
+
+    # Inverse polar channel coupling
+    ci = len(mp.couplingMag) - 1
+    while ci >= 0 {
+        mVec = specs[mp.couplingMag[ci]]
+        aVec = specs[mp.couplingAng[ci]]
+        for i in range(n2) {
+            m = mVec[i]; a = aVec[i]
+            if m > 0.0 {
+                if a > 0.0 { aVec[i] = m - a }
+                else { mVec[i] = m + a; aVec[i] = m }
+            } else {
+                if a > 0.0 { aVec[i] = m + a }
+                else { mVec[i] = m - a; aVec[i] = m }
+            }
+        }
+        ci -= 1
+    }
+
+    for c in range(ch) {
+        sc = specs[c]; fc = floors[c]
+        for i in range(n2) { sc[i] *= fc[i] }
+        td = vorbisImdct(sc, n)
+        vorbisApplyWindow(td, n, leftN, rightN)
+        outBlocks.push(td)
+    }
+    return n
+}
+
+## Decode an Ogg Vorbis I (.ogg) byte buffer into a multi-channel AudioBuffer.
+##
+## Supports RFC 3533 Ogg page CRC-32 verification, Floor 1 synthesis, Residue 0/1/2,
+## stereo/multi-channel polar coupling, short/long MDCT window switching, and overlap-add.
+##
+## @param data Raw Ogg Vorbis file bytes starting with `OggS`.
+## @return Decoded AudioBuffer.
+func oggVorbisDecode(data: Bytes) -> AudioBuffer {
+    pkts = oggExtractPackets(data)
+    if len(pkts) < 3 { throw Error("oggVorbisDecode: missing Vorbis header packets") }
+    idPkt = pkts[0]
+    if idPkt.len() < 30 || idPkt.get(0) != 1 || idPkt.slice(1, 7).toStr() != "vorbis" {
+        throw Error("oggVorbisDecode: invalid Vorbis identification header")
+    }
+    ch = idPkt.get(11)
+    sr = idPkt.readU32Le(12)
+    bsByte = idPkt.get(28)
+    bs0 = 1 << (bsByte & 15)
+    bs1 = 1 << ((bsByte >> 4) & 15)
+    if ch <= 0 || ch > 8 || sr <= 0 || bs0 < 64 || bs1 < bs0 || bs1 > 8192 {
+        throw Error("oggVorbisDecode: invalid Vorbis stream geometry")
+    }
+    st = vorbisParseSetup(pkts[2], ch, sr, bs0, bs1)
+
+    outSamples = List<float>()
+    prevBlocks = List<List<float>>()
+    prevN = 0
+    for pi in range(3, len(pkts)) {
+        curBlocks = List<List<float>>()
+        curN = vorbisDecodePacket(st, pkts[pi], curBlocks)
+        if curN <= 0 { continue }
+        if prevN > 0 {
+            emitN = (prevN + curN) >> 2
+            prevOff = prevN >> 1
+            curOff = (curN >> 2) - (prevN >> 2)
+            pStart = prevOff
+            if prevN > curN { pStart = (3 * prevN >> 2) - (curN >> 2) }
+            cStart = 0
+            if curN > prevN { cStart = (curN >> 2) - (prevN >> 2) }
+            ovLen = min(prevN, curN) >> 1
+            # Overlap-add region + non-overlapping tail of previous right half
+            for i in range(emitN) {
+                for c in range(ch) {
+                    v = 0.0
+                    pIdx = (prevN >> 1) + i
+                    if pIdx < prevN { v += prevBlocks[c][pIdx] }
+                    cIdx = i - max(0, (prevN - curN) >> 2)
+                    if curN > prevN { cIdx = i + ((curN - prevN) >> 2) }
+                    if cIdx >= 0 && cIdx < (curN >> 1) { v += curBlocks[c][cIdx] }
+                    outSamples.push(v)
+                }
+            }
+            _ = curOff; _ = pStart; _ = cStart; _ = ovLen
+        }
+        prevBlocks = curBlocks
+        prevN = curN
+    }
+    frames = len(outSamples) / ch
+    return AudioBuffer(frames, ch, sr, outSamples)
+}

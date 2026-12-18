@@ -31,56 +31,152 @@ const MODULE_META = [
   {
     file: "buffer.up",
     id: "buffer",
-    title: "Audio Buffers & Loudness",
-    description: "Interleaved multi-channel PCM container, AudioArray (NdArray interop), ITU-R BS.1770-4 LUFS metering, SNR/THD, resampling, and fluent buffer receivers.",
+    title: "Audio Buffers & Core Math",
+    description: "Interleaved multi-channel PCM container, channel layout conversions, AudioArray (NdArray interop), and fluent buffer receivers.",
   },
   {
-    file: "codec_flac.up",
-    id: "codec_flac",
-    title: "FLAC Lossless Codec",
-    description: "Pure-up RFC 9639 FLAC lossless audio encoder and decoder with CRC-8/CRC-16, fixed/LPC predictors, and Rice entropy coding.",
+    file: "resample.up",
+    id: "resample",
+    title: "Bandlimited Polyphase Resampler",
+    description: "Kaiser-windowed polyphase sinc resampler (SoX VHQ >120 dB stopband), decimation, rational resampling, detrend, and correlation.",
   },
   {
-    file: "codec.up",
-    id: "codec",
-    title: "Audio Codecs & Streaming I/O",
-    description: "RIFF WAV (8/16/24 bit PCM and 32 bit IEEE float), AIFF, Sun/NeXT AU, lossless .upaud, unified decodeAudio/loadAudio/saveAudio, and streaming AudioReader/AudioWriter.",
-  },
-  {
-    file: "synth.up",
-    id: "synth",
-    title: "Synthesis & Music Theory",
-    description: "PolyBLEP oscillators, FM/Wavetable/Additive/Granular/Karplus-Strong synths, ADSR/AHDSR envelopes, LFO modulation, and scale/chord/tempo helpers.",
-  },
-  {
-    file: "filter.up",
-    id: "filter",
-    title: "Filters & Parametric EQ",
-    description: "RBJ Biquad IIR sections, SosSection/SosFilter cascades, Cytomic TPT SvfFilter, multi-band ParametricEq, 4 pole Moog ladder, FIR, DC block, and pre/de-emphasis.",
-  },
-  {
-    file: "filter_design.up",
-    id: "filter_design",
-    title: "Scientific Filter Design & Convolution",
-    description: "Butterworth, Chebyshev1/2, Bessel, and Elliptic SOS design, sosfilt/sosfiltfilt, lfilter, firwin (Hann/Hamming/Blackman/Kaiser), Hilbert analytic signal, and partitioned FFT convolution.",
+    file: "ringbuffer.up",
+    id: "ringbuffer",
+    title: "Lock-Free Ring Buffer",
+    description: "Fixed-capacity power-of-2 zero-allocation circular sample AudioRingBuffer for real-time streaming DSP.",
   },
   {
     file: "rfft.up",
     id: "rfft",
-    title: "Real-FFT Planner & Ring Buffer",
-    description: "Reusable Stockham Radix-8/Radix-4 Real-to-Complex FFT planner (RfftPlan) and fixed-capacity zero-allocation AudioRingBuffer for streaming DSP.",
+    title: "Real-FFT Planner",
+    description: "Reusable Stockham Radix-8/Radix-4 Real-to-Complex FFT planner (RfftPlan) for zero-allocation batched spectral processing.",
   },
   {
-    file: "dsp.up",
-    id: "dsp",
-    title: "Spectral DSP & Reconstruction",
-    description: "Hann/Hamming/Blackman/Kaiser windows, radix 2 FFT/IFFT, complex STFT and COLA-verified ISTFT, Fast Griffin-Lim, Slaney/HTK Mel filterbanks, MFCC plus deltas, and SVG renderers.",
+    file: "dsp/window.up",
+    id: "dsp_window",
+    title: "Window Functions",
+    description: "Hann, Hamming, Blackman, and Kaiser analysis windows plus modified Bessel I0 and Kaiser beta helpers.",
+  },
+  {
+    file: "dsp/stft.up",
+    id: "dsp_stft",
+    title: "FFT, STFT & Reconstruction",
+    description: "Radix-2 FFT/IFFT, complex Spectrogram, COLA-verified ISTFT, Fast Griffin-Lim, StftProcessor, and StreamingOverlapAdd.",
+  },
+  {
+    file: "dsp/features.up",
+    id: "dsp_features",
+    title: "Spectral Features & Mel/MFCC",
+    description: "Slaney/HTK Mel filterbanks, MelStreamProcessor, MFCC + deltas, spectral centroid/rolloff/flux, onset detection, and YIN pitch.",
+  },
+  {
+    file: "dsp/loudness.up",
+    id: "dsp_loudness",
+    title: "ITU-R BS.1770-4 Loudness & True Peak",
+    description: "K-weighted dual-gating EBU R128 LUFS metering, 4x oversampled inter-sample true peak, LUFS normalization, SNR, THD, and SINAD.",
+  },
+  {
+    file: "dsp/denoise.up",
+    id: "dsp_denoise",
+    title: "Spectral Noise Reduction",
+    description: "STFT noise-profile estimation and Wiener / spectral-subtraction denoiser with temporal smoothing and COLA reconstruction.",
+  },
+  {
+    file: "dsp/viz.up",
+    id: "dsp_viz",
+    title: "Waveform & Spectrogram SVG",
+    description: "Vector SVG renderers for audio waveforms and log-magnitude spectrograms.",
+  },
+  {
+    file: "codec_metadata.up",
+    id: "codec_metadata",
+    title: "Audio Metadata & MD5",
+    description: "Pure-up RFC 1321 MD5 checksums, ID3v2.3/v2.4, VorbisComment, WAV LIST/INFO, and Broadcast Wave Format (BWF) bext codecs.",
+  },
+  {
+    file: "codec_bitstream.up",
+    id: "codec_bitstream",
+    title: "FLAC Bitstream & CRCs",
+    description: "MSB-first BitWriter/BitReader, FLAC CRC-8/CRC-16 checksums, and FlacStreamInfo descriptor.",
+  },
+  {
+    file: "codec_flac.up",
+    id: "codec_flac",
+    title: "FLAC RFC 9639 Lossless Codec",
+    description: "Pure-up RFC 9639 FLAC encoder/decoder with real PCM MD5 verification, 16/24-bit PCM, Mid-Side/Left-Side/Right-Side decorrelation, LPC, and VorbisComment.",
+  },
+  {
+    file: "codec_wav.up",
+    id: "codec_wav",
+    title: "WAV, RF64, BWF & G.711 Codecs",
+    description: "RIFF WAV (8/16/24-bit PCM, 32-bit IEEE float), EBU RF64 (4GB+ ds64), BWF bext, LIST/INFO, and ITU-T G.711 mu-Law/A-Law codecs.",
+  },
+  {
+    file: "codec_ogg.up",
+    id: "codec_ogg",
+    title: "OGG Container & Vorbis Codebooks",
+    description: "RFC 3533 OggS page framing, CRC-32 verification, LSB bitreader, and Vorbis I canonical Huffman/VQ codebook parser.",
+  },
+  {
+    file: "codec_vorbis.up",
+    id: "codec_vorbis",
+    title: "OGG Vorbis I Decoder",
+    description: "Pure-up Vorbis I audio decoder supporting Floor 1 synthesis, Residue 0/1/2, polar channel coupling, fast IMDCT, and overlap-add.",
+  },
+  {
+    file: "codec_aiff_au.up",
+    id: "codec_aiff_au",
+    title: "AIFF, AU, .upaud & Streaming I/O",
+    description: "Apple AIFF, Sun/NeXT AU, .upaud lossless codecs, unified decodeAudio/loadAudio/saveAudio, and streaming AudioReader/AudioWriter.",
+  },
+  {
+    file: "synth.up",
+    id: "synth",
+    title: "Oscillators, Envelopes & Music Theory",
+    description: "PolyBLEP oscillators, FM/wavetable/polyphonic chord synthesis, white/pink noise, Karplus-Strong, ADSR, LFO, and scale/chord/tempo helpers.",
+  },
+  {
+    file: "synth_instruments.up",
+    id: "synth_instruments",
+    title: "Object-Oriented Synthesizers",
+    description: "AhdsrEnvelope, Lfo, WavetableSynth, FmSynth, AdditiveSynth, GranularSynth, and KarplusStrong instrument classes.",
+  },
+  {
+    file: "filter.up",
+    id: "filter",
+    title: "Biquad, Moog & FIR Filters",
+    description: "RBJ Biquad IIR sections with magnitude/phase response, 4-pole Moog ladder, 3-band EQ, FIR filtering, DC block, and pre/de-emphasis.",
+  },
+  {
+    file: "filter_eq.up",
+    id: "filter_eq",
+    title: "SOS, SVF & Parametric EQ",
+    description: "SosSection/SosFilter cascades, Cytomic TPT SvfFilter, multi-band ParametricEq with frequency/phase curves, and fluent filter receivers.",
+  },
+  {
+    file: "convolution.up",
+    id: "convolution",
+    title: "Partitioned FFT Convolution",
+    description: "Direct linear convolution and stateful Uniformly Partitioned FFT Overlap-Add (PartitionedConvolver) for real-time long impulse responses.",
+  },
+  {
+    file: "filter_design.up",
+    id: "filter_design",
+    title: "Scientific Filter Design & Hilbert",
+    description: "Butterworth, Chebyshev1/2, Bessel, and Elliptic SOS design, sosfilt/sosfiltfilt, lfilter, firwin (Hann/Hamming/Blackman/Kaiser), and Hilbert analytic signal.",
   },
   {
     file: "mir.up",
     id: "mir",
     title: "MIR & Pitch Analysis",
     description: "Constant-Q Transform, chromaStft, spectral descriptors, onset detection, tempo and beat tracking, HPSS source separation, phase-vocoder timeStretch/pitchShift, YIN/pYIN, VAD, and splitSilence.",
+  },
+  {
+    file: "mir_receivers.up",
+    id: "mir_receivers",
+    title: "Formant Pitch Shift & MIR Receivers",
+    description: "Cepstral spectral-envelope formant-preserving pitchShiftFormant and fluent AudioBuffer MIR receiver extensions.",
   },
   {
     file: "fx.up",
@@ -92,13 +188,25 @@ const MODULE_META = [
     file: "fx_studio.up",
     id: "fx_studio",
     title: "Mastering & Spatial FX",
-    description: "Sidechain/lookahead Compressor, MultibandCompressor, true-peak Limiter, NoiseGate, DeEsser, Phaser, M/S StereoWidener, TubeSaturation, FdnReverb, ConvolutionReverb, and fluent FX receivers.",
+    description: "Sidechain/lookahead Compressor, MultibandCompressor, true-peak Limiter, NoiseGate, DeEsser, Phaser, M/S StereoWidener, TubeSaturation, FdnReverb, and Partitioned ConvolutionReverb.",
+  },
+  {
+    file: "fx_receivers.up",
+    id: "fx_receivers",
+    title: "Studio FX Fluent Receivers",
+    description: "Fluent AudioBuffer studio effect chaining extensions.",
   },
   {
     file: "pipeline.up",
     id: "pipeline",
-    title: "Lazy Pipelines & AudioGraph",
-    description: "Single-pass cache-resident lazy block-fused DspChain (buf.lazy()) with zero intermediate full-buffer allocations and modular DAG AudioGraph routing.",
+    title: "Lazy Pipelines & Automation Curves",
+    description: "Single-pass cache-resident lazy block-fused DspChain (buf.lazy()) and sample-accurate linear/exponential/step AutomationCurve.",
+  },
+  {
+    file: "audio_graph.up",
+    id: "audio_graph",
+    title: "AudioGraph DAG & PDC",
+    description: "Modular node-based AudioGraph DAG with topological sorting, automatic Plugin Delay Compensation (PDC), automated gain, and Analyzer nodes.",
   },
   {
     file: "parallel.up",
@@ -107,10 +215,16 @@ const MODULE_META = [
     description: "Multi-core AudioFlowPool and AudioFlowGroup backed by up/down OS threads and Pipe queues, parallel STFT/ISTFT/batch/stem mixing, and cooperative side-routine streaming.",
   },
   {
+    file: "parallel_ext.up",
+    id: "parallel_ext",
+    title: "Parallel CQT & Chunking Receivers",
+    description: "Multi-core cqtParallel, AudioBuffer.chunks() cooperative chunking, and fluent parallel Spectrogram receivers.",
+  },
+  {
     file: "reactive.up",
     id: "reactive",
-    title: "Reactive Automation & Metering",
-    description: "Watched DSP parameters (WatchParam / .stream() / .subscribe()), zipper-free linear/exponential ParamSmoother, ReactiveDspProcessor, and live AudioMeter streams.",
+    title: "Reactive Automation & K-Weighted Metering",
+    description: "Watched DSP parameters (WatchParam / .stream() / .subscribe()), zipper-free linear/exponential ParamSmoother, ReactiveDspProcessor, and ITU-R BS.1770-4 K-weighted AudioMeter streams.",
   },
 ];
 
@@ -383,20 +497,34 @@ function renderUpx(modules, stats) {
   );
 }
 
+function walkUpFiles(dir, relPrefix = "") {
+  let out = [];
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    const rel = relPrefix ? `${relPrefix}/${ent.name}` : ent.name;
+    const full = path.join(dir, ent.name);
+    if (ent.isDirectory()) {
+      out = out.concat(walkUpFiles(full, rel));
+    } else if (ent.name.endsWith(".up")) {
+      out.push(rel);
+    }
+  }
+  return out.sort();
+}
+
 function main() {
   const checkOnly = process.argv.includes("--check");
 
-  const srcFiles = fs
-    .readdirSync(SRC_DIR)
-    .filter((f) => f.endsWith(".up"))
-    .sort();
+  const srcFiles = walkUpFiles(SRC_DIR);
 
   const knownFiles = new Set(MODULE_META.map((m) => m.file));
   for (const f of srcFiles) {
     if (!knownFiles.has(f)) {
+      const fullPath = path.join(SRC_DIR, f);
+      const syms = parseUpFile(fullPath, f.replace(/\.up$/, "").replace(/\//g, "_"));
+      if (syms.length === 0) continue; // skip pure re-export facades
       MODULE_META.push({
         file: f,
-        id: f.replace(/\.up$/, ""),
+        id: f.replace(/\.up$/, "").replace(/\//g, "_"),
         title: f.replace(/\.up$/, ""),
         description: `Symbols exported from src/${f}.`,
       });

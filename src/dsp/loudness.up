@@ -1,0 +1,474 @@
+# up.audio: ITU-R BS.1770-4 / EBU R128 loudness metering, 4x true-peak detection, LUFS normalization, SNR, and THD/THD+N
+
+import math
+import AudioBuffer, AUDIO_PI, AUDIO_TAU, clampF, clampI, dbToLinear, linearToDb from buffer
+import besselI0 from dsp.window
+
+## ITU-R BS.1770-4 / EBU R128 loudness and true-peak measurement report.
+class LoudnessReport {
+    integratedLufs: float
+    shortTermMaxLufs: float
+    momentaryMaxLufs: float
+    truePeakDbfs: float
+    truePeakLinear: float
+    loudnessRangeLu: float
+
+    ## Construct a LoudnessReport with full EBU R128 loudness metrics.
+    ##
+    ## @param integratedLufs Gated integrated loudness in LUFS.
+    ## @param shortTermMaxLufs Maximum 3-second short-term loudness in LUFS.
+    ## @param momentaryMaxLufs Maximum 400 ms momentary loudness in LUFS.
+    ## @param truePeakDbfs 4x oversampled inter-sample true peak in dBTP.
+    ## @param truePeakLinear 4x oversampled linear true peak amplitude.
+    ## @param loudnessRangeLu EBU R128 loudness range (LRA) in LU.
+    func init(integratedLufs: float, shortTermMaxLufs: float, momentaryMaxLufs: float, truePeakDbfs: float, truePeakLinear: float, loudnessRangeLu: float) {
+        this.integratedLufs = integratedLufs
+        this.shortTermMaxLufs = shortTermMaxLufs
+        this.momentaryMaxLufs = momentaryMaxLufs
+        this.truePeakDbfs = truePeakDbfs
+        this.truePeakLinear = truePeakLinear
+        this.loudnessRangeLu = loudnessRangeLu
+    }
+}
+
+## Compute ITU-R BS.1770-4 K-weighting stage 1 (pre-filter high-shelf) biquad coefficients for any sample rate.
+##
+## @param sr Sampling rate in Hz.
+## @return Five normalized coefficients [b0, b1, b2, a1, a2].
+func bs1770Stage1Coeffs(sr: int) -> List<float> {
+    if sr == 48000 {
+        return [1.53512485958697, -2.69169618940638, 1.19839281085285, -1.69065929318241, 0.73248077421585]
+    }
+    safeSr = max(4000, sr)
+    f0 = 1681.974450955533
+    gDb = 3.999843853973347
+    q = 0.7071752369554196
+    k = math.tan(AUDIO_PI * f0 / float(safeSr))
+    vh = pow(10.0, gDb / 20.0)
+    vb = pow(vh, 0.4996667741545416)
+    a0 = 1.0 + k / q + k * k
+    b0 = (vh + vb * k / q + k * k) / a0
+    b1 = 2.0 * (k * k - vh) / a0
+    b2 = (vh - vb * k / q + k * k) / a0
+    a1 = 2.0 * (k * k - 1.0) / a0
+    a2 = (1.0 - k / q + k * k) / a0
+    return [b0, b1, b2, a1, a2]
+}
+
+## Compute ITU-R BS.1770-4 K-weighting stage 2 (RLB high-pass) biquad coefficients for any sample rate.
+##
+## @param sr Sampling rate in Hz.
+## @return Five normalized coefficients [b0, b1, b2, a1, a2].
+func bs1770Stage2Coeffs(sr: int) -> List<float> {
+    if sr == 48000 {
+        return [1.0, -2.0, 1.0, -1.99004745483398, 0.99007225036621]
+    }
+    safeSr = max(4000, sr)
+    f0 = 38.13547087602444
+    q = 0.5003270373238773
+    k = math.tan(AUDIO_PI * f0 / float(safeSr))
+    a0 = 1.0 + k / q + k * k
+    b0 = 1.0 / a0
+    b1 = -2.0 / a0
+    b2 = 1.0 / a0
+    a1 = 2.0 * (k * k - 1.0) / a0
+    a2 = (1.0 - k / q + k * k) / a0
+    return [b0, b1, b2, a1, a2]
+}
+
+## Build the 3 fractional-phase 12-tap Kaiser-windowed sinc kernels for 4x oversampled BS.1770-4 true-peak detection.
+##
+## @return List of 3 polyphase FIR kernels corresponding to fractional delays 0.25, 0.50, and 0.75.
+func buildTruePeakKernels() -> List<List<float>> {
+    phases = [0.25, 0.5, 0.75]
+    beta = 7.5
+    i0Beta = besselI0(beta)
+    kernels = List<List<float>>()
+    for pi in range(3) {
+        frac = phases[pi]
+        k = listFill(12, 0.0)
+        wSum = 0.0
+        for t in range(12) {
+            d = float(t - 5) - frac
+            sinc = 1.0
+            if abs(d) > 1e-9 { sinc = math.sin(AUDIO_PI * d) / (AUDIO_PI * d) }
+            r = d / 6.0
+            arg = 1.0 - r * r
+            win = 0.0
+            if arg > 0.0 { win = besselI0(beta * math.sqrt(arg)) / i0Beta }
+            k[t] = sinc * win
+            wSum += k[t]
+        }
+        if abs(wSum) > 1e-9 {
+            for t in range(12) { k[t] /= wSum }
+        }
+        kernels.push(k)
+    }
+    return kernels
+}
+
+## Measure 4x oversampled inter-sample true peak amplitude using a 48-tap 4-phase Kaiser-sinc polyphase FIR.
+##
+## Evaluates all frames with zero-padded boundary extensions so inter-sample overshoots near
+## buffer edges are also detected accurately.
+##
+## @param buf Input AudioBuffer.
+## @return Linear true-peak amplitude across all channels.
+func measureTruePeakLinear(buf: AudioBuffer) -> float {
+    mx = buf.peak()
+    if buf.frames < 2 { return mx }
+    kernels = buildTruePeakKernels()
+    ch = buf.channels
+    frames = buf.frames
+    inS = buf.samples
+    for c in range(ch) {
+        for f in range(frames) {
+            for pi in range(3) {
+                k = kernels[pi]
+                acc = 0.0
+                for t in range(12) {
+                    idx = f - 5 + t
+                    if idx >= 0 && idx < frames {
+                        acc += inS[idx * ch + c] * k[t]
+                    }
+                }
+                v = abs(acc)
+                if v > mx { mx = v }
+            }
+        }
+    }
+    return mx
+}
+
+## Apply ITU-R BS.1770-4 K-weighting across all channels and accumulate per-frame channel-weighted mean-square energy.
+##
+## @param buf Input AudioBuffer.
+## @return Prefix-sum array of length buf.frames + 1 over channel-weighted K-filtered energies.
+func bs1770PrefixEnergy(buf: AudioBuffer) -> List<float> {
+    c1 = bs1770Stage1Coeffs(buf.sampleRate)
+    c2 = bs1770Stage2Coeffs(buf.sampleRate)
+    b10 = c1[0]; b11 = c1[1]; b12 = c1[2]; a11 = c1[3]; a12 = c1[4]
+    b20 = c2[0]; b21 = c2[1]; b22 = c2[2]; a21 = c2[3]; a22 = c2[4]
+
+    ch = buf.channels
+    frames = buf.frames
+    frameEnergy = listFill(frames, 0.0)
+    for c in range(ch) {
+        gW = 1.0
+        if ch >= 5 && (c == 3 || c == 4) { gW = 1.41 }
+        if ch >= 6 && c == 3 { gW = 0.0 }
+        if ch >= 6 && (c == 4 || c == 5) { gW = 1.41 }
+        z1a = 0.0; z2a = 0.0
+        z1b = 0.0; z2b = 0.0
+        for f in range(frames) {
+            x = buf.samples[f * ch + c]
+            if x != x { x = 0.0 }
+            y1 = b10 * x + z1a
+            z1a = b11 * x - a11 * y1 + z2a
+            z2a = b12 * x - a12 * y1
+            y2 = b20 * y1 + z1b
+            z1b = b21 * y1 - a21 * y2 + z2b
+            z2b = b22 * y1 - a22 * y2
+            frameEnergy[f] += gW * y2 * y2
+        }
+    }
+    pref = listFill(frames + 1, 0.0)
+    for f in range(frames) {
+        pref[f + 1] = pref[f] + frameEnergy[f]
+    }
+    return pref
+}
+
+## Compute ITU-R BS.1770-4 dual-gated integrated loudness (-70 LUFS absolute, -10 LU relative) from 400 ms block energies.
+##
+## @param momEnergies List of K-weighted 400 ms block mean-square energies.
+## @return Gated integrated loudness in LUFS, or -240.0 when all blocks fall below -70 LUFS.
+func bs1770DualGate(momEnergies: List<float>) -> float {
+    absSum = 0.0
+    absCnt = 0
+    for i in range(len(momEnergies)) {
+        e = momEnergies[i]
+        if e > 1e-12 {
+            l = -0.691 + 10.0 * math.log10(e)
+            if l > -70.0 {
+                absSum += e
+                absCnt += 1
+            }
+        }
+    }
+    if absCnt == 0 { return -240.0 }
+    relThresh = -0.691 + 10.0 * math.log10(absSum / float(absCnt)) - 10.0
+    relSum = 0.0
+    relCnt = 0
+    for i in range(len(momEnergies)) {
+        e = momEnergies[i]
+        if e > 1e-12 {
+            l = -0.691 + 10.0 * math.log10(e)
+            if l > -70.0 && l > relThresh {
+                relSum += e
+                relCnt += 1
+            }
+        }
+    }
+    if relCnt == 0 { return -240.0 }
+    return -0.691 + 10.0 * math.log10(relSum / float(relCnt))
+}
+
+## Compute EBU Tech 3342 Loudness Range (LRA) in LU from 3-second short-term block energies.
+##
+## Applies -70 LUFS absolute gating and -20 LU relative gating, then returns the 95th minus 10th percentile.
+##
+## @param stEnergies List of K-weighted 3-second short-term block mean-square energies.
+## @return Loudness Range (LRA) in LU.
+func computeEbuLra(stEnergies: List<float>) -> float {
+    absSum = 0.0
+    absCnt = 0
+    for i in range(len(stEnergies)) {
+        e = stEnergies[i]
+        if e > 1e-12 && (-0.691 + 10.0 * math.log10(e)) > -70.0 {
+            absSum += e
+            absCnt += 1
+        }
+    }
+    if absCnt < 2 { return 0.0 }
+    relThresh = -0.691 + 10.0 * math.log10(absSum / float(absCnt)) - 20.0
+    gated = List<float>()
+    for i in range(len(stEnergies)) {
+        e = stEnergies[i]
+        if e > 1e-12 {
+            l = -0.691 + 10.0 * math.log10(e)
+            if l > -70.0 && l > relThresh { gated.push(l) }
+        }
+    }
+    if len(gated) < 2 { return 0.0 }
+    gated.sort()
+    loIdx = int(floor(float(len(gated) - 1) * 0.10))
+    hiIdx = int(floor(float(len(gated) - 1) * 0.95))
+    return max(0.0, gated[hiIdx] - gated[loIdx])
+}
+
+## Measure ITU-R BS.1770-4 / EBU R128 loudness metrics on an AudioBuffer.
+##
+## Applies two-stage K-weighting (head acoustics high-shelf + RLB high-pass), evaluates
+## 400 ms momentary blocks at 100 ms hop and 3-second short-term blocks, applies BS.1770-4
+## dual gating (-70 LUFS absolute and -10 LU relative), and measures 4x oversampled true peak.
+##
+## @param buf Input AudioBuffer.
+## @return LoudnessReport containing integrated, short-term, momentary, LRA, and true-peak values.
+## @example
+## import { measureLoudness, oscSine } from up.audio
+## func main() {
+##     tone = oscSine(1000.0, 1.0, 48000, 0.5).toStereo(0.0)
+##     rep = measureLoudness(tone)
+##     print(formatFloat(rep.integratedLufs, 2), formatFloat(rep.truePeakDbfs, 2))
+## }
+func measureLoudness(buf: AudioBuffer) -> LoudnessReport {
+    tpLin = measureTruePeakLinear(buf)
+    tpDb = linearToDb(tpLin)
+    if buf.frames == 0 || buf.sampleRate <= 0 {
+        return LoudnessReport(-240.0, -240.0, -240.0, tpDb, tpLin, 0.0)
+    }
+    pref = bs1770PrefixEnergy(buf)
+    frames = buf.frames
+    momWin = max(1, int(round(0.4 * float(buf.sampleRate))))
+    hop = max(1, int(round(0.1 * float(buf.sampleRate))))
+    stWin = max(1, int(round(3.0 * float(buf.sampleRate))))
+
+    momEnergies = List<float>()
+    momMax = -240.0
+    if frames < momWin {
+        e = pref[frames] / float(frames)
+        momEnergies.push(e)
+        if e > 1e-12 { momMax = -0.691 + 10.0 * math.log10(e) }
+    } else {
+        pos = 0
+        while pos + momWin <= frames {
+            e = (pref[pos + momWin] - pref[pos]) / float(momWin)
+            momEnergies.push(e)
+            if e > 1e-12 {
+                l = -0.691 + 10.0 * math.log10(e)
+                if l > momMax { momMax = l }
+            }
+            pos += hop
+        }
+    }
+
+    stEnergies = List<float>()
+    stMax = -240.0
+    if frames < stWin {
+        e = pref[frames] / float(frames)
+        stEnergies.push(e)
+        if e > 1e-12 { stMax = -0.691 + 10.0 * math.log10(e) }
+    } else {
+        pos = 0
+        while pos + stWin <= frames {
+            e = (pref[pos + stWin] - pref[pos]) / float(stWin)
+            stEnergies.push(e)
+            if e > 1e-12 {
+                l = -0.691 + 10.0 * math.log10(e)
+                if l > stMax { stMax = l }
+            }
+            pos += hop
+        }
+    }
+
+    integ = bs1770DualGate(momEnergies)
+    lra = computeEbuLra(stEnergies)
+    return LoudnessReport(integ, stMax, momMax, tpDb, tpLin, lra)
+}
+
+## Normalize an AudioBuffer to an ITU-R BS.1770-4 integrated LUFS target with 4x true-peak ceiling protection.
+##
+## Computes integrated loudness via K-weighting + dual gating, scales the signal toward targetLufs,
+## and caps gain when necessary so the 4x oversampled true peak never exceeds truePeakMax dBTP.
+##
+## @param buf Input AudioBuffer.
+## @param targetLufs Target integrated loudness in LUFS (default -14.0).
+## @param truePeakMax Maximum allowed 4x oversampled true peak in dBTP (default -1.0).
+## @return Loudness-normalized AudioBuffer, or a clone if silent.
+func normalizeLufs(buf: AudioBuffer, targetLufs: float = -14.0, truePeakMax: float = -1.0) -> AudioBuffer {
+    rep = measureLoudness(buf)
+    if rep.integratedLufs <= -120.0 { return buf.clone() }
+    gainDb = targetLufs - rep.integratedLufs
+    if rep.truePeakDbfs > -200.0 && rep.truePeakDbfs + gainDb > truePeakMax {
+        gainDb = truePeakMax - rep.truePeakDbfs
+    }
+    return buf.applyGain(dbToLinear(gainDb))
+}
+
+## Compute the Signal-to-Noise Ratio (SNR) in decibels between a clean reference and a noisy buffer.
+##
+## @param clean Reference clean AudioBuffer.
+## @param noisy Degraded or reconstructed AudioBuffer.
+## @return SNR in dB (returns 240.0 when error energy is below 1e-18).
+func snrDb(clean: AudioBuffer, noisy: AudioBuffer) -> float {
+    n = min(len(clean.samples), len(noisy.samples))
+    if n == 0 { return 0.0 }
+    sigPow = 0.0
+    errPow = 0.0
+    for i in range(n) {
+        s = clean.samples[i]
+        e = s - noisy.samples[i]
+        sigPow += s * s
+        errPow += e * e
+    }
+    if errPow < 1e-18 { return 240.0 }
+    if sigPow < 1e-18 { return -240.0 }
+    return 10.0 * math.log10(sigPow / errPow)
+}
+
+## Estimate Total Harmonic Distortion (THD) as a percentage at a given fundamental frequency.
+##
+## Measures harmonic powers via Goertzel DFT evaluation at k * fundamentalHz for k = 1..harmonics.
+##
+## @param buf Input AudioBuffer.
+## @param fundamentalHz Fundamental tone frequency in Hz.
+## @param harmonics Highest harmonic order to include (default 5).
+## @return THD percentage (0.0 for a pure sine wave).
+func thdPercent(buf: AudioBuffer, fundamentalHz: float, harmonics: int = 5) -> float {
+    mono = buf.toMono()
+    n = mono.frames
+    if n < 16 || fundamentalHz <= 0.0 || buf.sampleRate <= 0 { return 0.0 }
+    fsr = float(buf.sampleRate)
+    winS = listFill(n, 0.0)
+    for i in range(n) {
+        w = 0.5 * (1.0 - math.cos(AUDIO_TAU * float(i) / float(n - 1)))
+        winS[i] = mono.samples[i] * w
+    }
+    fundPow = 0.0
+    harmPow = 0.0
+    maxH = max(2, harmonics)
+    for h in range(1, maxH + 1) {
+        fh = fundamentalHz * float(h)
+        if fh >= fsr * 0.49 { break }
+        omega = AUDIO_TAU * fh / fsr
+        re = 0.0
+        im = 0.0
+        for i in range(n) {
+            a = omega * float(i)
+            re += winS[i] * math.cos(a)
+            im -= winS[i] * math.sin(a)
+        }
+        pw = re * re + im * im
+        if h == 1 { fundPow = pw } else { harmPow += pw }
+    }
+    if fundPow < 1e-18 { return 0.0 }
+    return 100.0 * sqrt(harmPow / fundPow)
+}
+
+## Compute SINAD / THD+N ratio in decibels for a sine-wave test buffer at fundamentalHz.
+##
+## Fits the exact amplitude and phase of the fundamental tone via least-squares sinusoidal projection
+## over the interior (skipping edge transients) and computes 10*log10(signalPower / residualPower).
+##
+## @param buf Input AudioBuffer containing a test sine wave.
+## @param fundamentalHz Fundamental tone frequency in Hz.
+## @param marginFrames Leading and trailing frames to skip (default 64).
+## @return Signal-to-noise-and-distortion ratio in dB (higher is cleaner; >95 dB for VHQ resamplers).
+func sinadDb(buf: AudioBuffer, fundamentalHz: float, marginFrames: int = 64) -> float {
+    mono = buf.toMono()
+    n = mono.frames
+    if n < 32 || fundamentalHz <= 0.0 || buf.sampleRate <= 0 { return 0.0 }
+    m = clampI(marginFrames, 0, max(0, (n - 16) / 2))
+    start = m
+    endF = n - m
+    lenF = endF - start
+    if lenF < 16 { return 0.0 }
+    omega = AUDIO_TAU * fundamentalHz / float(buf.sampleRate)
+    sc = 0.0; ss = 0.0; cc = 0.0; ss2 = 0.0; cs = 0.0
+    for i in range(start, endF) {
+        x = mono.samples[i]
+        c = math.cos(omega * float(i))
+        s = math.sin(omega * float(i))
+        sc += x * c
+        ss += x * s
+        cc += c * c
+        ss2 += s * s
+        cs += c * s
+    }
+    det = cc * ss2 - cs * cs
+    if abs(det) < 1e-18 { return 0.0 }
+    a = (sc * ss2 - ss * cs) / det
+    b = (ss * cc - sc * cs) / det
+    sigPow = 0.0
+    errPow = 0.0
+    for i in range(start, endF) {
+        fit = a * math.cos(omega * float(i)) + b * math.sin(omega * float(i))
+        err = mono.samples[i] - fit
+        sigPow += fit * fit
+        errPow += err * err
+    }
+    if errPow < 1e-18 { return 240.0 }
+    if sigPow < 1e-18 { return -240.0 }
+    return 10.0 * math.log10(sigPow / errPow)
+}
+
+## Measure full ITU-R BS.1770-4 / EBU R128 loudness metrics on an AudioBuffer.
+##
+## @return LoudnessReport with integrated, short-term, momentary, LRA, and true-peak dBTP.
+func AudioBuffer.measureLoudness() -> LoudnessReport {
+    return measureLoudness(it)
+}
+
+## Normalize an AudioBuffer to an integrated ITU-R BS.1770-4 LUFS target with true-peak ceiling protection.
+##
+## @param targetLufs Target integrated loudness in LUFS (default -14.0).
+## @param truePeakMax Maximum allowed 4x oversampled true peak in dBTP (default -1.0).
+## @return Loudness-normalized AudioBuffer.
+func AudioBuffer.normalizeLufs(targetLufs: float = -14.0, truePeakMax: float = -1.0) -> AudioBuffer {
+    return normalizeLufs(it, targetLufs, truePeakMax)
+}
+
+## Return the integrated ITU-R BS.1770-4 loudness of an AudioBuffer in LUFS.
+##
+## @return Integrated gated loudness in LUFS.
+func AudioBuffer.lufs() -> float {
+    return measureLoudness(it).integratedLufs
+}
+
+## Return the 4x oversampled inter-sample true peak of an AudioBuffer in dBTP.
+##
+## @return True peak in dBTP.
+func AudioBuffer.truePeakDb() -> float {
+    return linearToDb(measureTruePeakLinear(it))
+}

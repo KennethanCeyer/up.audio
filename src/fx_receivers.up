@@ -1,0 +1,219 @@
+# up.audio: Fluent AudioBuffer studio effects receiver extensions
+
+import AudioBuffer from buffer
+import fxDelay, fxReverb, fxChorus, fxFlanger, fxBitcrush from fx
+import Compressor, MultibandCompressor, Limiter, NoiseGate, DeEsser, FdnReverb, ConvolutionReverb, fxPhaser, fxStereoWidener, fxWaveshaper, fxTubeSaturation, fxTremolo, fxRingMod, fxAutoWah, fxTapeDelay from fx_studio
+
+# ==================== Fluent AudioBuffer Studio FX Receiver Extensions ====================
+
+## Apply feedback echo delay directly on an AudioBuffer.
+##
+## @param delaySec Delay time in seconds (default 0.25).
+## @param feedback Feedback amount in [0.0, 0.95] (default 0.35).
+## @param mix Wet mix in [0.0, 1.0] (default 0.3).
+## @return Delayed AudioBuffer.
+func AudioBuffer.delay(delaySec: float = 0.25, feedback: float = 0.35, mix: float = 0.3) -> AudioBuffer {
+    return fxDelay(this, delaySec, feedback, mix)
+}
+
+## Apply Schroeder reverb directly on an AudioBuffer.
+##
+## @param roomSize Room size in [0.0, 0.95] (default 0.6).
+## @param damping High-frequency damping in [0.0, 0.9] (default 0.3).
+## @param wet Wet mix in [0.0, 1.0] (default 0.25).
+## @return Reverberated AudioBuffer.
+func AudioBuffer.reverb(roomSize: float = 0.6, damping: float = 0.3, wet: float = 0.25) -> AudioBuffer {
+    return fxReverb(this, roomSize, damping, wet)
+}
+
+## Apply 4x4 Hadamard FDN algorithmic reverb directly on an AudioBuffer.
+##
+## @param roomSize Decay factor (default 0.78).
+## @param damping High-frequency damping (default 0.35).
+## @param wet Wet mix (default 0.3).
+## @return Reverberated AudioBuffer.
+func AudioBuffer.fdnReverb(roomSize: float = 0.78, damping: float = 0.35, wet: float = 0.3) -> AudioBuffer {
+    return FdnReverb(roomSize, damping, wet).process(this)
+}
+
+## Apply impulse-response convolution reverb directly on an AudioBuffer.
+##
+## @param ir Impulse response AudioBuffer.
+## @param wet Wet mix (default 0.35).
+## @return Convolved reverberated AudioBuffer.
+func AudioBuffer.convolutionReverb(ir: AudioBuffer, wet: float = 0.35) -> AudioBuffer {
+    return ConvolutionReverb(ir, wet, 1024).process(this)
+}
+
+## Apply LFO chorus directly on an AudioBuffer.
+##
+## @param rateHz LFO rate in Hz (default 1.5).
+## @param depthMs Modulation depth in ms (default 3.0).
+## @param mix Wet mix (default 0.4).
+## @return Chorused AudioBuffer.
+func AudioBuffer.chorus(rateHz: float = 1.5, depthMs: float = 3.0, mix: float = 0.4) -> AudioBuffer {
+    return fxChorus(this, rateHz, depthMs, mix)
+}
+
+## Apply feedback flanger directly on an AudioBuffer.
+##
+## @param rateHz LFO rate in Hz (default 0.4).
+## @param depthMs Modulation depth in ms (default 2.0).
+## @param feedback Feedback amount (default 0.4).
+## @param mix Wet mix (default 0.5).
+## @return Flanged AudioBuffer.
+func AudioBuffer.flanger(rateHz: float = 0.4, depthMs: float = 2.0, feedback: float = 0.4, mix: float = 0.5) -> AudioBuffer {
+    return fxFlanger(this, rateHz, depthMs, feedback, mix)
+}
+
+## Apply multi-stage allpass phaser directly on an AudioBuffer.
+##
+## @param rateHz LFO sweep rate in Hz (default 0.5).
+## @param minHz Lower sweep frequency in Hz (default 300.0).
+## @param maxHz Upper sweep frequency in Hz (default 2400.0).
+## @param stages Number of allpass stages (default 4).
+## @param feedback Feedback factor (default 0.4).
+## @param mix Wet mix (default 0.5).
+## @return Phased AudioBuffer.
+func AudioBuffer.phaser(rateHz: float = 0.5, minHz: float = 300.0, maxHz: float = 2400.0, stages: int = 4, feedback: float = 0.4, mix: float = 0.5) -> AudioBuffer {
+    return fxPhaser(this, rateHz, minHz, maxHz, stages, feedback, mix)
+}
+
+## Apply studio dynamic range compression directly on an AudioBuffer.
+##
+## @param thresholdDb Threshold in dBFS (default -18.0).
+## @param ratio Compression ratio (default 4.0).
+## @param kneeDb Soft knee width in dB (default 6.0).
+## @param attackMs Attack time in ms (default 10.0).
+## @param releaseMs Release time in ms (default 100.0).
+## @param makeupDb Makeup gain in dB (default 0.0).
+## @return Compressed AudioBuffer.
+func AudioBuffer.compress(thresholdDb: float = -18.0, ratio: float = 4.0, kneeDb: float = 6.0, attackMs: float = 10.0, releaseMs: float = 100.0, makeupDb: float = 0.0) -> AudioBuffer {
+    return Compressor(thresholdDb, ratio, kneeDb, attackMs, releaseMs, makeupDb, 2.0, false).process(this)
+}
+
+## Apply sidechain-triggered compression directly on an AudioBuffer.
+##
+## @param sidechain External detector AudioBuffer.
+## @param thresholdDb Threshold in dBFS (default -20.0).
+## @param ratio Compression ratio (default 6.0).
+## @return Sidechain-compressed AudioBuffer.
+func AudioBuffer.compressSidechain(sidechain: AudioBuffer, thresholdDb: float = -20.0, ratio: float = 6.0) -> AudioBuffer {
+    return Compressor(thresholdDb, ratio, 4.0, 5.0, 80.0, 0.0, 1.0, false).processSidechain(this, sidechain)
+}
+
+## Apply 3-band multiband compression directly on an AudioBuffer.
+##
+## @param lowFreq Low/mid crossover Hz (default 200.0).
+## @param highFreq Mid/high crossover Hz (default 3000.0).
+## @return Multiband-compressed AudioBuffer.
+func AudioBuffer.multibandCompress(lowFreq: float = 200.0, highFreq: float = 3000.0) -> AudioBuffer {
+    return MultibandCompressor(lowFreq, highFreq, -20.0, -18.0, -16.0, 3.0).process(this)
+}
+
+## Apply true-peak lookahead brickwall limiting directly on an AudioBuffer.
+##
+## @param ceilingDb Maximum true-peak output ceiling in dBTP (default -1.0).
+## @return Limited AudioBuffer.
+func AudioBuffer.limiter(ceilingDb: float = -1.0) -> AudioBuffer {
+    return Limiter(ceilingDb, 3.0, 60.0).process(this)
+}
+
+## Apply a studio noise gate directly on an AudioBuffer.
+##
+## @param thresholdDb Gate threshold in dBFS (default -40.0).
+## @param rangeDb Attenuation floor in dB (default -60.0).
+## @return Gated AudioBuffer.
+func AudioBuffer.noiseGate(thresholdDb: float = -40.0, rangeDb: float = -60.0) -> AudioBuffer {
+    return NoiseGate(thresholdDb, rangeDb, 2.0, 30.0, 80.0).process(this)
+}
+
+## Apply vocal sibilance de-essing directly on an AudioBuffer.
+##
+## @param freqHz Center sibilance frequency in Hz (default 6500.0).
+## @param thresholdDb Detector threshold in dBFS (default -24.0).
+## @return De-essed AudioBuffer.
+func AudioBuffer.deEsser(freqHz: float = 6500.0, thresholdDb: float = -24.0) -> AudioBuffer {
+    return DeEsser(freqHz, 2.0, thresholdDb, 4.0).process(this)
+}
+
+## Adjust stereo width using Mid/Side processing directly on an AudioBuffer.
+##
+## @param width Width factor (0.0 mono, 1.0 unchanged, > 1.0 wider; default 1.3).
+## @return Width-adjusted stereo AudioBuffer.
+func AudioBuffer.stereoWiden(width: float = 1.3) -> AudioBuffer {
+    return fxStereoWidener(this, width)
+}
+
+## Apply warm tube saturation directly on an AudioBuffer.
+##
+## @param drive Input drive multiplier (default 2.5).
+## @param mix Wet/dry blend (default 0.8).
+## @return Saturated AudioBuffer.
+func AudioBuffer.saturate(drive: float = 2.5, mix: float = 0.8) -> AudioBuffer {
+    return fxTubeSaturation(this, drive, 0.15, mix)
+}
+
+## Apply nonlinear waveshaping directly on an AudioBuffer.
+##
+## @param drive Input drive multiplier (default 2.5).
+## @param curve Shaping curve ("tanh", "softclip", "hardclip", "foldback"; default "tanh").
+## @param mix Wet/dry blend (default 1.0).
+## @return Waveshaped AudioBuffer.
+func AudioBuffer.waveshape(drive: float = 2.5, curve: str = "tanh", mix: float = 1.0) -> AudioBuffer {
+    return fxWaveshaper(this, drive, curve, mix)
+}
+
+## Apply lo-fi bitcrushing and sample-rate decimation directly on an AudioBuffer.
+##
+## @param bitDepth Quantization bit depth (default 8).
+## @param holdFrames Sample-and-hold decimation factor (default 4).
+## @return Bitcrushed AudioBuffer.
+func AudioBuffer.bitcrush(bitDepth: int = 8, holdFrames: int = 4) -> AudioBuffer {
+    return fxBitcrush(this, bitDepth, holdFrames)
+}
+
+
+## Apply LFO tremolo directly on an AudioBuffer.
+##
+## @param rateHz Modulation LFO frequency in Hz (default 5.0).
+## @param depth Modulation depth in [0.0, 1.0] (default 0.6).
+## @param stereoPhaseDeg Stereo phase spread in degrees (default 90.0).
+## @return Tremolo-modulated AudioBuffer.
+func AudioBuffer.tremolo(rateHz: float = 5.0, depth: float = 0.6, stereoPhaseDeg: float = 90.0) -> AudioBuffer {
+    return fxTremolo(this, rateHz, depth, stereoPhaseDeg)
+}
+
+## Apply carrier ring modulation directly on an AudioBuffer.
+##
+## @param carrierHz Carrier frequency in Hz (default 220.0).
+## @param mix Wet/dry blend in [0.0, 1.0] (default 1.0).
+## @return Ring-modulated AudioBuffer.
+func AudioBuffer.ringMod(carrierHz: float = 220.0, mix: float = 1.0) -> AudioBuffer {
+    return fxRingMod(this, carrierHz, mix)
+}
+
+## Apply envelope-following Auto-Wah directly on an AudioBuffer.
+##
+## @param minHz Minimum cutoff Hz (default 350.0).
+## @param maxHz Maximum cutoff Hz (default 2800.0).
+## @param q Filter resonance Q (default 3.5).
+## @param sensitivity Envelope sweep multiplier (default 2.5).
+## @param mix Wet/dry blend (default 0.85).
+## @return Auto-Wah processed AudioBuffer.
+func AudioBuffer.autoWah(minHz: float = 350.0, maxHz: float = 2800.0, q: float = 3.5, sensitivity: float = 2.5, mix: float = 0.85) -> AudioBuffer {
+    return fxAutoWah(this, minHz, maxHz, q, sensitivity, mix)
+}
+
+## Apply warm saturated tape delay directly on an AudioBuffer.
+##
+## @param delayMs Delay time in milliseconds (default 280.0).
+## @param feedback Feedback amount (default 0.45).
+## @param toneHz Lowpass damping cutoff Hz (default 3200.0).
+## @param drive Feedback saturation drive (default 1.4).
+## @param mix Wet/dry blend (default 0.35).
+## @return Tape-delay processed AudioBuffer.
+func AudioBuffer.tapeDelay(delayMs: float = 280.0, feedback: float = 0.45, toneHz: float = 3200.0, drive: float = 1.4, mix: float = 0.35) -> AudioBuffer {
+    return fxTapeDelay(this, delayMs, feedback, toneHz, drive, mix)
+}
+

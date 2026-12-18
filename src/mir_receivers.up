@@ -1,0 +1,197 @@
+# up.audio: Cepstral formant-preserving phase vocoder pitch shifting and fluent AudioBuffer MIR receivers
+
+import math
+import AudioBuffer, clampF, clampI from buffer
+import Spectrogram, stft, istft, audioFftInPlace from dsp.stft
+import HpssResult, BeatResult, PitchTrack, AudioInterval, cqt, chromaStft, hpss, timeStretch, pitchShift, tempo, beatTrack, yin, pyin, splitSilence from mir
+
+## Extract the smooth spectral formant envelope from a one-sided magnitude spectrum via cepstral liftering.
+##
+## Computes log(|X(k)|), transforms to the real cepstrum via IFFT, retains low-quefrency components
+## up to cepstralOrder with a cosine taper, and transforms back to obtain exp(env(k)).
+##
+## @param mag One-sided magnitude spectrum of length nFft / 2 + 1.
+## @param nFft Power-of-2 FFT size matching mag.
+## @param cepstralOrder Maximum liftered quefrency order (default 32).
+## @return Smooth positive spectral envelope of length len(mag).
+func cepstralEnvelope(mag: List<float>, nFft: int, cepstralOrder: int = 32) -> List<float> {
+    bins = len(mag)
+    re = listFill(nFft, 0.0)
+    im = listFill(nFft, 0.0)
+    for k in range(bins) {
+        re[k] = math.log(max(1e-8, mag[k]))
+    }
+    for k in range(1, bins - 1) {
+        re[nFft - k] = re[k]
+    }
+    audioFftInPlace(re, im, true)
+    ord = clampI(cepstralOrder, 4, max(4, (nFft >> 1) - 2))
+    # Retain quefrency 0..ord (symmetric) and zero higher quefrencies
+    for q in range(ord + 1, nFft - ord) { re[q] = 0.0 }
+    for q in range(nFft) { im[q] = 0.0 }
+    audioFftInPlace(re, im, false)
+    env = listFill(bins, 1.0)
+    for k in range(bins) {
+        env[k] = math.exp(clampF(re[k], -20.0, 20.0))
+    }
+    return env
+}
+
+## Pitch-shift an AudioBuffer by semitones while preserving original vocal/instrument formant resonances.
+##
+## Uses phase-vocoder pitch shifting followed by per-frame cepstral spectral-envelope transfer so
+## the shifted harmonics inherit the original formant envelope instead of sounding chipmunk/dark.
+##
+## @param buf Input AudioBuffer.
+## @param semitones Pitch shift in semitones (positive shifts up, negative shifts down).
+## @param nFft STFT window length (default 1024).
+## @param hopSize STFT hop stride (default 256).
+## @param cepstralOrder Quefrency cutoff controlling formant smoothness (default 32).
+## @return Formant-preserved pitch-shifted mono AudioBuffer matching buf.frames.
+func pitchShiftFormant(buf: AudioBuffer, semitones: float, nFft: int = 1024, hopSize: int = 256, cepstralOrder: int = 32) -> AudioBuffer {
+    mono = buf.toMono()
+    if abs(semitones) < 1e-6 || mono.frames < nFft { return mono }
+    shifted = pitchShift(mono, semitones, nFft, hopSize)
+    pad = nFft >> 1
+    pLen = mono.frames + pad * 2
+    origPad = listFill(pLen, 0.0)
+    shPad = listFill(pLen, 0.0)
+    for i in range(mono.frames) {
+        origPad[pad + i] = mono.samples[i]
+        shPad[pad + i] = shifted.samples[i]
+    }
+    origSpec = stft(AudioBuffer(pLen, 1, mono.sampleRate, origPad), nFft, hopSize)
+    shSpec = stft(AudioBuffer(pLen, 1, mono.sampleRate, shPad), nFft, hopSize)
+    nf = min(origSpec.frames, shSpec.frames)
+    nb = shSpec.bins
+    if nf <= 0 || nb <= 0 { return shifted }
+
+    outRe = listFill(nf * nb, 0.0)
+    outIm = listFill(nf * nb, 0.0)
+    outMag = listFill(nf * nb, 0.0)
+    origSlice = listFill(nb, 0.0)
+    shSlice = listFill(nb, 0.0)
+    for fi in range(nf) {
+        base = fi * nb
+        for b in range(nb) {
+            origSlice[b] = origSpec.mag[base + b]
+            shSlice[b] = shSpec.mag[base + b]
+        }
+        origEnv = cepstralEnvelope(origSlice, origSpec.nFft, cepstralOrder)
+        shEnv = cepstralEnvelope(shSlice, shSpec.nFft, cepstralOrder)
+        for b in range(nb) {
+            ratio = clampF(origEnv[b] / max(1e-6, shEnv[b]), 0.125, 8.0)
+            idx = base + b
+            outRe[idx] = shSpec.re[idx] * ratio
+            outIm[idx] = shSpec.im[idx] * ratio
+            outMag[idx] = shSpec.mag[idx] * ratio
+        }
+    }
+    resSpec = Spectrogram(nf, nb, shSpec.sampleRate, shSpec.nFft, shSpec.hopSize, outMag)
+    resSpec.re = outRe
+    resSpec.im = outIm
+    rec = istft(resSpec, hopSize)
+    outS = listFill(mono.frames, 0.0)
+    for i in range(mono.frames) {
+        if pad + i < rec.frames { outS[i] = rec.samples[pad + i] }
+    }
+    return AudioBuffer(mono.frames, 1, mono.sampleRate, outS)
+}
+
+## Formant-preserving pitch-shift directly on an AudioBuffer via cepstral spectral-envelope transfer.
+##
+## @param semitones Semitone shift.
+## @return Formant-preserved pitch-shifted AudioBuffer.
+func AudioBuffer.pitchShiftFormant(semitones: float) -> AudioBuffer {
+    return pitchShiftFormant(it, semitones, 1024, 256, 32)
+}
+
+# ==================== Fluent AudioBuffer MIR Receiver Extensions ====================
+
+## Compute the Constant-Q Transform spectrogram directly on an AudioBuffer.
+##
+## @param hopSize Frame hop stride (default 512).
+## @param fMin Lowest bin frequency in Hz (default 32.703).
+## @param nBins Number of CQT bins (default 60).
+## @param binsPerOctave Bins per octave (default 12).
+## @return Constant-Q Spectrogram.
+func AudioBuffer.cqt(hopSize: int = 512, fMin: float = 32.70319566, nBins: int = 60, binsPerOctave: int = 12) -> Spectrogram {
+    return cqt(this, hopSize, fMin, nBins, binsPerOctave)
+}
+
+## Compute the pitch chromagram directly on an AudioBuffer.
+##
+## @param nFft FFT length (default 2048).
+## @param hopSize Hop stride (default 512).
+## @param nChroma Pitch classes per octave (default 12).
+## @return Chroma Spectrogram.
+func AudioBuffer.chromaStft(nFft: int = 2048, hopSize: int = 512, nChroma: int = 12) -> Spectrogram {
+    return chromaStft(this, nFft, hopSize, nChroma)
+}
+
+## Separate an AudioBuffer into harmonic and percussive components via HPSS.
+##
+## @param nFft FFT length (default 1024).
+## @param hopSize Hop stride (default 256).
+## @param kernelSize Median filter length (default 17).
+## @return HpssResult with harmonic and percussive AudioBuffers.
+func AudioBuffer.hpss(nFft: int = 1024, hopSize: int = 256, kernelSize: int = 17) -> HpssResult {
+    return hpss(this, nFft, hopSize, kernelSize, 2.0)
+}
+
+## Time-stretch an AudioBuffer without changing pitch.
+##
+## @param rate Speed multiplier (> 1.0 faster, < 1.0 slower).
+## @return Time-stretched AudioBuffer.
+func AudioBuffer.timeStretch(rate: float) -> AudioBuffer {
+    return timeStretch(this, rate, 1024, 256)
+}
+
+## Pitch-shift an AudioBuffer by semitones while preserving duration.
+##
+## @param semitones Semitone shift.
+## @return Pitch-shifted AudioBuffer.
+func AudioBuffer.pitchShift(semitones: float) -> AudioBuffer {
+    return pitchShift(this, semitones, 1024, 256)
+}
+
+## Estimate global tempo in BPM on an AudioBuffer.
+##
+## @return Tempo in beats per minute.
+func AudioBuffer.tempo() -> float {
+    return tempo(this, 1024, 256, 60.0, 180.0)
+}
+
+## Run dynamic-programming beat tracking on an AudioBuffer.
+##
+## @return BeatResult with BPM and beat timestamps.
+func AudioBuffer.beatTrack() -> BeatResult {
+    return beatTrack(this, 1024, 256, 60.0, 180.0)
+}
+
+## Run frame-by-frame YIN pitch tracking on an AudioBuffer.
+##
+## @param minHz Minimum F0 in Hz (default 60.0).
+## @param maxHz Maximum F0 in Hz (default 1000.0).
+## @return PitchTrack contour.
+func AudioBuffer.yin(minHz: float = 60.0, maxHz: float = 1000.0) -> PitchTrack {
+    return yin(this, 2048, 512, minHz, maxHz, 0.15)
+}
+
+## Run probabilistic pYIN pitch tracking on an AudioBuffer.
+##
+## @param minHz Minimum F0 in Hz (default 60.0).
+## @param maxHz Maximum F0 in Hz (default 1000.0).
+## @return PitchTrack contour with voicing probabilities.
+func AudioBuffer.pyin(minHz: float = 60.0, maxHz: float = 1000.0) -> PitchTrack {
+    return pyin(this, 2048, 512, minHz, maxHz)
+}
+
+## Split an AudioBuffer into non-silent AudioInterval regions.
+##
+## @param topDb Silence threshold in dB below peak (default 35.0).
+## @return List of non-silent AudioInterval regions.
+func AudioBuffer.splitSilence(topDb: float = 35.0) -> List<AudioInterval> {
+    return splitSilence(this, topDb, 1024, 256)
+}
+

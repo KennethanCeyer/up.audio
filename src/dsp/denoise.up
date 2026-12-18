@@ -1,0 +1,223 @@
+# up.audio: Spectral noise reduction via noise-profile estimation, spectral subtraction, and Wiener filtering
+
+import math
+import AudioBuffer, clampF, clampI from buffer
+import Spectrogram, stft, istft from dsp.stft
+
+## Spectral noise reducer using STFT noise-profile estimation and Wiener or spectral-subtraction gain masks.
+class SpectralDenoiser {
+    nFft: int
+    hopSize: int
+    alpha: float
+    floorGain: float
+    smooth: float
+    mode: str
+    noisePower: List<float>
+
+    ## Construct a SpectralDenoiser with STFT and gain-mask parameters.
+    ##
+    ## @param nFft Power-of-2 STFT window length (default 1024).
+    ## @param hopSize Frame hop stride (default 256).
+    ## @param alpha Noise oversubtraction factor >= 0.0 (default 1.5).
+    ## @param floorGain Minimum spectral gain floor in [0.0, 1.0] preventing musical noise (default 0.05).
+    ## @param smooth Temporal gain smoothing factor in [0.0, 0.95] (default 0.5).
+    ## @param mode Denoising mode: "wiener" (default) or "subtract".
+    func init(nFft: int = 1024, hopSize: int = 256, alpha: float = 1.5, floorGain: float = 0.05, smooth: float = 0.5, mode: str = "wiener") {
+        n = 64
+        while n < nFft { n = n << 1 }
+        this.nFft = n
+        this.hopSize = max(1, hopSize)
+        this.alpha = clampF(alpha, 0.0, 8.0)
+        this.floorGain = clampF(floorGain, 0.0, 1.0)
+        this.smooth = clampF(smooth, 0.0, 0.95)
+        this.mode = mode
+        this.noisePower = List<float>()
+    }
+
+    ## Estimate the per-bin average noise power spectrum from a noise-only AudioBuffer.
+    ##
+    ## @param noiseBuf AudioBuffer containing representative background noise.
+    ## @return This SpectralDenoiser for fluent chaining.
+    func learnNoiseProfile(noiseBuf: AudioBuffer) -> SpectralDenoiser {
+        sp = stft(noiseBuf, this.nFft, this.hopSize)
+        bins = sp.bins
+        nf = max(1, sp.frames)
+        prof = listFill(bins, 0.0)
+        for fi in range(sp.frames) {
+            base = fi * bins
+            for b in range(bins) {
+                m = sp.mag[base + b]
+                prof[b] += m * m
+            }
+        }
+        invNf = 1.0 / float(nf)
+        for b in range(bins) { prof[b] *= invNf }
+        this.noisePower = prof
+        return this
+    }
+
+    ## Automatically estimate a noise profile from the quietest frames of a Spectrogram.
+    ##
+    ## @param sp Complex Spectrogram of the noisy signal.
+    ## @param noiseFrameFraction Fraction of quietest frames used for noise estimation (default 0.2).
+    ## @return Per-bin estimated noise power spectrum.
+    func estimateAutoProfile(sp: Spectrogram, noiseFrameFraction: float = 0.2) -> List<float> {
+        bins = sp.bins
+        nf = sp.frames
+        if nf <= 0 { return listFill(bins, 0.0) }
+        frameE = listFill(nf, 0.0)
+        for fi in range(nf) {
+            base = fi * bins
+            acc = 0.0
+            for b in range(bins) {
+                m = sp.mag[base + b]
+                acc += m * m
+            }
+            frameE[fi] = acc
+        }
+        sortedE = frameE.clone()
+        sortedE.sort()
+        kIdx = clampI(int(floor(float(nf - 1) * clampF(noiseFrameFraction, 0.05, 0.5))), 0, nf - 1)
+        thresh = sortedE[kIdx]
+        prof = listFill(bins, 0.0)
+        cnt = 0
+        for fi in range(nf) {
+            if frameE[fi] <= thresh {
+                base = fi * bins
+                for b in range(bins) {
+                    m = sp.mag[base + b]
+                    prof[b] += m * m
+                }
+                cnt += 1
+            }
+        }
+        if cnt > 0 {
+            invC = 1.0 / float(cnt)
+            for b in range(bins) { prof[b] *= invC }
+        }
+        return prof
+    }
+
+    ## Apply spectral denoising to a single channel AudioBuffer using the learned or auto-estimated noise profile.
+    ##
+    ## @param mono Single-channel AudioBuffer.
+    ## @return Denoised mono AudioBuffer trimmed to mono.frames.
+    func processMono(mono: AudioBuffer) -> AudioBuffer {
+        if mono.frames <= 0 || mono.sampleRate <= 0 { return mono.clone() }
+        pad = this.nFft >> 1
+        padLen = mono.frames + pad * 2
+        padded = listFill(padLen, 0.0)
+        for i in range(mono.frames) { padded[pad + i] = mono.samples[i] }
+        padBuf = AudioBuffer(padLen, 1, mono.sampleRate, padded)
+        sp = stft(padBuf, this.nFft, this.hopSize)
+        bins = sp.bins
+        nf = sp.frames
+        if nf == 0 { return mono.clone() }
+        prof = this.noisePower
+        if len(prof) != bins {
+            prof = this.estimateAutoProfile(sp, 0.2)
+        }
+        outRe = listFill(nf * bins, 0.0)
+        outIm = listFill(nf * bins, 0.0)
+        outMag = listFill(nf * bins, 0.0)
+        prevGain = listFill(bins, 1.0)
+        sm = this.smooth
+        oneMinusSm = 1.0 - sm
+        alp = this.alpha
+        flr = this.floorGain
+        useSubtract = this.mode == "subtract"
+
+        for fi in range(nf) {
+            base = fi * bins
+            for b in range(bins) {
+                idx = base + b
+                m = sp.mag[idx]
+                pSig = m * m
+                pNoise = prof[b] * alp
+                gRaw = flr
+                if pSig > 1e-18 {
+                    if useSubtract {
+                        cleanMag = max(0.0, m - math.sqrt(max(0.0, pNoise)))
+                        gRaw = max(flr, cleanMag / m)
+                    } else {
+                        # Wiener gain: max(0, P_sig - alpha * P_noise) / P_sig
+                        gRaw = max(flr, (pSig - pNoise) / pSig)
+                    }
+                }
+                g = sm * prevGain[b] + oneMinusSm * gRaw
+                if fi == 0 { g = gRaw }
+                prevGain[b] = g
+                outRe[idx] = sp.re[idx] * g
+                outIm[idx] = sp.im[idx] * g
+                outMag[idx] = m * g
+            }
+        }
+        outSpec = Spectrogram(nf, bins, sp.sampleRate, sp.nFft, sp.hopSize, outMag)
+        outSpec.re = outRe
+        outSpec.im = outIm
+        rec = istft(outSpec, this.hopSize)
+        outS = listFill(mono.frames, 0.0)
+        for i in range(mono.frames) {
+            if pad + i < rec.frames { outS[i] = rec.samples[pad + i] }
+        }
+        return AudioBuffer(mono.frames, 1, mono.sampleRate, outS)
+    }
+
+    ## Apply spectral noise reduction across all channels of an AudioBuffer.
+    ##
+    ## @param buf Input AudioBuffer (mono or multi-channel).
+    ## @return Denoised AudioBuffer preserving channel count, frame count, and sample rate.
+    func process(buf: AudioBuffer) -> AudioBuffer {
+        if buf.frames <= 0 || buf.sampleRate <= 0 { return buf.clone() }
+        if buf.channels == 1 { return this.processMono(buf) }
+        ch = buf.channels
+        out = listFill(buf.frames * ch, 0.0)
+        for c in range(ch) {
+            chSamples = listFill(buf.frames, 0.0)
+            for f in range(buf.frames) { chSamples[f] = buf.samples[f * ch + c] }
+            denoised = this.processMono(AudioBuffer(buf.frames, 1, buf.sampleRate, chSamples))
+            for f in range(buf.frames) { out[f * ch + c] = denoised.samples[f] }
+        }
+        return AudioBuffer(buf.frames, ch, buf.sampleRate, out)
+    }
+}
+
+## Denoise an AudioBuffer using STFT Wiener filtering or spectral subtraction.
+##
+## When noiseProfile is provided (non-empty), its spectrum is learned as the background noise floor;
+## otherwise the noise floor is estimated automatically from the quietest 20% of frames.
+##
+## @param buf Noisy input AudioBuffer.
+## @param noiseProfile Optional noise-only reference AudioBuffer (pass empty buffer for automatic estimation).
+## @param alpha Oversubtraction strength >= 0.0 (default 1.5).
+## @param floorGain Spectral gain floor in [0.0, 1.0] (default 0.05).
+## @param mode Filter mode: "wiener" (default) or "subtract".
+## @param nFft STFT window length (default 1024).
+## @param hopSize STFT hop stride (default 256).
+## @return Denoised AudioBuffer.
+func spectralDenoise(
+    buf: AudioBuffer,
+    noiseProfile: AudioBuffer = AudioBuffer(0, 1, 48000, List<float>()),
+    alpha: float = 1.5,
+    floorGain: float = 0.05,
+    mode: str = "wiener",
+    nFft: int = 1024,
+    hopSize: int = 256
+) -> AudioBuffer {
+    dn = SpectralDenoiser(nFft, hopSize, alpha, floorGain, 0.5, mode)
+    if noiseProfile.frames > 0 {
+        _ = dn.learnNoiseProfile(noiseProfile)
+    }
+    return dn.process(buf)
+}
+
+## Fluent receiver applying STFT Wiener or spectral-subtraction noise reduction directly on an AudioBuffer.
+##
+## @param alpha Oversubtraction strength (default 1.5).
+## @param floorGain Spectral gain floor in [0.0, 1.0] (default 0.05).
+## @param mode Filter mode: "wiener" (default) or "subtract".
+## @return Denoised AudioBuffer.
+func AudioBuffer.spectralDenoise(alpha: float = 1.5, floorGain: float = 0.05, mode: str = "wiener") -> AudioBuffer {
+    dn = SpectralDenoiser(1024, 256, alpha, floorGain, 0.5, mode)
+    return dn.process(it)
+}

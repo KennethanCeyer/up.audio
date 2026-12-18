@@ -1,0 +1,231 @@
+# up.audio: Direct linear convolution and Uniformly Partitioned FFT Overlap-Add real-time convolver
+
+import math
+import AudioBuffer, clampF from buffer
+import audioFftInPlace from dsp.stft
+
+## Compute 1D linear convolution of two float sequences with mode "full", "same", or "valid".
+##
+## @param a First input sequence.
+## @param b Second input sequence.
+## @param mode Output sizing mode: "full", "same", or "valid" (default "full").
+## @return Convolved sequence.
+func convolve(a: List<float>, b: List<float>, mode: str = "full") -> List<float> {
+    na = len(a)
+    nb = len(b)
+    if na == 0 || nb == 0 { return List<float>() }
+    fullLen = na + nb - 1
+    full = listFill(fullLen, 0.0)
+    for i in range(na) {
+        ai = a[i]
+        for j in range(nb) { full[i + j] += ai * b[j] }
+    }
+    if mode == "same" {
+        start = (nb - 1) / 2
+        out = listFill(na, 0.0)
+        for i in range(na) { out[i] = full[start + i] }
+        return out
+    }
+    if mode == "valid" {
+        vLen = max(0, max(na, nb) - min(na, nb) + 1)
+        start = min(na, nb) - 1
+        out = listFill(vLen, 0.0)
+        for i in range(vLen) { out[i] = full[start + i] }
+        return out
+    }
+    return full
+}
+
+## Stateful Uniformly Partitioned FFT Overlap-Add (UPOLA) convolver for real-time long impulse responses.
+##
+## Precomputes all IR partition spectra once and uses a frequency-domain delay line (FDL) so each
+## input block requires only ONE forward FFT and ONE inverse FFT regardless of IR partition count.
+class PartitionedConvolver {
+    blockSize: int
+    fftN: int
+    numParts: int
+    irChannels: int
+    irFrames: int
+    irRe: List<List<List<float>>>
+    irIm: List<List<List<float>>>
+    fdlRe: List<List<List<float>>>
+    fdlIm: List<List<List<float>>>
+    overlap: List<List<float>>
+    fdlPos: int
+    workRe: List<float>
+    workIm: List<float>
+    accRe: List<float>
+    accIm: List<float>
+
+    ## Construct a PartitionedConvolver and precompute all FFT partitions for the impulse response ir.
+    ##
+    ## @param ir Impulse response AudioBuffer (mono or multi-channel).
+    ## @param blockSize Partition block size in samples (rounded up to power of 2 >= 64, default 512).
+    func init(ir: AudioBuffer, blockSize: int = 512) {
+        bs = 64
+        while bs < blockSize { bs = bs << 1 }
+        fftN = bs << 1
+        ch = max(1, ir.channels)
+        nParts = max(1, (max(1, ir.frames) + bs - 1) / bs)
+        this.blockSize = bs
+        this.fftN = fftN
+        this.numParts = nParts
+        this.irChannels = ch
+        this.irFrames = ir.frames
+        this.fdlPos = 0
+        this.irRe = List<List<List<float>>>()
+        this.irIm = List<List<List<float>>>()
+        this.fdlRe = List<List<List<float>>>()
+        this.fdlIm = List<List<List<float>>>()
+        this.overlap = List<List<float>>()
+        this.workRe = listFill(fftN, 0.0)
+        this.workIm = listFill(fftN, 0.0)
+        this.accRe = listFill(fftN, 0.0)
+        this.accIm = listFill(fftN, 0.0)
+
+        for c in range(ch) {
+            cIrRe = List<List<float>>()
+            cIrIm = List<List<float>>()
+            cFdlRe = List<List<float>>()
+            cFdlIm = List<List<float>>()
+            for p in range(nParts) {
+                rP = listFill(fftN, 0.0)
+                iP = listFill(fftN, 0.0)
+                base = p * bs
+                lim = min(bs, ir.frames - base)
+                for i in range(lim) {
+                    rP[i] = ir.samples[(base + i) * ir.channels + c]
+                }
+                audioFftInPlace(rP, iP, false)
+                cIrRe.push(rP)
+                cIrIm.push(iP)
+                cFdlRe.push(listFill(fftN, 0.0))
+                cFdlIm.push(listFill(fftN, 0.0))
+            }
+            this.irRe.push(cIrRe)
+            this.irIm.push(cIrIm)
+            this.fdlRe.push(cFdlRe)
+            this.fdlIm.push(cFdlIm)
+            this.overlap.push(listFill(bs, 0.0))
+        }
+    }
+
+    ## Reset frequency-domain delay lines and overlap tails to silence without reallocating.
+    ##
+    ## @return nil
+    func reset() -> nil {
+        this.fdlPos = 0
+        for c in range(this.irChannels) {
+            for p in range(this.numParts) {
+                for k in range(this.fftN) {
+                    this.fdlRe[c][p][k] = 0.0
+                    this.fdlIm[c][p][k] = 0.0
+                }
+            }
+            for i in range(this.blockSize) { this.overlap[c][i] = 0.0 }
+        }
+    }
+
+    ## Process a single mono block of up to blockSize samples into outBlock using zero per-partition IFFTs.
+    ##
+    ## @param channel Channel index in [0, irChannels - 1].
+    ## @param inBlock Input sample block (length <= blockSize).
+    ## @param inLen Active sample count in inBlock.
+    ## @param outBlock Destination output sample array (length >= blockSize).
+    ## @param advanceFdl Advance FDL cursor after this channel (pass true on the last channel of a frame block).
+    ## @return nil
+    func processChannelBlock(channel: int, inBlock: List<float>, inLen: int, outBlock: List<float>, advanceFdl: bool = true) -> nil {
+        c = min(max(0, channel), this.irChannels - 1)
+        bs = this.blockSize
+        fftN = this.fftN
+        nParts = this.numParts
+        pos = this.fdlPos
+
+        xRe = this.fdlRe[c][pos]
+        xIm = this.fdlIm[c][pos]
+        lim = min(bs, min(inLen, len(inBlock)))
+        for i in range(lim) { xRe[i] = inBlock[i]; xIm[i] = 0.0 }
+        for i in range(lim, fftN) { xRe[i] = 0.0; xIm[i] = 0.0 }
+        audioFftInPlace(xRe, xIm, false)
+
+        accRe = this.accRe
+        accIm = this.accIm
+        for k in range(fftN) { accRe[k] = 0.0; accIm[k] = 0.0 }
+        for p in range(nParts) {
+            slot = pos - p
+            if slot < 0 { slot += nParts }
+            sRe = this.fdlRe[c][slot]
+            sIm = this.fdlIm[c][slot]
+            hRe = this.irRe[c][p]
+            hIm = this.irIm[c][p]
+            for k in range(fftN) {
+                accRe[k] += sRe[k] * hRe[k] - sIm[k] * hIm[k]
+                accIm[k] += sRe[k] * hIm[k] + sIm[k] * hRe[k]
+            }
+        }
+        audioFftInPlace(accRe, accIm, true)
+
+        ov = this.overlap[c]
+        for i in range(bs) {
+            outBlock[i] = accRe[i] + ov[i]
+            ov[i] = accRe[bs + i]
+        }
+        if advanceFdl {
+            this.fdlPos += 1
+            if this.fdlPos >= nParts { this.fdlPos = 0 }
+        }
+    }
+
+    ## Convolve a full AudioBuffer (including the complete reverb/IR tail) via partitioned overlap-add.
+    ##
+    ## @param buf Input AudioBuffer.
+    ## @return Full convolved AudioBuffer of length buf.frames + irFrames - 1.
+    func process(buf: AudioBuffer) -> AudioBuffer {
+        if buf.frames == 0 || this.irFrames == 0 { return buf.clone() }
+        this.reset()
+        bs = this.blockSize
+        ch = buf.channels
+        outFrames = buf.frames + this.irFrames - 1
+        outSamples = listFill(outFrames * ch, 0.0)
+        nBlocks = (outFrames + bs - 1) / bs
+        inTmp = listFill(bs, 0.0)
+        outTmp = listFill(bs, 0.0)
+
+        for c in range(ch) {
+            irCh = min(c, this.irChannels - 1)
+            this.reset()
+            for blk in range(nBlocks) {
+                base = blk * bs
+                inLim = max(0, min(bs, buf.frames - base))
+                for i in range(inLim) { inTmp[i] = buf.samples[(base + i) * ch + c] }
+                this.processChannelBlock(irCh, inTmp, inLim, outTmp, true)
+                outLim = min(bs, outFrames - base)
+                for i in range(outLim) { outSamples[(base + i) * ch + c] = outTmp[i] }
+            }
+        }
+        return AudioBuffer(outFrames, ch, buf.sampleRate, outSamples)
+    }
+}
+
+## Perform fast uniformly partitioned FFT overlap-add convolution of an AudioBuffer with an impulse response (IR).
+##
+## Scales to long acoustic room impulse responses in O(N log B) time with exact linear convolution accuracy.
+##
+## @param buf Input AudioBuffer.
+## @param ir Impulse response AudioBuffer (mono or matching channel count).
+## @param blockSize Partition block size in samples (power of 2, default 1024).
+## @return Convolved AudioBuffer of length buf.frames + ir.frames - 1.
+func fftConvolve(buf: AudioBuffer, ir: AudioBuffer, blockSize: int = 1024) -> AudioBuffer {
+    if buf.frames == 0 || ir.frames == 0 { return buf.clone() }
+    conv = PartitionedConvolver(ir, blockSize)
+    return conv.process(buf)
+}
+
+## Convolve an AudioBuffer with an impulse response via fast partitioned FFT convolution.
+##
+## @param ir Impulse response AudioBuffer.
+## @param blockSize FFT partition size (default 1024).
+## @return Convolved AudioBuffer.
+func AudioBuffer.fftConvolve(ir: AudioBuffer, blockSize: int = 1024) -> AudioBuffer {
+    return fftConvolve(it, ir, blockSize)
+}

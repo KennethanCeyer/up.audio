@@ -1,0 +1,105 @@
+# up.audio: Waveform and spectrogram SVG visualization renderers
+
+import math
+import AudioBuffer from buffer
+import Spectrogram from dsp.stft
+
+
+## Render a mono peak envelope waveform of an AudioBuffer as a standalone SVG string.
+##
+## @param buf Input AudioBuffer.
+## @param width Output SVG width in pixels.
+## @param height Output SVG height in pixels.
+## @param strokeHex CSS hex color for the waveform bars.
+## @param bgHex CSS hex color for the background rectangle.
+## @return Complete SVG markup string.
+func renderWaveformSvg(buf: AudioBuffer, width: int, height: int, strokeHex: str, bgHex: str) -> str {
+    w = max(1, width)
+    h = max(1, height)
+    mono = buf.toMono()
+    sb = StrBuf()
+    sb.append("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 " + str(w) + " " + str(h) + "\" width=\"" + str(w) + "\" height=\"" + str(h) + "\">\n")
+    sb.append("<rect width=\"" + str(w) + "\" height=\"" + str(h) + "\" fill=\"" + bgHex + "\" rx=\"6\" />\n")
+    mid = float(h) * 0.5
+    sb.append("<line x1=\"0\" y1=\"" + formatFloat(mid, 1) + "\" x2=\"" + str(w) + "\" y2=\"" + formatFloat(mid, 1) + "\" stroke=\"#333333\" stroke-width=\"1\" stroke-dasharray=\"3,3\" />\n")
+    if mono.frames > 0 {
+        step = max(1, mono.frames / w)
+        for x in range(w) {
+            st = x * step
+            en = min(mono.frames, st + step)
+            lo = 0.0; hi = 0.0
+            for i in range(st, en) {
+                v = mono.samples[i]
+                if v < lo { lo = v }
+                if v > hi { hi = v }
+            }
+            y1 = mid - hi * (mid - 8.0)
+            y2 = mid - lo * (mid - 8.0)
+            if abs(y2 - y1) < 1.2 { y2 = y1 + 1.2 }
+            sb.append("<line x1=\"" + str(x) + "\" y1=\"" + formatFloat(y1, 1) + "\" x2=\"" + str(x) + "\" y2=\"" + formatFloat(y2, 1) + "\" stroke=\"" + strokeHex + "\" stroke-width=\"1.2\" />\n")
+        }
+    }
+    sb.append("</svg>\n")
+    return sb.str()
+}
+
+
+## Render a Spectrogram as a vector SVG heatmap suitable for light or dark documentation themes.
+##
+## @param spec Spectrogram produced by stft() or melSpectrogram().
+## @param width Output SVG width in pixels.
+## @param height Output SVG height in pixels.
+## @param darkTheme True for a dark canvas (#0a0a0a), false for a light canvas (#ffffff).
+## @return Complete SVG markup string.
+func renderSpectrogramSvg(spec: Spectrogram, width: int, height: int, darkTheme: bool) -> str {
+    w = max(1, width)
+    h = max(1, height)
+    bg = "#ffffff"
+    if darkTheme { bg = "#0a0a0a" }
+    if spec.frames <= 0 || spec.bins <= 0 || len(spec.mag) == 0 {
+        return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 " + str(w) + " " + str(h) + "\" width=\"" + str(w) + "\" height=\"" + str(h) + "\">\n<rect width=\"" + str(w) + "\" height=\"" + str(h) + "\" fill=\"" + bg + "\" rx=\"6\" />\n</svg>\n"
+    }
+    rampLight = ["#fafafa", "#e4e4e7", "#c4c4cc", "#9f9fa9", "#71717a", "#52525b", "#27272a", "#0a0a0a"]
+    rampDark = ["#111111", "#202024", "#323238", "#52525b", "#71717a", "#a1a1aa", "#d4d4d8", "#ffffff"]
+
+    mx = 1e-9
+    mn = 1e9
+    for i in range(len(spec.mag)) {
+        v = math.log(abs(spec.mag[i]) + 1e-6)
+        if v > mx { mx = v }
+        if v < mn { mn = v }
+    }
+    span = max(1e-6, mx - mn)
+
+    cols = min(spec.frames, 64)
+    rows = min(spec.bins, 32)
+    if cols < 1 { cols = 1 }
+    if rows < 1 { rows = 1 }
+    cw = float(w) / float(cols)
+    ch = float(h) / float(rows)
+
+    sb = StrBuf()
+    sb.append("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 " + str(w) + " " + str(h) + "\" width=\"" + str(w) + "\" height=\"" + str(h) + "\">\n")
+    sb.append("<rect width=\"" + str(w) + "\" height=\"" + str(h) + "\" fill=\"" + bg + "\" rx=\"6\" />\n")
+    for c in range(cols) {
+        fi = int(floor(float(c) * float(spec.frames) / float(cols)))
+        if fi >= spec.frames { fi = spec.frames - 1 }
+        for r in range(rows) {
+            bi = int(floor(float(r) * float(spec.bins) / float(rows)))
+            if bi >= spec.bins { bi = spec.bins - 1 }
+            v = math.log(abs(spec.at(fi, bi)) + 1e-6)
+            norm = clamp((v - mn) / span, 0.0, 1.0)
+            idx = int(floor(norm * 7.99))
+            if idx < 0 { idx = 0 }
+            if idx > 7 { idx = 7 }
+            fill = rampLight[idx]
+            if darkTheme { fill = rampDark[idx] }
+            x = float(c) * cw
+            y = float(rows - 1 - r) * ch
+            sb.append("<rect x=\"" + formatFloat(x, 1) + "\" y=\"" + formatFloat(y, 1) + "\" width=\"" + formatFloat(cw + 0.6, 1) + "\" height=\"" + formatFloat(ch + 0.6, 1) + "\" fill=\"" + fill + "\" />\n")
+        }
+    }
+    sb.append("</svg>\n")
+    return sb.str()
+}
+

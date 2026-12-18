@@ -1,0 +1,184 @@
+# up.audio: AudioGraph DAG topological sort, Plugin Delay Compensation (PDC), AutomationCurve, zero-alloc RingBuffer stress, and adversarial/fuzzing tests
+
+import bytes
+import math
+import {
+    AudioBuffer, AudioGraph, AudioRingBuffer, AutomationCurve, PartitionedConvolver,
+    aiffDecode, auDecode, audioFromMono, audioGraph, audioNew, biquadLowpass, decodeAudio,
+    flacDecode, measureLoudness, oggVorbisDecode, oscSine, resamplePolyphase, spectralDenoise,
+    wavDecode
+} from mod
+
+test "AudioGraph DAG topological sort, Plugin Delay Compensation (PDC), and sample-accurate AutomationCurve" {
+    sr = 48000
+    # Create an exact unit impulse at frame 0
+    impSamples = listFill(512, 0.0)
+    impSamples[0] = 1.0
+    impBuf = audioFromMono(impSamples, sr)
+
+    # 1. Parallel wet/dry split with 64-sample latency on wet branch and PDC enabled
+    gPdc = AudioGraph(sr, 1)
+    # Deliberately create downstream sum node BEFORE upstream nodes to test topological sort!
+    sumNode = gPdc.addGain(1.0)
+    srcNode = gPdc.addSampler(impBuf, 1.0)
+    wetNode = gPdc.addLatencyNode(64)
+    dryNode = gPdc.addGain(1.0)
+    _ = gPdc.connect(srcNode, wetNode)
+    _ = gPdc.connect(srcNode, dryNode)
+    _ = gPdc.connect(wetNode, sumNode)
+    _ = gPdc.connect(dryNode, sumNode)
+    _ = gPdc.setOutput(sumNode)
+
+    assert(gPdc.totalLatency() == 64) # PDC reports totalLatency == 64 samples
+    outPdc = gPdc.render(512.0 / float(sr))
+    assert(outPdc.frames == 512) # PDC rendered frame count exact
+    assert(abs(outPdc.samples[0]) < 1e-9) # with PDC dry branch is delayed so f=0 is silent
+    assert(abs(outPdc.samples[64] - 2.0) < 1e-9) # with PDC wet and dry impulses align at f=64 summing to 2.0
+
+    # 2. Same graph with PDC disabled => dry impulse arrives at f=0, wet impulse at f=64
+    _ = gPdc.setPdcEnabled(false)
+    outNoPdc = gPdc.render(512.0 / float(sr))
+    assert(abs(outNoPdc.samples[0] - 1.0) < 1e-9) # without PDC dry impulse arrives at f=0
+    assert(abs(outNoPdc.samples[64] - 1.0) < 1e-9) # without PDC wet impulse arrives separately at f=64
+
+    # 3. Manual setLatency on any processing node also aligns parallel branch
+    gMan = AudioGraph(sr, 1)
+    s0 = gMan.addSampler(impBuf, 1.0)
+    b1 = gMan.addGain(1.0)
+    b2 = gMan.addGain(1.0)
+    _ = gMan.setLatency(b1, 32)
+    m0 = gMan.addGain(1.0)
+    _ = gMan.connect(s0, b1)
+    _ = gMan.connect(s0, b2)
+    _ = gMan.connect(b1, m0)
+    _ = gMan.connect(b2, m0)
+    _ = gMan.setOutput(m0)
+    assert(gMan.totalLatency() == 32) # manual setLatency propagates to totalLatency
+
+    # 4. Sample-accurate AutomationCurve (linear, exponential, step, unsorted insertion)
+    curve = AutomationCurve(1.0)
+    _ = curve.addPoint(200, 0.25, "step")
+    _ = curve.addPoint(0, 0.0, "linear")
+    _ = curve.addPoint(100, 1.0, "exp")
+    _ = curve.addPoint(300, 0.5, "linear")
+
+    assert(abs(curve.valueAt(0) - 0.0) < 1e-9) # curve at 0 == 0.0
+    assert(abs(curve.valueAt(50) - 0.5) < 1e-9) # linear midpoint at 50 == 0.5
+    assert(abs(curve.valueAt(100) - 1.0) < 1e-9) # curve at 100 == 1.0
+    assert(abs(curve.valueAt(150) - 0.5) < 1e-6) # exponential midpoint between 1.0 and 0.25 == 0.5
+    assert(abs(curve.valueAt(250) - 0.25) < 1e-9) # step segment holds 0.25 until sample 300
+    assert(abs(curve.valueAt(300) - 0.5) < 1e-9) # curve at 300 == 0.5
+    assert(abs(curve.valueAt(999) - 0.5) < 1e-9) # clamps past final breakpoint
+
+    # Wire AutomationCurve into AudioGraph via addAutomatedGain
+    dc = audioFromMono(listFill(400, 1.0), sr)
+    gAuto = audioGraph(sr, 1, (g: AudioGraph) => {
+        s = g.addSampler(dc, 1.0)
+        ag = g.addAutomatedGain(curve)
+        _ = g.connect(s, ag)
+    })
+    autoOut = gAuto.render(400.0 / float(sr))
+    assert(abs(autoOut.samples[0] - 0.0) < 1e-9) # graph autogain sample 0 exact
+    assert(abs(autoOut.samples[50] - 0.5) < 1e-9) # graph autogain sample 50 exact
+    assert(abs(autoOut.samples[150] - 0.5) < 1e-6) # graph autogain exp sample 150 exact
+    assert(abs(autoOut.samples[250] - 0.25) < 1e-9) # graph autogain step sample 250 exact
+}
+
+test "Zero-allocation AudioRingBuffer wraparound stress, multi-channel conversions, and extreme sample rates" {
+    # 1. AudioRingBuffer 500-cycle wraparound stress test using single-sample and block APIs
+    rb = AudioRingBuffer(64)
+    assert(rb.capacity() == 64 && rb.freeSpace() == 64 && rb.available() == 0) # ring buffer initial state exact
+    assert(rb.pushSample(0.5) && rb.available() == 1) # pushSample increments count
+    assert(abs(rb.popSample() - 0.5) < 1e-9 && rb.available() == 0) # popSample returns exact value
+
+    inBlk = listFill(19, 0.0)
+    outBlk = listFill(19, 0.0)
+    seq = 0
+    for cycle in range(500) {
+        for i in range(19) { inBlk[i] = float(cycle * 19 + i) }
+        w = rb.pushBlock(inBlk, 0, 19)
+        assert(w == 19) # wraparound pushBlock writes exact 19 samples
+        got = rb.popBlock(outBlk, 0, 19)
+        assert(got == 19) # wraparound popBlock reads exact 19 samples
+        for i in range(19) {
+            assert(abs(outBlk[i] - float(seq)) < 1e-9) # FIFO sample order preserved across 500 wraparounds
+            seq += 1
+        }
+    }
+    assert(rb.available() == 0 && rb.freeSpace() == 64) # ring buffer empty after stress
+
+    # 2. Mono <-> Stereo <-> 4ch <-> 6ch (5.1) conversions
+    m = oscSine(440.0, 0.02, 48000, 0.7)
+    st = m.toChannels(2)
+    q4 = st.toChannels(4)
+    s6 = q4.toChannels(6)
+    back1 = s6.toChannels(1)
+    assert(st.channels == 2 && q4.channels == 4 && s6.channels == 6 && back1.channels == 1) # channel conversion counts exact
+    assert(s6.frames == m.frames && back1.frames == m.frames) # channel conversion preserves frames
+    assert(back1.rms() > 0.2) # roundtrip channel conversion preserves signal energy
+
+    # 3. Extreme sample rates (8 kHz .. 192 kHz) across loudness, filters, and resampler
+    rates = [8000, 11025, 22050, 44100, 48000, 96000, 192000]
+    for ri in range(len(rates)) {
+        sr = rates[ri]
+        t = oscSine(440.0, 0.05, sr, 0.5)
+        rep = measureLoudness(t)
+        assert(rep.integratedLufs > -30.0 && rep.integratedLufs < 5.0) # loudness valid across extreme sample rates
+        lp = biquadLowpass(1000.0, 0.707, sr).process(t)
+        assert(lp.frames == t.frames && lp.peak() < 2.0) # biquad stable across extreme sample rates
+    }
+}
+
+test "Adversarial inputs: 0-frame, NaN/Inf sanitization, and deterministic codec fuzzing" {
+    # 1. Zero-frame buffers never crash across new DSP pipelines
+    empty = audioNew(0, 2, 48000)
+    assert(measureLoudness(empty).integratedLufs <= -120.0) # 0-frame loudness safe
+    assert(resamplePolyphase(empty, 44100, "vhq").frames == 0) # 0-frame polyphase resampler safe
+    assert(spectralDenoise(empty).frames == 0) # 0-frame denoiser safe
+    assert(PartitionedConvolver(oscSine(440.0, 0.01, 48000, 0.5), 64).process(empty).frames == 0) # 0-frame convolver safe
+
+    # 2. NaN and Inf sample injection sanitized cleanly without propagating NaN
+    nanVal = 0.0 / 0.0
+    infVal = 1.0 / 0.0
+    poison = listFill(256, 0.1)
+    poison[10] = nanVal
+    poison[20] = infVal
+    poison[30] = -infVal
+    pBuf = audioFromMono(poison, 48000)
+    filtP = biquadLowpass(1000.0, 0.707, 48000).process(pBuf)
+    for i in range(filtP.frames) {
+        v = filtP.samples[i]
+        assert(v == v && abs(v) < 1e6) # biquad sanitizes NaN/Inf without divergence
+    }
+    repP = measureLoudness(pBuf)
+    assert(repP.integratedLufs == repP.integratedLufs) # loudness finite on NaN input
+
+    # 3. Deterministic PRNG fuzzing of truncated/corrupted container headers across WAV/RF64/FLAC/AIFF/AU/OGG
+    magics = ["RIFF", "RF64", "fLaC", "FORM", ".snd", "OggS", "XXXX"]
+    seed = 20261218
+    for mi in range(len(magics)) {
+        mStr = magics[mi]
+        mBytes = bytes.fromStr(mStr)
+        for trial in range(12) {
+            sz = 4 + (trial * 11) % 70
+            fuzz = bytes.alloc(sz)
+            for j in range(4) { _ = fuzz.set(j, mBytes.get(j)) }
+            for j in range(4, sz) {
+                seed = (seed * 1664525 + 1013904223) & 2147483647
+                _ = fuzz.set(j, (seed >> 16) & 255)
+            }
+            threw = false
+            try { _ = decodeAudio(fuzz) } catch e { threw = true }
+            assert(threw) # fuzzed container rejected cleanly without crash
+        }
+    }
+
+    # Direct decoder rejection checks on truncated headers
+    tiny = bytes.fromStr("fLaC12345")
+    cFlac = false; try { _ = flacDecode(tiny) } catch e { cFlac = true }
+    cWav = false; try { _ = wavDecode(bytes.fromStr("RF641234WAVE")) } catch e { cWav = true }
+    cAiff = false; try { _ = aiffDecode(bytes.fromStr("FORM1234AIFF")) } catch e { cAiff = true }
+    cAu = false; try { _ = auDecode(bytes.fromStr(".snd1234")) } catch e { cAu = true }
+    cOgg = false; try { _ = oggVorbisDecode(bytes.fromStr("OggS0000")) } catch e { cOgg = true }
+    assert(cFlac && cWav && cAiff && cAu && cOgg) # all decoders reject truncated headers cleanly
+}

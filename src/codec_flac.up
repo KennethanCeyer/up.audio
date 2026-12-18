@@ -1,358 +1,657 @@
-# up.audio: Pure-up RFC 9639 FLAC lossless audio encoder and decoder
+# up.audio: Pure-up RFC 9639 FLAC lossless audio encoder and decoder (16/24-bit, MD5, Mid-Side, LPC, VorbisComment)
 
 import bytes
 import math
 import AudioBuffer, clampF, clampI from buffer
+import AudioMetadata, md5Digest, bytesToHex, vorbisCommentEncode, vorbisCommentDecode from codec_metadata
+import FlacStreamInfo, flacCrc8, flacCrc16, BitWriter, BitReader from codec_bitstream
 
-# ==================== FLAC (RFC 9639 Native Lossless Codec) ====================
-
-## Compute FLAC CRC-8 checksum (polynomial x^8 + x^2 + x + 1, 0x07) over a byte slice.
 ##
-## @param data Source Bytes buffer.
-## @param start Inclusive start offset.
-## @param end Exclusive end offset.
-## @return 8-bit CRC integer in [0, 255].
-func flacCrc8(data: Bytes, start: int, end: int) -> int {
-    crc = 0
-    for i in range(start, end) {
-        crc = crc ^ data.get(i)
-        for _ in range(8) {
-            if (crc & 128) != 0 { crc = ((crc << 1) ^ 7) & 255 }
-            else { crc = (crc << 1) & 255 }
-        }
-    }
-    return crc
-}
-
-## Compute FLAC CRC-16 checksum (polynomial x^16 + x^15 + x^2 + 1, 0x8005) over a byte slice.
-##
-## @param data Source Bytes buffer.
-## @param start Inclusive start offset.
-## @param end Exclusive end offset.
-## @return 16-bit CRC integer in [0, 65535].
-func flacCrc16(data: Bytes, start: int, end: int) -> int {
-    crc = 0
-    for i in range(start, end) {
-        crc = crc ^ (data.get(i) << 8)
-        for _ in range(8) {
-            if (crc & 32768) != 0 { crc = ((crc << 1) ^ 32773) & 65535 }
-            else { crc = (crc << 1) & 65535 }
-        }
-    }
-    return crc
-}
-
-## Bitstream writer helper for RFC 9639 FLAC frame encoding.
-class BitWriter {
-    buf: List<int>
-    cur: int
-    bits: int
-
-    ## Initialize an empty BitWriter.
-    func init() {
-        this.buf = List<int>()
-        this.cur = 0
-        this.bits = 0
-    }
-
-    ## Write the lowest nBits bits of val in MSB-first order.
-    ##
-    ## @param val Unsigned integer value.
-    ## @param nBits Number of bits to write (1..32).
-    ## @return nil
-    func writeBits(val: int, nBits: int) -> nil {
-        i = nBits - 1
-        while i >= 0 {
-            this.cur = (this.cur << 1) | ((val >> i) & 1)
-            this.bits += 1
-            if this.bits == 8 {
-                this.buf.push(this.cur & 255)
-                this.cur = 0
-                this.bits = 0
-            }
-            i -= 1
-        }
-    }
-
-    ## Pad the current partial byte with zero bits to align on a byte boundary.
-    ##
-    ## @return nil
-    func alignByte() -> nil {
-        if this.bits > 0 {
-            this.buf.push((this.cur << (8 - this.bits)) & 255)
-            this.cur = 0
-            this.bits = 0
-        }
-    }
-
-    ## Write a FLAC UTF-8 style variable-length frame/sample number.
-    ##
-    ## @param v Non-negative integer to encode.
-    ## @return nil
-    func writeUtf8Num(v: int) -> nil {
-        if v < 128 {
-            this.writeBits(v, 8)
-        } else if v < 2048 {
-            this.writeBits(192 | ((v >> 6) & 31), 8)
-            this.writeBits(128 | (v & 63), 8)
-        } else if v < 65536 {
-            this.writeBits(224 | ((v >> 12) & 15), 8)
-            this.writeBits(128 | ((v >> 6) & 63), 8)
-            this.writeBits(128 | (v & 63), 8)
-        } else {
-            this.writeBits(240 | ((v >> 18) & 7), 8)
-            this.writeBits(128 | ((v >> 12) & 63), 8)
-            this.writeBits(128 | ((v >> 6) & 63), 8)
-            this.writeBits(128 | (v & 63), 8)
-        }
-    }
-
-    ## Materialize all written bytes into a Bytes buffer.
-    ##
-    ## @return Bytes containing the encoded bitstream.
-    func toBytes() -> Bytes {
-        this.alignByte()
-        n = len(this.buf)
-        out = bytes.alloc(n)
-        for i in range(n) { _ = out.set(i, this.buf[i]) }
-        return out
-    }
-}
-
-## Bitstream reader helper for RFC 9639 FLAC frame decoding.
-class BitReader {
-    data: Bytes
-    bytePos: int
-    bitPos: int
-
-    ## Construct a BitReader starting at a byte offset in data.
-    ##
-    ## @param data Source Bytes buffer.
-    ## @param startByte Starting byte offset.
-    func init(data: Bytes, startByte: int) {
-        this.data = data
-        this.bytePos = startByte
-        this.bitPos = 0
-    }
-
-    ## Read nBits unsigned bits in MSB-first order.
-    ##
-    ## @param nBits Number of bits to read.
-    ## @return Unsigned integer value.
-    func readBits(nBits: int) -> int {
-        res = 0
-        for _ in range(nBits) {
-            if this.bytePos >= this.data.len() { return res }
-            b = (this.data.get(this.bytePos) >> (7 - this.bitPos)) & 1
-            res = (res << 1) | b
-            this.bitPos += 1
-            if this.bitPos == 8 {
-                this.bitPos = 0
-                this.bytePos += 1
-            }
-        }
-        return res
-    }
-
-    ## Read nBits signed two's complement bits in MSB-first order.
-    ##
-    ## @param nBits Bit width of the signed integer.
-    ## @return Signed integer value.
-    func readSignedBits(nBits: int) -> int {
-        u = this.readBits(nBits)
-        half = 1 << (nBits - 1)
-        if u >= half { return u - (1 << nBits) }
-        return u
-    }
-
-    ## Advance to the next byte boundary if currently mid-byte.
-    ##
-    ## @return nil
-    func alignByte() -> nil {
-        if this.bitPos > 0 {
-            this.bitPos = 0
-            this.bytePos += 1
-        }
-    }
-
-    ## Read a FLAC UTF-8 style variable-length frame/sample number.
-    ##
-    ## @return Decoded integer value.
-    func readUtf8Num() -> int {
-        b0 = this.readBits(8)
-        if (b0 & 128) == 0 { return b0 }
-        if (b0 & 224) == 192 {
-            b1 = this.readBits(8)
-            return ((b0 & 31) << 6) | (b1 & 63)
-        }
-        if (b0 & 240) == 224 {
-            b1 = this.readBits(8)
-            b2 = this.readBits(8)
-            return ((b0 & 15) << 12) | ((b1 & 63) << 6) | (b2 & 63)
-        }
-        b1 = this.readBits(8)
-        b2 = this.readBits(8)
-        b3 = this.readBits(8)
-        return ((b0 & 7) << 18) | ((b1 & 63) << 12) | ((b2 & 63) << 6) | (b3 & 63)
-    }
-
-    ## Read a unary-coded quotient (count of leading zeros terminated by a 1 bit).
-    ##
-    ## @return Non-negative quotient integer.
-    func readUnary() -> int {
-        q = 0
-        while this.bytePos < this.data.len() {
-            if this.readBits(1) == 1 { return q }
-            q += 1
-        }
-        return q
-    }
-}
-
-## Encode an AudioBuffer into a compliant RFC 9639 lossless FLAC bitstream (16-bit PCM).
-##
-## Writes standard `fLaC` magic, 34-byte `STREAMINFO` metadata block, and CRC-8/CRC-16
-## protected frames using constant or fixed-order-1 Rice-coded subframes (with automatic
-## verbatim fallback when residuals are incompressible).
-##
-## @param buf Input AudioBuffer (1..8 channels).
-## @param blockSize Samples per FLAC frame (default 1024).
-## @return Complete lossless FLAC file payload as Bytes.
-func flacEncode(buf: AudioBuffer, blockSize: int = 1024) -> Bytes {
+## @param buf Input AudioBuffer.
+## @param bitsPerSample Target bit depth (16 or 24).
+## @return Interleaved List<int> of signed integer PCM samples.
+func flacQuantizePcm(buf: AudioBuffer, bitsPerSample: int) -> List<int> {
     ch = clampI(buf.channels, 1, 8)
-    sr = max(1, buf.sampleRate)
     frames = buf.frames
-    bs = clampI(blockSize, 16, 4096)
+    scale = 32767.0
+    maxVal = 32767
+    minVal = -32768
+    if bitsPerSample == 24 {
+        scale = 8388607.0
+        maxVal = 8388607
+        minVal = -8388608
+    }
+    out = listFill(frames * ch, 0)
+    for f in range(frames) {
+        for c in range(ch) {
+            v = clampF(buf.samples[f * buf.channels + c], -1.0, 1.0)
+            q = clampI(int(round(v * scale)), minVal, maxVal)
+            out[f * ch + c] = q
+        }
+    }
+    return out
+}
 
-    w = BitWriter()
-    # "fLaC" magic
-    w.writeBits(102, 8); w.writeBits(76, 8); w.writeBits(97, 8); w.writeBits(67, 8)
-    # Last metadata block (1) + type STREAMINFO (0) + length 34
-    w.writeBits(128, 8)
-    w.writeBits(34, 24)
-    # STREAMINFO body (34 bytes)
-    w.writeBits(bs, 16)          # min block size
-    w.writeBits(bs, 16)          # max block size
-    w.writeBits(0, 24)           # min frame size (unknown)
-    w.writeBits(0, 24)           # max frame size (unknown)
-    w.writeBits(sr, 20)          # sample rate
-    w.writeBits(ch - 1, 3)       # channels - 1
-    w.writeBits(15, 5)           # bits per sample - 1 (16-bit)
-    w.writeBits(0, 4)            # total samples upper 4 bits
-    w.writeBits(frames, 32)      # total samples lower 32 bits
-    for _ in range(16) { w.writeBits(0, 8) } # MD5 placeholder (0 = unset per RFC 9639)
+## Compute the RFC 9639 STREAMINFO MD5 digest over interleaved little-endian signed integer PCM samples.
+##
+## @param pcm Interleaved signed integer PCM samples (frames * channels).
+## @param bitsPerSample Bit depth per sample (8, 16, or 24).
+## @return 16-byte MD5 digest as Bytes.
+func flacPcmMd5(pcm: List<int>, bitsPerSample: int) -> Bytes {
+    bps = (bitsPerSample + 7) / 8
+    n = len(pcm)
+    raw = bytes.alloc(n * bps)
+    if bps == 1 {
+        for i in range(n) { _ = raw.set(i, pcm[i] & 255) }
+    } else if bps == 2 {
+        for i in range(n) {
+            v = pcm[i]
+            _ = raw.set(i * 2, v & 255)
+            _ = raw.set(i * 2 + 1, (v >> 8) & 255)
+        }
+    } else {
+        for i in range(n) {
+            v = pcm[i]
+            _ = raw.set(i * 3, v & 255)
+            _ = raw.set(i * 3 + 1, (v >> 8) & 255)
+            _ = raw.set(i * 3 + 2, (v >> 16) & 255)
+        }
+    }
+    return md5Digest(raw)
+}
 
-    # Encode audio frames
-    frameIdx = 0
-    pos = 0
-    while pos < frames {
-        curBs = min(bs, frames - pos)
+## Compute the RFC 9639 raw-PCM MD5 digest directly from an AudioBuffer and bit depth.
+##
+## @param buf Input AudioBuffer.
+## @param bitsPerSample Bit depth (16 or 24, default 16).
+## @return 16-byte MD5 digest as Bytes.
+func flacComputeMd5(buf: AudioBuffer, bitsPerSample: int = 16) -> Bytes {
+    bps = 16
+    if bitsPerSample == 24 { bps = 24 }
+    pcm = flacQuantizePcm(buf, bps)
+    return flacPcmMd5(pcm, bps)
+}
+
+## Select optimal Rice parameter k and coding method (0 for 4-bit, 1 for 5-bit) and return [k, method, totalBits].
+##
+## @param residuals Signed residual samples to code.
+## @return Three-element list [riceK, resMethod, estimatedBits].
+func flacChooseRice(residuals: List<int>) -> List<int> {
+    n = len(residuals)
+    if n == 0 { return [0, 0, 10] }
+    sumAbs = 0
+    maxU = 0
+    for i in range(n) {
+        r = residuals[i]
+        u = 2 * r
+        if r < 0 { u = -2 * r - 1 }
+        sumAbs += abs(r)
+        if u > maxU { maxU = u }
+    }
+    meanAbs = float(sumAbs) / float(n)
+    k = 0
+    if meanAbs >= 1.0 { k = int(floor(math.log2(meanAbs + 1.0))) }
+    # Guard against excessively long unary quotients
+    while k < 28 && (maxU >> k) > 128 { k += 1 }
+    k = clampI(k, 0, 29)
+    method = 0
+    pBits = 4
+    if k > 14 {
+        method = 1
+        pBits = 5
+    }
+    bits = 2 + 4 + pBits
+    for i in range(n) {
+        r = residuals[i]
+        u = 2 * r
+        if r < 0 { u = -2 * r - 1 }
+        bits += (u >> k) + 1 + k
+    }
+    return [k, method, bits]
+}
+
+## Write a single-partition Rice-coded residual block into fw.
+##
+## @param fw Target BitWriter.
+## @param residuals Residual integers to encode.
+## @param riceK Rice parameter k.
+## @param resMethod Residual coding method (0 = 4-bit param, 1 = 5-bit param).
+## @return nil
+func flacWriteResiduals(fw: BitWriter, residuals: List<int>, riceK: int, resMethod: int) -> nil {
+    pBits = 4
+    if resMethod == 1 { pBits = 5 }
+    fw.writeBits(resMethod, 2)
+    fw.writeBits(0, 4) # partition order 0
+    fw.writeBits(riceK, pBits)
+    mask = (1 << riceK) - 1
+    for i in range(len(residuals)) {
+        r = residuals[i]
+        u = 2 * r
+        if r < 0 { u = -2 * r - 1 }
+        q = u >> riceK
+        rem = u & mask
+        for _ in range(q) { fw.writeBits(0, 1) }
+        fw.writeBits(1, 1)
+        if riceK > 0 { fw.writeBits(rem, riceK) }
+    }
+}
+
+## Compute fixed-predictor residuals of order 0..4 for a subframe sample vector.
+##
+## @param qS Subframe integer samples.
+## @param order Fixed predictor order (0..4).
+## @return Residual list of length len(qS) - order.
+func flacFixedResiduals(qS: List<int>, order: int) -> List<int> {
+    n = len(qS)
+    res = listFill(max(0, n - order), 0)
+    for i in range(order, n) {
+        pred = 0
+        if order == 1 { pred = qS[i - 1] }
+        else if order == 2 { pred = 2 * qS[i - 1] - qS[i - 2] }
+        else if order == 3 { pred = 3 * qS[i - 1] - 3 * qS[i - 2] + qS[i - 3] }
+        else if order == 4 { pred = 4 * qS[i - 1] - 6 * qS[i - 2] + 4 * qS[i - 3] - qS[i - 4] }
+        res[i - order] = qS[i] - pred
+    }
+    return res
+}
+
+## Estimate optimal quantized LPC predictor coefficients via Hann-windowed autocorrelation and Levinson-Durbin recursion.
+##
+## Returns [order, shift, qCoeff_0, ..., qCoeff_{order-1}] or empty list if degenerate.
+##
+## @param qS Subframe integer samples.
+## @param order Requested LPC order (1..8).
+## @param precBits Quantized LPC coefficient bit precision (default 12).
+## @return Packed LPC descriptor [order, shift, coeffs...] or empty list.
+func flacFitLpc(qS: List<int>, order: int, precBits: int = 12) -> List<int> {
+    n = len(qS)
+    if n <= order + 4 || order < 1 || order > 12 { return List<int>() }
+    wSig = listFill(n, 0.0)
+    denom = float(max(1, n - 1))
+    for i in range(n) {
+        w = 0.5 * (1.0 - math.cos(6.28318530717958647692 * float(i) / denom))
+        wSig[i] = float(qS[i]) * w
+    }
+    r = listFill(order + 1, 0.0)
+    for lag in range(order + 1) {
+        acc = 0.0
+        for i in range(n - lag) { acc += wSig[i] * wSig[i + lag] }
+        r[lag] = acc
+    }
+    if r[0] < 1e-6 { return List<int>() }
+    # Levinson-Durbin recursion
+    a = listFill(order + 1, 0.0)
+    aPrev = listFill(order + 1, 0.0)
+    err = r[0]
+    for k in range(1, order + 1) {
+        acc = r[k]
+        for j in range(1, k) { acc -= aPrev[j] * r[k - j] }
+        if abs(err) < 1e-12 { return List<int>() }
+        ki = acc / err
+        if abs(ki) >= 0.9999 { return List<int>() }
+        a[k] = ki
+        for j in range(1, k) { a[j] = aPrev[j] - ki * aPrev[k - j] }
+        err = err * (1.0 - ki * ki)
+        for j in range(1, k + 1) { aPrev[j] = a[j] }
+    }
+    maxAbs = 0.0
+    for j in range(1, order + 1) {
+        if abs(a[j]) > maxAbs { maxAbs = abs(a[j]) }
+    }
+    if maxAbs < 1e-9 { return List<int>() }
+    maxQ = (1 << (precBits - 1)) - 1
+    shift = precBits - 2 - int(floor(math.log2(maxAbs)))
+    shift = clampI(shift, 0, 15)
+    scale = float(1 << shift)
+    out = List<int>()
+    out.push(order)
+    out.push(shift)
+    for j in range(1, order + 1) {
+        qc = clampI(int(round(a[j] * scale)), -maxQ, maxQ)
+        out.push(qc)
+    }
+    return out
+}
+
+## Compute quantized LPC prediction residuals matching RFC 9639 bit-exact integer arithmetic.
+##
+## @param qS Subframe integer samples.
+## @param order LPC predictor order.
+## @param shift Quantized right shift in [0, 15].
+## @param qCoeffs Quantized LPC coefficients of length order.
+## @return Residual integer list of length len(qS) - order.
+func flacLpcResiduals(qS: List<int>, order: int, shift: int, qCoeffs: List<int>) -> List<int> {
+    n = len(qS)
+    res = listFill(max(0, n - order), 0)
+    for i in range(order, n) {
+        acc = 0
+        for k in range(order) { acc += qCoeffs[k] * qS[i - 1 - k] }
+        res[i - order] = qS[i] - (acc >> shift)
+    }
+    return res
+}
+
+## Encode a single FLAC subframe using the minimum-bit strategy among Constant, Fixed (0..4), LPC (orders 2,4,6,8), and Verbatim.
+##
+## @param fw Target BitWriter.
+## @param qS Signed integer samples for this channel/frame.
+## @param subBits Effective bit depth for this subframe (bits or bits + 1 for side channel).
+## @return Estimated bit count written for this subframe.
+func flacEncodeSubframe(fw: BitWriter, qS: List<int>, subBits: int) -> int {
+    n = len(qS)
+    startBits = fw.bitLen()
+    allEq = true
+    firstV = 0
+    if n > 0 { firstV = qS[0] }
+    for i in range(1, n) {
+        if qS[i] != firstV { allEq = false; break }
+    }
+    if allEq {
+        fw.writeBits(0, 8)
+        fw.writeBits(firstV, subBits)
+        return fw.bitLen() - startBits
+    }
+
+    bestMode = 1 # 1 = verbatim, 2 = fixed, 3 = lpc
+    bestOrder = 0
+    bestBits = 8 + n * subBits
+    bestRes = List<int>()
+    bestRiceK = 0
+    bestMethod = 0
+    bestShift = 0
+    bestCoeffs = List<int>()
+
+    # Evaluate Fixed predictors order 0..4
+    for ord in range(5) {
+        if n <= ord + 2 { continue }
+        res = flacFixedResiduals(qS, ord)
+        rc = flacChooseRice(res)
+        tot = 8 + ord * subBits + rc[2]
+        if tot < bestBits {
+            bestBits = tot; bestMode = 2; bestOrder = ord
+            bestRes = res; bestRiceK = rc[0]; bestMethod = rc[1]
+        }
+    }
+
+    # Evaluate LPC orders 2, 4, 6, 8 (12-bit quantized coefficients)
+    precBits = 12
+    lpcOrders = [2, 4, 6, 8]
+    for oi in range(len(lpcOrders)) {
+        ord = lpcOrders[oi]
+        if n <= ord + 8 { continue }
+        fit = flacFitLpc(qS, ord, precBits)
+        if len(fit) < 2 + ord { continue }
+        sh = fit[1]
+        qc = listFill(ord, 0)
+        for k in range(ord) { qc[k] = fit[2 + k] }
+        res = flacLpcResiduals(qS, ord, sh, qc)
+        rc = flacChooseRice(res)
+        tot = 8 + ord * subBits + 4 + 5 + ord * precBits + rc[2]
+        if tot < bestBits {
+            bestBits = tot; bestMode = 3; bestOrder = ord
+            bestRes = res; bestRiceK = rc[0]; bestMethod = rc[1]
+            bestShift = sh; bestCoeffs = qc
+        }
+    }
+
+    if bestMode == 2 {
+        fw.writeBits(0, 1)
+        fw.writeBits(8 + bestOrder, 6)
+        fw.writeBits(0, 1)
+        for i in range(bestOrder) { fw.writeBits(qS[i], subBits) }
+        flacWriteResiduals(fw, bestRes, bestRiceK, bestMethod)
+    } else if bestMode == 3 {
+        fw.writeBits(0, 1)
+        fw.writeBits(32 + bestOrder - 1, 6)
+        fw.writeBits(0, 1)
+        for i in range(bestOrder) { fw.writeBits(qS[i], subBits) }
+        fw.writeBits(precBits - 1, 4)
+        fw.writeBits(bestShift, 5)
+        for k in range(bestOrder) { fw.writeBits(bestCoeffs[k], precBits) }
+        flacWriteResiduals(fw, bestRes, bestRiceK, bestMethod)
+    } else {
+        fw.writeBits(0, 1)
+        fw.writeBits(1, 6)
+        fw.writeBits(0, 1)
+        for i in range(n) { fw.writeBits(qS[i], subBits) }
+    }
+    return fw.bitLen() - startBits
+}
+
+## Encode one FLAC frame into complete CRC-8 and CRC-16 protected bytes, choosing optimal stereo decorrelation.
+##
+## @param pcm Interleaved quantized signed PCM samples.
+## @param ch Number of channels (1..8).
+## @param pos Starting frame index.
+## @param curBs Samples in this frame.
+## @param sr Sample rate in Hz.
+## @param bps Bits per sample (16 or 24).
+## @param frameIdx Sequential frame index.
+## @return Encoded FLAC frame bytes including trailing 16-bit CRC.
+func flacEncodeFrame(pcm: List<int>, ch: int, pos: int, curBs: int, sr: int, bps: int, frameIdx: int) -> Bytes {
+    # Extract channel arrays
+    chData = List<List<int>>()
+    for c in range(ch) {
+        arr = listFill(curBs, 0)
+        for i in range(curBs) { arr[i] = pcm[(pos + i) * ch + c] }
+        chData.push(arr)
+    }
+
+    # Candidate channel assignments: for stereo evaluate Independent (1), Left-Side (8), Right-Side (9), Mid-Side (10)
+    candAssign = [ch - 1]
+    if ch == 2 { candAssign = [1, 8, 9, 10] }
+
+    bestBody = bytes.alloc(0)
+    bestLen = 2147483647
+    for ci in range(len(candAssign)) {
+        ca = candAssign[ci]
         fw = BitWriter()
-        # Frame sync (14 bits = 0x3FFE), reserved (1 = 0), blocking strategy (1 = 0 fixed)
         fw.writeBits(16382, 14)
         fw.writeBits(0, 1)
         fw.writeBits(0, 1)
-        # Block size code: 6 => 8-bit (bs-1) at end of header; 7 => 16-bit (bs-1)
         bsCode = 7
         if curBs <= 256 { bsCode = 6 }
-        # Sample rate code: 13 => 16-bit Hz at end of header (if <= 65535), else 14 => 16-bit 10Hz
         srCode = 13
         if sr > 65535 { srCode = 14 }
         fw.writeBits(bsCode, 4)
         fw.writeBits(srCode, 4)
-        # Channel assignment (0..7 = independent), sample size code (4 = 16-bit), reserved (0)
-        fw.writeBits(ch - 1, 4)
-        fw.writeBits(4, 3)
+        fw.writeBits(ca, 4)
+        ssCode = 4
+        if bps == 24 { ssCode = 6 }
+        fw.writeBits(ssCode, 3)
         fw.writeBits(0, 1)
         fw.writeUtf8Num(frameIdx)
         if bsCode == 6 { fw.writeBits(curBs - 1, 8) } else { fw.writeBits(curBs - 1, 16) }
         if srCode == 13 { fw.writeBits(sr, 16) } else { fw.writeBits(sr / 10, 16) }
         hdrBytes = fw.toBytes()
-        crc8 = flacCrc8(hdrBytes, 0, hdrBytes.len())
-        fw.writeBits(crc8, 8)
+        fw.writeBits(flacCrc8(hdrBytes, 0, hdrBytes.len()), 8)
 
-        # Subframes per channel
-        for c in range(ch) {
-            # Extract quantized 16-bit samples
-            qS = listFill(curBs, 0)
-            allEq = true
-            firstV = 0
+        if ch == 2 && ca == 8 {
+            sideCh = listFill(curBs, 0)
+            for i in range(curBs) { sideCh[i] = chData[0][i] - chData[1][i] }
+            _ = flacEncodeSubframe(fw, chData[0], bps)
+            _ = flacEncodeSubframe(fw, sideCh, bps + 1)
+        } else if ch == 2 && ca == 9 {
+            sideCh = listFill(curBs, 0)
+            for i in range(curBs) { sideCh[i] = chData[0][i] - chData[1][i] }
+            _ = flacEncodeSubframe(fw, sideCh, bps + 1)
+            _ = flacEncodeSubframe(fw, chData[1], bps)
+        } else if ch == 2 && ca == 10 {
+            midCh = listFill(curBs, 0)
+            sideCh = listFill(curBs, 0)
             for i in range(curBs) {
-                iv = int(round(clampF(buf.samples[(pos + i) * buf.channels + c], -1.0, 1.0) * 32767.0))
-                qS[i] = iv
-                if i == 0 { firstV = iv }
-                else if iv != firstV { allEq = false }
+                l = chData[0][i]; r = chData[1][i]
+                midCh[i] = (l + r) >> 1
+                sideCh[i] = l - r
             }
-            if allEq {
-                # Subframe type 0 (CONSTANT): 0 + 000000 + 0 (no wasted bits)
-                fw.writeBits(0, 8)
-                fw.writeBits(firstV & 65535, 16)
-            } else {
-                # Check whether order-1 fixed predictor + Rice beats verbatim
-                sumAbs = 0
-                for i in range(1, curBs) {
-                    sumAbs += abs(qS[i] - qS[i - 1])
-                }
-                meanAbs = float(sumAbs) / float(max(1, curBs - 1))
-                riceK = 0
-                if meanAbs >= 1.0 {
-                    riceK = int(floor(math.log2(meanAbs + 1.0)))
-                }
-                riceK = clampI(riceK, 0, 13)
-                # Estimate bits for fixed-1 Rice vs verbatim (curBs * 16)
-                estBits = 16 + 16
-                for i in range(1, curBs) {
-                    r = qS[i] - qS[i - 1]
-                    u = 2 * r
-                    if r < 0 { u = -2 * r - 1 }
-                    estBits += (u >> riceK) + 1 + riceK
-                }
-                if curBs >= 4 && estBits < curBs * 16 {
-                    # FIXED order 1: 0 + 001001 (type 9 = 8 + order 1) + 0
-                    fw.writeBits(0, 1)
-                    fw.writeBits(9, 6)
-                    fw.writeBits(0, 1)
-                    # Warmup sample (16-bit signed)
-                    fw.writeBits(qS[0] & 65535, 16)
-                    # Residual coding method 0 (4-bit Rice param), partition order 0 (1 partition)
-                    fw.writeBits(0, 2)
-                    fw.writeBits(0, 4)
-                    fw.writeBits(riceK, 4)
-                    mask = (1 << riceK) - 1
-                    for i in range(1, curBs) {
-                        r = qS[i] - qS[i - 1]
-                        u = 2 * r
-                        if r < 0 { u = -2 * r - 1 }
-                        q = u >> riceK
-                        rem = u & mask
-                        for _ in range(q) { fw.writeBits(0, 1) }
-                        fw.writeBits(1, 1)
-                        if riceK > 0 { fw.writeBits(rem, riceK) }
-                    }
-                } else {
-                    # VERBATIM: 0 + 000001 + 0
-                    fw.writeBits(0, 1)
-                    fw.writeBits(1, 6)
-                    fw.writeBits(0, 1)
-                    for i in range(curBs) {
-                        fw.writeBits(qS[i] & 65535, 16)
-                    }
-                }
-            }
+            _ = flacEncodeSubframe(fw, midCh, bps)
+            _ = flacEncodeSubframe(fw, sideCh, bps + 1)
+        } else {
+            for c in range(ch) { _ = flacEncodeSubframe(fw, chData[c], bps) }
         }
         fw.alignByte()
-        frameBody = fw.toBytes()
-        crc16 = flacCrc16(frameBody, 0, frameBody.len())
-        for bi in range(frameBody.len()) { w.writeBits(frameBody.get(bi), 8) }
-        w.writeBits(crc16, 16)
+        body = fw.toBytes()
+        if body.len() < bestLen {
+            bestLen = body.len()
+            bestBody = body
+        }
+    }
 
+    crc16 = flacCrc16(bestBody, 0, bestBody.len())
+    out = bytes.alloc(bestBody.len() + 2)
+    for i in range(bestBody.len()) { _ = out.set(i, bestBody.get(i)) }
+    _ = out.set(bestBody.len(), (crc16 >> 8) & 255)
+    _ = out.set(bestBody.len() + 1, crc16 & 255)
+    return out
+}
+
+## Encode an AudioBuffer into a compliant RFC 9639 lossless FLAC bitstream with real MD5, 16/24-bit PCM, Mid-Side decorrelation, LPC, and optional VorbisComment metadata.
+##
+## @param buf Input AudioBuffer (1..8 channels).
+## @param meta Optional AudioMetadata written as a VorbisComment metadata block (pass empty metadata to omit).
+## @param blockSize Samples per FLAC frame (default 1024).
+## @param bitsPerSample Sample bit depth: 16 (default) or 24.
+## @return Complete lossless FLAC file payload as Bytes.
+func flacEncodeWithMeta(buf: AudioBuffer, meta: AudioMetadata, blockSize: int = 1024, bitsPerSample: int = 16) -> Bytes {
+    ch = clampI(buf.channels, 1, 8)
+    sr = max(1, buf.sampleRate)
+    frames = buf.frames
+    bs = clampI(blockSize, 16, 4096)
+    bps = 16
+    if bitsPerSample == 24 { bps = 24 }
+
+    pcm = flacQuantizePcm(buf, bps)
+    md5 = flacPcmMd5(pcm, bps)
+    hasMeta = len(meta.title) > 0 || len(meta.artist) > 0 || len(meta.album) > 0 || len(meta.track) > 0 || len(meta.year) > 0 || len(meta.genre) > 0 || len(meta.comment) > 0 || len(meta.customKeys) > 0
+
+    w = BitWriter()
+    w.writeBits(102, 8); w.writeBits(76, 8); w.writeBits(97, 8); w.writeBits(67, 8)
+    siFlag = 128
+    if hasMeta { siFlag = 0 }
+    w.writeBits(siFlag, 8)
+    w.writeBits(34, 24)
+    w.writeBits(bs, 16)
+    w.writeBits(bs, 16)
+    w.writeBits(0, 24)
+    w.writeBits(0, 24)
+    w.writeBits(sr, 20)
+    w.writeBits(ch - 1, 3)
+    w.writeBits(bps - 1, 5)
+    w.writeBits(0, 4)
+    w.writeBits(frames, 32)
+    for i in range(16) { w.writeBits(md5.get(i), 8) }
+
+    if hasMeta {
+        vc = vorbisCommentEncode(meta)
+        w.writeBits(128 | 4, 8) # Last block + type 4 (VORBIS_COMMENT)
+        w.writeBits(vc.len(), 24)
+        for i in range(vc.len()) { w.writeBits(vc.get(i), 8) }
+    }
+
+    frameIdx = 0
+    pos = 0
+    while pos < frames {
+        curBs = min(bs, frames - pos)
+        fBytes = flacEncodeFrame(pcm, ch, pos, curBs, sr, bps, frameIdx)
+        for i in range(fBytes.len()) { w.writeBits(fBytes.get(i), 8) }
         pos += curBs
         frameIdx += 1
     }
     return w.toBytes()
 }
 
-## Decode a lossless RFC 9639 FLAC byte buffer (constant, verbatim, and fixed-order 0..4 subframes).
+## Encode an AudioBuffer into a compliant RFC 9639 lossless FLAC bitstream (16-bit or 24-bit PCM with real MD5, Mid-Side, and LPC).
+##
+## @param buf Input AudioBuffer (1..8 channels).
+## @param blockSize Samples per FLAC frame (default 1024).
+## @param bitsPerSample Sample bit depth: 16 (default) or 24.
+## @return Complete lossless FLAC file payload as Bytes.
+func flacEncode(buf: AudioBuffer, blockSize: int = 1024, bitsPerSample: int = 16) -> Bytes {
+    return flacEncodeWithMeta(buf, AudioMetadata(), blockSize, bitsPerSample)
+}
+
+## Encode an AudioBuffer into a compliant 24-bit RFC 9639 lossless FLAC bitstream with real MD5, Mid-Side, and LPC.
+##
+## @param buf Input AudioBuffer (1..8 channels).
+## @param blockSize Samples per FLAC frame (default 1024).
+## @return Complete 24-bit lossless FLAC file payload as Bytes.
+func flacEncode24(buf: AudioBuffer, blockSize: int = 1024) -> Bytes {
+    return flacEncodeWithMeta(buf, AudioMetadata(), blockSize, 24)
+}
+
+# ==================== RFC 9639 FLAC Decoder & Metadata Inspection ====================
+
+## Inspect a FLAC byte buffer and return its STREAMINFO parameters including the stored MD5 hex digest.
+##
+## @param data Raw FLAC file bytes starting with `fLaC`.
+## @return FlacStreamInfo record.
+func flacInspect(data: Bytes) -> FlacStreamInfo {
+    if data.len() < 42 || data.slice(0, 4).toStr() != "fLaC" {
+        throw Error("flacInspect: invalid fLaC header")
+    }
+    pos = 4
+    sr = 44100; ch = 1; bits = 16; tot = 0
+    md5B = bytes.alloc(16)
+    isLast = false
+    while !isLast && pos + 4 <= data.len() {
+        hdr = data.get(pos)
+        isLast = (hdr & 128) != 0
+        btype = hdr & 127
+        blen = (data.get(pos + 1) << 16) | (data.get(pos + 2) << 8) | data.get(pos + 3)
+        body = pos + 4
+        if body + blen > data.len() { break }
+        if btype == 0 && blen >= 34 {
+            br = BitReader(data, body + 10)
+            sr = br.readBits(20)
+            ch = br.readBits(3) + 1
+            bits = br.readBits(5) + 1
+            hiTot = br.readBits(4)
+            loTot = br.readBits(32)
+            tot = (hiTot << 32) | loTot
+            for i in range(16) { _ = md5B.set(i, data.get(body + 18 + i)) }
+        }
+        pos = body + blen
+    }
+    return FlacStreamInfo(sr, ch, bits, tot, bytesToHex(md5B))
+}
+
+## Decode a VorbisComment metadata block slice from a FLAC byte buffer.
+##
+## @param data Full FLAC Bytes buffer.
+## @param start Start byte offset of the VorbisComment payload.
+## @param length Byte length of the payload.
+## @return Parsed AudioMetadata.
+func flacDecodeVorbisBlock(data: Bytes, start: int, length: int) -> AudioMetadata {
+    return vorbisCommentDecode(data.slice(start, start + length))
+}
+
+## Extract VorbisComment metadata tags from a FLAC byte buffer (block type 4).
+##
+## @param data Raw FLAC file bytes.
+## @return Parsed AudioMetadata (empty if no VorbisComment block is present).
+func flacReadMetadata(data: Bytes) -> AudioMetadata {
+    if data.len() < 42 || data.slice(0, 4).toStr() != "fLaC" { return AudioMetadata() }
+    pos = 4
+    isLast = false
+    while !isLast && pos + 4 <= data.len() {
+        hdr = data.get(pos)
+        isLast = (hdr & 128) != 0
+        btype = hdr & 127
+        blen = (data.get(pos + 1) << 16) | (data.get(pos + 2) << 8) | data.get(pos + 3)
+        body = pos + 4
+        if body + blen > data.len() { break }
+        if btype == 4 && blen >= 8 {
+            return flacDecodeVorbisBlock(data, body, blen)
+        }
+        pos = body + blen
+    }
+    return AudioMetadata()
+}
+
+## Decode Rice-coded residuals for a Fixed or LPC subframe into a pre-filled warmup sample array.
+##
+## @param r Active BitReader positioned at the residual coding method field.
+## @param curBs Total samples in the subframe.
+## @param order Predictor order (warmup count).
+## @return Decoded residual array of length curBs - order.
+func flacReadResiduals(r: BitReader, curBs: int, order: int) -> List<int> {
+    resMethod = r.readBits(2)
+    if resMethod > 1 { throw Error("flacDecode: unsupported residual coding method") }
+    partOrder = r.readBits(4)
+    nParts = 1 << partOrder
+    pSize = curBs / nParts
+    paramBits = 4
+    if resMethod == 1 { paramBits = 5 }
+    escCode = (1 << paramBits) - 1
+    out = listFill(max(0, curBs - order), 0)
+    idx = 0
+    for p in range(nParts) {
+        cnt = pSize
+        if p == 0 { cnt = pSize - order }
+        riceK = r.readBits(paramBits)
+        if riceK == escCode {
+            rawBits = r.readBits(5)
+            for _ in range(cnt) {
+                v = 0
+                if rawBits > 0 { v = r.readSignedBits(rawBits) }
+                if idx < len(out) { out[idx] = v }
+                idx += 1
+            }
+        } else {
+            for _ in range(cnt) {
+                q = r.readUnary()
+                rem = 0
+                if riceK > 0 { rem = r.readBits(riceK) }
+                u = (q << riceK) | rem
+                res = u >> 1
+                if (u & 1) != 0 { res = -(u >> 1) - 1 }
+                if idx < len(out) { out[idx] = res }
+                idx += 1
+            }
+        }
+    }
+    return out
+}
+
+## Decode one FLAC subframe (Constant, Verbatim, Fixed 0..4, or LPC 1..32) from BitReader r.
+##
+## @param r Active BitReader.
+## @param curBs Number of samples in this subframe.
+## @param subBits Effective bit depth for this channel.
+## @return Decoded signed integer sample list of length curBs.
+func flacDecodeSubframe(r: BitReader, curBs: int, subBits: int) -> List<int> {
+    pad = r.readBits(1)
+    if pad != 0 { throw Error("flacDecode: invalid subframe zero pad bit") }
+    sfType = r.readBits(6)
+    wastedFlag = r.readBits(1)
+    wasted = 0
+    if wastedFlag == 1 { wasted = r.readUnary() + 1 }
+    effBits = max(1, subBits - wasted)
+    chData = listFill(curBs, 0)
+
+    if sfType == 0 {
+        val = r.readSignedBits(effBits)
+        for i in range(curBs) { chData[i] = val }
+    } else if sfType == 1 {
+        for i in range(curBs) { chData[i] = r.readSignedBits(effBits) }
+    } else if sfType >= 8 && sfType <= 12 {
+        order = sfType - 8
+        for i in range(order) { chData[i] = r.readSignedBits(effBits) }
+        res = flacReadResiduals(r, curBs, order)
+        for i in range(order, curBs) {
+            pred = 0
+            if order == 1 { pred = chData[i - 1] }
+            else if order == 2 { pred = 2 * chData[i - 1] - chData[i - 2] }
+            else if order == 3 { pred = 3 * chData[i - 1] - 3 * chData[i - 2] + chData[i - 3] }
+            else if order == 4 { pred = 4 * chData[i - 1] - 6 * chData[i - 2] + 4 * chData[i - 3] - chData[i - 4] }
+            chData[i] = pred + res[i - order]
+        }
+    } else if sfType >= 32 && sfType <= 63 {
+        order = sfType - 31
+        for i in range(order) { chData[i] = r.readSignedBits(effBits) }
+        qlpPrec = r.readBits(4) + 1
+        if qlpPrec == 16 { throw Error("flacDecode: invalid LPC precision 16") }
+        qlpShift = r.readSignedBits(5)
+        if qlpShift < 0 { throw Error("flacDecode: invalid negative LPC shift") }
+        coeffs = listFill(order, 0)
+        for k in range(order) { coeffs[k] = r.readSignedBits(qlpPrec) }
+        res = flacReadResiduals(r, curBs, order)
+        for i in range(order, curBs) {
+            acc = 0
+            for k in range(order) { acc += coeffs[k] * chData[i - 1 - k] }
+            chData[i] = (acc >> qlpShift) + res[i - order]
+        }
+    } else {
+        throw Error("flacDecode: unsupported subframe type")
+    }
+
+    if wasted > 0 {
+        for i in range(curBs) { chData[i] = chData[i] << wasted }
+    }
+    return chData
+}
+
+## Decode a lossless RFC 9639 FLAC byte buffer (8/16/24-bit, Constant/Verbatim/Fixed/LPC, Mid-Side/Left-Side/Right-Side) with CRC-8, CRC-16, and MD5 verification.
 ##
 ## @param data Raw FLAC file bytes starting with `fLaC`.
 ## @return Decoded AudioBuffer.
@@ -361,10 +660,9 @@ func flacDecode(data: Bytes) -> AudioBuffer {
         throw Error("flacDecode: invalid fLaC header")
     }
     pos = 4
-    sr = 44100
-    channels = 1
-    bits = 16
-    totalSamples = 0
+    sr = 44100; channels = 1; bits = 16; totalSamples = 0
+    storedMd5 = bytes.alloc(16)
+    hasMd5 = false
     isLast = false
     while !isLast && pos + 4 <= data.len() {
         hdr = data.get(pos)
@@ -372,6 +670,7 @@ func flacDecode(data: Bytes) -> AudioBuffer {
         btype = hdr & 127
         blen = (data.get(pos + 1) << 16) | (data.get(pos + 2) << 8) | data.get(pos + 3)
         body = pos + 4
+        if body + blen > data.len() { throw Error("flacDecode: truncated metadata block") }
         if btype == 0 && blen >= 34 {
             br = BitReader(data, body + 10)
             sr = br.readBits(20)
@@ -380,24 +679,32 @@ func flacDecode(data: Bytes) -> AudioBuffer {
             hiTot = br.readBits(4)
             loTot = br.readBits(32)
             totalSamples = (hiTot << 32) | loTot
+            for i in range(16) {
+                b = data.get(body + 18 + i)
+                _ = storedMd5.set(i, b)
+                if b != 0 { hasMd5 = true }
+            }
         }
         pos = body + blen
     }
+    if sr <= 0 || channels <= 0 || bits < 4 || bits > 32 {
+        throw Error("flacDecode: invalid STREAMINFO parameters")
+    }
 
-    samples = listFill(totalSamples * channels, 0.0)
-    scale = 1.0 / pow(2.0, float(bits - 1))
+    pcmOut = listFill(totalSamples * channels, 0)
     r = BitReader(data, pos)
     outFrame = 0
     while outFrame < totalSamples && r.bytePos + 4 < data.len() {
+        frameStart = r.bytePos
         sync = r.readBits(14)
-        if sync != 16382 { break }
-        _ = r.readBits(1) # reserved
-        _ = r.readBits(1) # blocking strategy
+        if sync != 16382 { throw Error("flacDecode: lost frame sync") }
+        _ = r.readBits(1)
+        _ = r.readBits(1)
         bsCode = r.readBits(4)
         srCode = r.readBits(4)
         chAssign = r.readBits(4)
-        _ = r.readBits(3) # sample size code
-        _ = r.readBits(1) # reserved
+        _ = r.readBits(3)
+        _ = r.readBits(1)
         _ = r.readUtf8Num()
 
         curBs = 1024
@@ -409,7 +716,11 @@ func flacDecode(data: Bytes) -> AudioBuffer {
 
         if srCode == 12 { _ = r.readBits(8) }
         else if srCode == 13 || srCode == 14 { _ = r.readBits(16) }
-        _ = r.readBits(8) # header CRC-8
+        hdrEnd = r.bytePos
+        gotCrc8 = r.readBits(8)
+        if flacCrc8(data, frameStart, hdrEnd) != gotCrc8 {
+            throw Error("flacDecode: frame header CRC-8 mismatch")
+        }
 
         chBufs = List<List<int>>()
         for c in range(channels) {
@@ -417,102 +728,46 @@ func flacDecode(data: Bytes) -> AudioBuffer {
             if chAssign == 8 && c == 1 { subBits += 1 }
             else if chAssign == 9 && c == 0 { subBits += 1 }
             else if chAssign == 10 && c == 1 { subBits += 1 }
-            _ = r.readBits(1) # zero pad
-            sfType = r.readBits(6)
-            wastedFlag = r.readBits(1)
-            wasted = 0
-            if wastedFlag == 1 { wasted = r.readUnary() + 1 }
-            effBits = subBits - wasted
-
-            chData = listFill(curBs, 0)
-            if sfType == 0 {
-                val = r.readSignedBits(effBits)
-                for i in range(curBs) { chData[i] = val }
-            } else if sfType == 1 {
-                for i in range(curBs) { chData[i] = r.readSignedBits(effBits) }
-            } else if sfType >= 8 && sfType <= 12 {
-                order = sfType - 8
-                for i in range(order) { chData[i] = r.readSignedBits(effBits) }
-                resMethod = r.readBits(2)
-                partOrder = r.readBits(4)
-                nParts = 1 << partOrder
-                pSize = curBs / nParts
-                paramBits = 4
-                if resMethod == 1 { paramBits = 5 }
-                idx = order
-                for p in range(nParts) {
-                    cnt = pSize
-                    if p == 0 { cnt = pSize - order }
-                    riceK = r.readBits(paramBits)
-                    escCode = (1 << paramBits) - 1
-                    if riceK == escCode {
-                        rawBits = r.readBits(5)
-                        for _ in range(cnt) {
-                            res = 0
-                            if rawBits > 0 { res = r.readSignedBits(rawBits) }
-                            pred = 0
-                            if order == 1 { pred = chData[idx - 1] }
-                            else if order == 2 { pred = 2 * chData[idx - 1] - chData[idx - 2] }
-                            else if order == 3 { pred = 3 * chData[idx - 1] - 3 * chData[idx - 2] + chData[idx - 3] }
-                            else if order == 4 { pred = 4 * chData[idx - 1] - 6 * chData[idx - 2] + 4 * chData[idx - 3] - chData[idx - 4] }
-                            chData[idx] = pred + res
-                            idx += 1
-                        }
-                    } else {
-                        for _ in range(cnt) {
-                            q = r.readUnary()
-                            rem = 0
-                            if riceK > 0 { rem = r.readBits(riceK) }
-                            u = (q << riceK) | rem
-                            res = u >> 1
-                            if (u & 1) != 0 { res = -(u >> 1) - 1 }
-                            pred = 0
-                            if order == 1 { pred = chData[idx - 1] }
-                            else if order == 2 { pred = 2 * chData[idx - 1] - chData[idx - 2] }
-                            else if order == 3 { pred = 3 * chData[idx - 1] - 3 * chData[idx - 2] + chData[idx - 3] }
-                            else if order == 4 { pred = 4 * chData[idx - 1] - 6 * chData[idx - 2] + 4 * chData[idx - 3] - chData[idx - 4] }
-                            chData[idx] = pred + res
-                            idx += 1
-                        }
-                    }
-                }
-            } else {
-                throw Error("flacDecode: unsupported subframe type")
-            }
-            if wasted > 0 {
-                for i in range(curBs) { chData[i] = chData[i] << wasted }
-            }
-            chBufs.push(chData)
+            chBufs.push(flacDecodeSubframe(r, curBs, subBits))
         }
         r.alignByte()
-        _ = r.readBits(16) # frame CRC-16
+        frameBodyEnd = r.bytePos
+        gotCrc16 = r.readBits(16)
+        if flacCrc16(data, frameStart, frameBodyEnd) != gotCrc16 {
+            throw Error("flacDecode: frame footer CRC-16 mismatch")
+        }
 
-        # Apply channel decorrelation if mid/side or left/right side
         for i in range(curBs) {
             if outFrame + i >= totalSamples { break }
+            base = (outFrame + i) * channels
             if channels == 2 && chAssign == 8 {
-                l = chBufs[0][i]
-                s = chBufs[1][i]
-                samples[(outFrame + i) * 2] = float(l) * scale
-                samples[(outFrame + i) * 2 + 1] = float(l - s) * scale
+                l = chBufs[0][i]; s = chBufs[1][i]
+                pcmOut[base] = l; pcmOut[base + 1] = l - s
             } else if channels == 2 && chAssign == 9 {
-                s = chBufs[0][i]
-                ri = chBufs[1][i]
-                samples[(outFrame + i) * 2] = float(ri + s) * scale
-                samples[(outFrame + i) * 2 + 1] = float(ri) * scale
+                s = chBufs[0][i]; ri = chBufs[1][i]
+                pcmOut[base] = ri + s; pcmOut[base + 1] = ri
             } else if channels == 2 && chAssign == 10 {
-                m = chBufs[0][i]
-                s = chBufs[1][i]
+                m = chBufs[0][i]; s = chBufs[1][i]
                 m2 = (m << 1) | (s & 1)
-                samples[(outFrame + i) * 2] = float((m2 + s) >> 1) * scale
-                samples[(outFrame + i) * 2 + 1] = float((m2 - s) >> 1) * scale
+                pcmOut[base] = (m2 + s) >> 1; pcmOut[base + 1] = (m2 - s) >> 1
             } else {
-                for c in range(channels) {
-                    samples[(outFrame + i) * channels + c] = float(chBufs[c][i]) * scale
-                }
+                for c in range(channels) { pcmOut[base + c] = chBufs[c][i] }
             }
         }
         outFrame += curBs
     }
+
+    if hasMd5 && totalSamples > 0 {
+        calcMd5 = flacPcmMd5(pcmOut, bits)
+        for i in range(16) {
+            if calcMd5.get(i) != storedMd5.get(i) {
+                throw Error("flacDecode: decoded PCM MD5 checksum mismatch")
+            }
+        }
+    }
+
+    scale = 1.0 / pow(2.0, float(bits - 1))
+    samples = listFill(totalSamples * channels, 0.0)
+    for i in range(len(pcmOut)) { samples[i] = float(pcmOut[i]) * scale }
     return AudioBuffer(totalSamples, channels, sr, samples)
 }

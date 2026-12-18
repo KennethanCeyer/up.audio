@@ -1,0 +1,607 @@
+# up.audio: Audio metadata codecs (ID3v2, VorbisComment, WAV LIST/INFO, BWF bext) and RFC 1321 MD5 checksum
+
+import bytes
+import math
+import clampI from buffer
+
+## Structured audio tag metadata shared across ID3v2, VorbisComment (FLAC/OGG), and WAV LIST/INFO.
+class AudioMetadata {
+    title: str
+    artist: str
+    album: str
+    track: str
+    year: str
+    genre: str
+    comment: str
+    customKeys: List<str>
+    customVals: List<str>
+
+    ## Construct an AudioMetadata record with optional standard tag fields.
+    ##
+    ## @param title Track title.
+    ## @param artist Track artist or performer.
+    ## @param album Album or release title.
+    ## @param track Track number string (e.g. "3" or "3/12").
+    ## @param year Release year string (e.g. "2026").
+    ## @param genre Genre name.
+    ## @param comment Free-form comment.
+    func init(
+        title: str = "",
+        artist: str = "",
+        album: str = "",
+        track: str = "",
+        year: str = "",
+        genre: str = "",
+        comment: str = ""
+    ) {
+        this.title = title
+        this.artist = artist
+        this.album = album
+        this.track = track
+        this.year = year
+        this.genre = genre
+        this.comment = comment
+        this.customKeys = List<str>()
+        this.customVals = List<str>()
+    }
+
+    ## Set or update a custom metadata key/value pair.
+    ##
+    ## @param key Tag key name.
+    ## @param val Tag value string.
+    ## @return This AudioMetadata for fluent chaining.
+    func setCustom(key: str, val: str) -> AudioMetadata {
+        for i in range(len(this.customKeys)) {
+            if this.customKeys[i] == key {
+                this.customVals[i] = val
+                return this
+            }
+        }
+        this.customKeys.push(key)
+        this.customVals.push(val)
+        return this
+    }
+
+    ## Read a custom metadata value by key, returning empty string if absent.
+    ##
+    ## @param key Tag key name.
+    ## @return Stored value or empty string.
+    func getCustom(key: str) -> str {
+        for i in range(len(this.customKeys)) {
+            if this.customKeys[i] == key { return this.customVals[i] }
+        }
+        return ""
+    }
+}
+
+## Broadcast Wave Format (EBU Tech 3285 BWF) `bext` chunk metadata.
+class BwfMetadata {
+    description: str
+    originator: str
+    originatorRef: str
+    originationDate: str
+    originationTime: str
+    timeReference: int
+
+    ## Construct a BwfMetadata record for WAV BWF `bext` chunks.
+    ##
+    ## @param description Program description (up to 256 ASCII chars).
+    ## @param originator Originating studio or application (up to 32 ASCII chars).
+    ## @param originatorRef Originator reference identifier (up to 32 ASCII chars).
+    ## @param originationDate Date string formatted YYYY-MM-DD (10 chars).
+    ## @param originationTime Time string formatted HH:MM:SS (8 chars).
+    ## @param timeReference First-sample timecode offset in samples from midnight.
+    func init(
+        description: str = "",
+        originator: str = "up.audio",
+        originatorRef: str = "",
+        originationDate: str = "2026-01-01",
+        originationTime: str = "00:00:00",
+        timeReference: int = 0
+    ) {
+        this.description = description
+        this.originator = originator
+        this.originatorRef = originatorRef
+        this.originationDate = originationDate
+        this.originationTime = originationTime
+        this.timeReference = max(0, timeReference)
+    }
+}
+
+# ==================== Pure-up RFC 1321 MD5 Checksum ====================
+
+## Rotate a 32-bit unsigned integer left by s bits.
+##
+## @param x 32-bit unsigned integer.
+## @param s Shift amount in [0, 31].
+## @return Rotated 32-bit unsigned integer.
+func md5RotL(x: int, s: int) -> int {
+    u = x & 4294967295
+    return ((u << s) | (u >> (32 - s))) & 4294967295
+}
+
+## Build the 64-entry RFC 1321 MD5 sine constant table floor(2^32 * |sin(i + 1)|).
+##
+## @return List of 64 32-bit unsigned integer constants.
+func md5TableK() -> List<int> {
+    k = listFill(64, 0)
+    for i in range(64) {
+        v = math.floor(abs(math.sin(float(i + 1))) * 4294967296.0)
+        k[i] = int(v) & 4294967295
+    }
+    return k
+}
+
+## Compute the 16-byte RFC 1321 MD5 message digest of a Bytes buffer.
+##
+## Used for RFC 9639 FLAC STREAMINFO raw-PCM integrity signatures and general hashing.
+##
+## @param data Input Bytes buffer.
+## @return 16-byte MD5 digest as Bytes.
+func md5Digest(data: Bytes) -> Bytes {
+    n = data.len()
+    bitLen = n * 8
+    padRem = (56 - ((n + 1) % 64) + 64) % 64
+    total = n + 1 + padRem + 8
+    msg = bytes.alloc(total)
+    for i in range(n) { _ = msg.set(i, data.get(i)) }
+    _ = msg.set(n, 128)
+    for i in range(8) {
+        _ = msg.set(total - 8 + i, (bitLen >> (i * 8)) & 255)
+    }
+
+    sArr = [
+        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+        5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+        4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+        6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21
+    ]
+    kTbl = md5TableK()
+    mMask = 4294967295
+    a0 = 1732584193
+    b0 = 4023233417
+    c0 = 2562383102
+    d0 = 271733878
+    mWords = listFill(16, 0)
+
+    off = 0
+    while off < total {
+        for j in range(16) {
+            p = off + j * 4
+            mWords[j] = msg.get(p) | (msg.get(p + 1) << 8) | (msg.get(p + 2) << 16) | (msg.get(p + 3) << 24)
+        }
+        a = a0; b = b0; c = c0; d = d0
+        for i in range(64) {
+            f = 0; g = 0
+            if i < 16 {
+                f = (b & c) | ((b ^ mMask) & d)
+                g = i
+            } else if i < 32 {
+                f = (d & b) | ((d ^ mMask) & c)
+                g = (5 * i + 1) & 15
+            } else if i < 48 {
+                f = b ^ c ^ d
+                g = (3 * i + 5) & 15
+            } else {
+                f = c ^ (b | (d ^ mMask))
+                g = (7 * i) & 15
+            }
+            f = (f + a + kTbl[i] + mWords[g]) & mMask
+            a = d
+            d = c
+            c = b
+            b = (b + md5RotL(f, sArr[i])) & mMask
+        }
+        a0 = (a0 + a) & mMask
+        b0 = (b0 + b) & mMask
+        c0 = (c0 + c) & mMask
+        d0 = (d0 + d) & mMask
+        off += 64
+    }
+
+    out = bytes.alloc(16)
+    words = [a0, b0, c0, d0]
+    for wi in range(4) {
+        w = words[wi]
+        _ = out.set(wi * 4, w & 255)
+        _ = out.set(wi * 4 + 1, (w >> 8) & 255)
+        _ = out.set(wi * 4 + 2, (w >> 16) & 255)
+        _ = out.set(wi * 4 + 3, (w >> 24) & 255)
+    }
+    return out
+}
+
+## Format a 16-byte digest Bytes buffer as a lowercase 32-character hexadecimal string.
+##
+## @param digest 16-byte digest buffer.
+## @return Lowercase hexadecimal string.
+func bytesToHex(digest: Bytes) -> str {
+    n = digest.len()
+    out = bytes.alloc(n * 2)
+    for i in range(n) {
+        b = digest.get(i)
+        hi = (b >> 4) & 15
+        lo = b & 15
+        cHi = 48 + hi
+        if hi >= 10 { cHi = 87 + hi }
+        cLo = 48 + lo
+        if lo >= 10 { cLo = 87 + lo }
+        _ = out.set(i * 2, cHi)
+        _ = out.set(i * 2 + 1, cLo)
+    }
+    return out.toStr()
+}
+
+## Compute the lowercase 32-character hexadecimal RFC 1321 MD5 hash of a Bytes buffer.
+##
+## @param data Input Bytes buffer.
+## @return 32-character lowercase hex MD5 string.
+func md5Hex(data: Bytes) -> str {
+    return bytesToHex(md5Digest(data))
+}
+
+# ==================== VorbisComment Codec (FLAC & OGG Vorbis) ====================
+
+## Append a 32-bit little-endian integer into a List<int> byte accumulator.
+##
+## @param dst Destination byte list.
+## @param v Unsigned 32-bit integer value.
+## @return nil
+func pushU32Le(dst: List<int>, v: int) -> nil {
+    dst.push(v & 255)
+    dst.push((v >> 8) & 255)
+    dst.push((v >> 16) & 255)
+    dst.push((v >> 24) & 255)
+}
+
+## Append a length-prefixed UTF-8 string (32-bit LE length + bytes) for VorbisComment encoding.
+##
+## @param dst Destination byte list.
+## @param s String payload.
+## @return nil
+func pushVorbisStr(dst: List<int>, s: str) -> nil {
+    raw = bytes.fromStr(s)
+    pushU32Le(dst, raw.len())
+    for i in range(raw.len()) { dst.push(raw.get(i)) }
+}
+
+## Encode an AudioMetadata record into a standard VorbisComment binary payload (used by FLAC and OGG Vorbis).
+##
+## @param meta Source AudioMetadata tags.
+## @param vendor Vendor string (default "up.audio 0.1.0").
+## @return Encoded VorbisComment Bytes.
+func vorbisCommentEncode(meta: AudioMetadata, vendor: str = "up.audio 0.1.0") -> Bytes {
+    entries = List<str>()
+    if len(meta.title) > 0 { entries.push("TITLE=" + meta.title) }
+    if len(meta.artist) > 0 { entries.push("ARTIST=" + meta.artist) }
+    if len(meta.album) > 0 { entries.push("ALBUM=" + meta.album) }
+    if len(meta.track) > 0 { entries.push("TRACKNUMBER=" + meta.track) }
+    if len(meta.year) > 0 { entries.push("DATE=" + meta.year) }
+    if len(meta.genre) > 0 { entries.push("GENRE=" + meta.genre) }
+    if len(meta.comment) > 0 { entries.push("COMMENT=" + meta.comment) }
+    for i in range(len(meta.customKeys)) {
+        entries.push(meta.customKeys[i] + "=" + meta.customVals[i])
+    }
+    buf = List<int>()
+    pushVorbisStr(buf, vendor)
+    pushU32Le(buf, len(entries))
+    for i in range(len(entries)) { pushVorbisStr(buf, entries[i]) }
+    out = bytes.alloc(len(buf))
+    for i in range(len(buf)) { _ = out.set(i, buf[i]) }
+    return out
+}
+
+## Convert an ASCII string to uppercase for case-insensitive tag key comparison.
+##
+## @param s Input string.
+## @return Uppercased ASCII string.
+func asciiUpper(s: str) -> str {
+    raw = bytes.fromStr(s)
+    out = bytes.alloc(raw.len())
+    for i in range(raw.len()) {
+        b = raw.get(i)
+        if b >= 97 && b <= 122 { b -= 32 }
+        _ = out.set(i, b)
+    }
+    return out.toStr()
+}
+
+## Decode a byte subrange [start, end) into a UTF-8 string.
+##
+## @param data Source Bytes buffer.
+## @param start Inclusive start offset.
+## @param end Exclusive end offset.
+## @return Decoded string slice.
+func bytesSliceStr(data: Bytes, start: int, end: int) -> str {
+    if end <= start { return "" }
+    return data.slice(start, end).toStr()
+}
+
+## Extract a substring [start, end) from a string.
+##
+## @param s Source string.
+## @param start Inclusive start index.
+## @param end Exclusive end index.
+## @return Substring slice.
+func strSub(s: str, start: int, end: int) -> str {
+    if end <= start { return "" }
+    return s.slice(start, end)
+}
+
+## Decode a standard VorbisComment binary payload (FLAC block type 4 or OGG Vorbis packet 1 body) into AudioMetadata.
+##
+## @param data Raw VorbisComment bytes starting at the vendor length field.
+## @return Parsed AudioMetadata.
+func vorbisCommentDecode(data: Bytes) -> AudioMetadata {
+    meta = AudioMetadata()
+    if data.len() < 8 { return meta }
+    vLen = data.get(0) | (data.get(1) << 8) | (data.get(2) << 16) | (data.get(3) << 24)
+    pos = 4 + vLen
+    if vLen < 0 || pos + 4 > data.len() { return meta }
+    nComments = data.get(pos) | (data.get(pos + 1) << 8) | (data.get(pos + 2) << 16) | (data.get(pos + 3) << 24)
+    pos += 4
+    if nComments < 0 || nComments > 4096 { return meta }
+    for _ in range(nComments) {
+        if pos + 4 > data.len() { break }
+        cLen = data.get(pos) | (data.get(pos + 1) << 8) | (data.get(pos + 2) << 16) | (data.get(pos + 3) << 24)
+        pos += 4
+        if cLen < 0 || pos + cLen > data.len() { break }
+        entry = bytesSliceStr(data, pos, pos + cLen)
+        pos += cLen
+        eq = entry.indexOf("=")
+        if eq <= 0 { continue }
+        key = asciiUpper(strSub(entry, 0, eq))
+        val = strSub(entry, eq + 1, len(entry))
+        if key == "TITLE" { meta.title = val }
+        else if key == "ARTIST" { meta.artist = val }
+        else if key == "ALBUM" { meta.album = val }
+        else if key == "TRACKNUMBER" || key == "TRACK" { meta.track = val }
+        else if key == "DATE" || key == "YEAR" { meta.year = val }
+        else if key == "GENRE" { meta.genre = val }
+        else if key == "COMMENT" || key == "DESCRIPTION" { meta.comment = val }
+        else { _ = meta.setCustom(key, val) }
+    }
+    return meta
+}
+
+# ==================== ID3v2.3 / ID3v2.4 Metadata Codec ====================
+
+## Append one ID3v2.4 UTF-8 text frame (4-byte frame ID + synchsafe size + 2 flag bytes + encoding 3 + text).
+##
+## @param dst Destination byte accumulator.
+## @param frameId 4-character ID3v2 frame identifier (e.g. "TIT2", "TPE1").
+## @param text UTF-8 text value.
+## @return nil
+func pushId3TextFrame(dst: List<int>, frameId: str, text: str) -> nil {
+    if len(text) == 0 { return }
+    idB = bytes.fromStr(frameId)
+    valB = bytes.fromStr(text)
+    fSize = 1 + valB.len()
+    for i in range(4) { dst.push(idB.get(i)) }
+    dst.push((fSize >> 21) & 127)
+    dst.push((fSize >> 14) & 127)
+    dst.push((fSize >> 7) & 127)
+    dst.push(fSize & 127)
+    dst.push(0); dst.push(0)
+    dst.push(3) # UTF-8 encoding
+    for i in range(valB.len()) { dst.push(valB.get(i)) }
+}
+
+## Encode an AudioMetadata record into a standard ID3v2.4 tag header + frames block.
+##
+## @param meta Source AudioMetadata record.
+## @return Complete ID3v2.4 Bytes block starting with "ID3".
+func id3v2Encode(meta: AudioMetadata) -> Bytes {
+    frames = List<int>()
+    pushId3TextFrame(frames, "TIT2", meta.title)
+    pushId3TextFrame(frames, "TPE1", meta.artist)
+    pushId3TextFrame(frames, "TALB", meta.album)
+    pushId3TextFrame(frames, "TRCK", meta.track)
+    pushId3TextFrame(frames, "TDRC", meta.year)
+    pushId3TextFrame(frames, "TCON", meta.genre)
+    if len(meta.comment) > 0 {
+        cB = bytes.fromStr(meta.comment)
+        fSize = 1 + 3 + 1 + cB.len()
+        idB = bytes.fromStr("COMM")
+        for i in range(4) { frames.push(idB.get(i)) }
+        frames.push((fSize >> 21) & 127); frames.push((fSize >> 14) & 127)
+        frames.push((fSize >> 7) & 127); frames.push(fSize & 127)
+        frames.push(0); frames.push(0)
+        frames.push(3) # UTF-8
+        frames.push(101); frames.push(110); frames.push(103) # "eng"
+        frames.push(0) # empty short description
+        for i in range(cB.len()) { frames.push(cB.get(i)) }
+    }
+    for i in range(len(meta.customKeys)) {
+        kB = bytes.fromStr(meta.customKeys[i])
+        vB = bytes.fromStr(meta.customVals[i])
+        fSize = 1 + kB.len() + 1 + vB.len()
+        idB = bytes.fromStr("TXXX")
+        for j in range(4) { frames.push(idB.get(j)) }
+        frames.push((fSize >> 21) & 127); frames.push((fSize >> 14) & 127)
+        frames.push((fSize >> 7) & 127); frames.push(fSize & 127)
+        frames.push(0); frames.push(0)
+        frames.push(3)
+        for j in range(kB.len()) { frames.push(kB.get(j)) }
+        frames.push(0)
+        for j in range(vB.len()) { frames.push(vB.get(j)) }
+    }
+
+    bodyLen = len(frames)
+    out = bytes.alloc(10 + bodyLen)
+    _ = out.set(0, 73); _ = out.set(1, 68); _ = out.set(2, 51) # "ID3"
+    _ = out.set(3, 4); _ = out.set(4, 0); _ = out.set(5, 0)    # v2.4.0, flags=0
+    _ = out.set(6, (bodyLen >> 21) & 127)
+    _ = out.set(7, (bodyLen >> 14) & 127)
+    _ = out.set(8, (bodyLen >> 7) & 127)
+    _ = out.set(9, bodyLen & 127)
+    for i in range(bodyLen) { _ = out.set(10 + i, frames[i]) }
+    return out
+}
+
+## Return the total byte length of a leading ID3v2 tag if present at offset 0, or 0 otherwise.
+##
+## @param data Raw audio file bytes.
+## @return Total byte size of leading ID3v2 header + body, or 0 if no ID3v2 header is present.
+func id3v2SkipOffset(data: Bytes) -> int {
+    if data.len() < 10 { return 0 }
+    if data.get(0) != 73 || data.get(1) != 68 || data.get(2) != 51 { return 0 }
+    sz = ((data.get(6) & 127) << 21) | ((data.get(7) & 127) << 14) | ((data.get(8) & 127) << 7) | (data.get(9) & 127)
+    return min(data.len(), 10 + sz)
+}
+
+## Trim trailing NUL (0x00) bytes from a decoded metadata string slice.
+##
+## @param data Source Bytes buffer.
+## @param start Inclusive start byte offset.
+## @param end Exclusive end byte offset.
+## @return Decoded string with trailing NUL padding removed.
+func trimNulSlice(data: Bytes, start: int, end: int) -> str {
+    e = end
+    while e > start && data.get(e - 1) == 0 { e -= 1 }
+    if e <= start { return "" }
+    return data.slice(start, e).toStr()
+}
+
+## Decode an ID3v2.3 or ID3v2.4 metadata tag from the beginning of a Bytes buffer.
+##
+## @param data Raw ID3v2 tag bytes (or audio stream prefixed with an ID3v2 tag).
+## @return Parsed AudioMetadata record.
+func id3v2Decode(data: Bytes) -> AudioMetadata {
+    meta = AudioMetadata()
+    total = id3v2SkipOffset(data)
+    if total <= 10 { return meta }
+    verMajor = data.get(3)
+    pos = 10
+    while pos + 10 <= total {
+        b0 = data.get(pos)
+        if b0 == 0 { break }
+        fid = bytesSliceStr(data, pos, pos + 4)
+        fSize = 0
+        if verMajor >= 4 {
+            fSize = ((data.get(pos + 4) & 127) << 21) | ((data.get(pos + 5) & 127) << 14) | ((data.get(pos + 6) & 127) << 7) | (data.get(pos + 7) & 127)
+        } else {
+            fSize = (data.get(pos + 4) << 24) | (data.get(pos + 5) << 16) | (data.get(pos + 6) << 8) | data.get(pos + 7)
+        }
+        pos += 10
+        if fSize <= 0 || pos + fSize > total { break }
+        if fid == "COMM" && fSize > 5 {
+            # Skip encoding(1) + lang(3) + short-desc up to NUL
+            p = pos + 4
+            while p < pos + fSize && data.get(p) != 0 { p += 1 }
+            if p < pos + fSize { p += 1 }
+            meta.comment = trimNulSlice(data, p, pos + fSize)
+        } else if fid == "TXXX" && fSize > 2 {
+            p = pos + 1
+            while p < pos + fSize && data.get(p) != 0 { p += 1 }
+            k = trimNulSlice(data, pos + 1, p)
+            if p < pos + fSize { p += 1 }
+            v = trimNulSlice(data, p, pos + fSize)
+            if len(k) > 0 { _ = meta.setCustom(k, v) }
+        } else if fSize > 1 {
+            txt = trimNulSlice(data, pos + 1, pos + fSize)
+            if fid == "TIT2" { meta.title = txt }
+            else if fid == "TPE1" { meta.artist = txt }
+            else if fid == "TALB" { meta.album = txt }
+            else if fid == "TRCK" { meta.track = txt }
+            else if fid == "TDRC" || fid == "TYER" { meta.year = txt }
+            else if fid == "TCON" { meta.genre = txt }
+        }
+        pos += fSize
+    }
+    return meta
+}
+
+# ==================== WAV LIST/INFO & BWF bext Chunk Codecs ====================
+
+## Encode a Broadcast Wave Format (BWF) `bext` chunk body (602 bytes, version 1).
+##
+## @param bwf Source BwfMetadata record.
+## @return 602-byte `bext` chunk payload (without the 8-byte chunk header).
+func wavBextEncode(bwf: BwfMetadata) -> Bytes {
+    out = bytes.alloc(602)
+    fields = [
+        [0, 256], [256, 32], [288, 32], [320, 10], [330, 8]
+    ]
+    vals = [bwf.description, bwf.originator, bwf.originatorRef, bwf.originationDate, bwf.originationTime]
+    for fi in range(5) {
+        off = fields[fi][0]
+        cap = fields[fi][1]
+        raw = bytes.fromStr(vals[fi])
+        lim = min(cap, raw.len())
+        for i in range(lim) { _ = out.set(off + i, raw.get(i)) }
+    }
+    tr = max(0, bwf.timeReference)
+    for i in range(8) {
+        _ = out.set(338 + i, (tr >> (i * 8)) & 255)
+    }
+    _ = out.set(346, 1) # BWF version = 1
+    return out
+}
+
+## Decode a Broadcast Wave Format (BWF) `bext` chunk payload into BwfMetadata.
+##
+## @param body Raw `bext` chunk body (at least 348 bytes).
+## @return Parsed BwfMetadata record.
+func wavBextDecode(body: Bytes) -> BwfMetadata {
+    if body.len() < 346 { return BwfMetadata() }
+    desc = trimNulSlice(body, 0, 256)
+    orig = trimNulSlice(body, 256, 288)
+    oref = trimNulSlice(body, 288, 320)
+    odate = trimNulSlice(body, 320, 330)
+    otime = trimNulSlice(body, 330, 338)
+    tr = 0
+    for i in range(8) { tr = tr | (body.get(338 + i) << (i * 8)) }
+    return BwfMetadata(desc, orig, oref, odate, otime, tr)
+}
+
+## Encode an AudioMetadata record as a RIFF WAV `LIST` chunk body starting with `INFO`.
+##
+## @param meta Source AudioMetadata tags.
+## @return `LIST` chunk body bytes (without the outer 8-byte `LIST` + size header).
+func wavListInfoEncode(meta: AudioMetadata) -> Bytes {
+    ids = ["INAM", "IART", "IPRD", "ITRK", "ICRD", "IGNR", "ICMT"]
+    vals = [meta.title, meta.artist, meta.album, meta.track, meta.year, meta.genre, meta.comment]
+    buf = List<int>()
+    buf.push(73); buf.push(78); buf.push(70); buf.push(79) # "INFO"
+    for i in range(len(ids)) {
+        if len(vals[i]) == 0 { continue }
+        idB = bytes.fromStr(ids[i])
+        vB = bytes.fromStr(vals[i])
+        cLen = vB.len() + 1 # NUL-terminated
+        for j in range(4) { buf.push(idB.get(j)) }
+        pushU32Le(buf, cLen)
+        for j in range(vB.len()) { buf.push(vB.get(j)) }
+        buf.push(0)
+        if (cLen & 1) == 1 { buf.push(0) }
+    }
+    out = bytes.alloc(len(buf))
+    for i in range(len(buf)) { _ = out.set(i, buf[i]) }
+    return out
+}
+
+## Decode a RIFF WAV `LIST` chunk body (beginning with `INFO`) into an AudioMetadata record.
+##
+## @param body `LIST` chunk body bytes.
+## @return Parsed AudioMetadata.
+func wavListInfoDecode(body: Bytes) -> AudioMetadata {
+    meta = AudioMetadata()
+    if body.len() < 4 || body.slice(0, 4).toStr() != "INFO" { return meta }
+    pos = 4
+    while pos + 8 <= body.len() {
+        subId = bytesSliceStr(body, pos, pos + 4)
+        sz = body.get(pos + 4) | (body.get(pos + 5) << 8) | (body.get(pos + 6) << 16) | (body.get(pos + 7) << 24)
+        pos += 8
+        if sz < 0 || pos + sz > body.len() { break }
+        txt = trimNulSlice(body, pos, pos + sz)
+        if subId == "INAM" { meta.title = txt }
+        else if subId == "IART" { meta.artist = txt }
+        else if subId == "IPRD" { meta.album = txt }
+        else if subId == "ITRK" { meta.track = txt }
+        else if subId == "ICRD" { meta.year = txt }
+        else if subId == "IGNR" { meta.genre = txt }
+        else if subId == "ICMT" { meta.comment = txt }
+        pos += sz + (sz & 1)
+    }
+    return meta
+}

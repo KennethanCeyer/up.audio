@@ -1,0 +1,240 @@
+# up.audio: MSB-first bitstream reader/writer, FLAC CRC-8/CRC-16, and FlacStreamInfo
+
+import bytes
+
+
+## Decoded metadata summary from a FLAC STREAMINFO block.
+class FlacStreamInfo {
+    sampleRate: int
+    channels: int
+    bitsPerSample: int
+    totalSamples: int
+    md5Hex: str
+
+    ## Construct a FlacStreamInfo record.
+    ##
+    ## @param sampleRate Sampling rate in Hz.
+    ## @param channels Channel count (1..8).
+    ## @param bitsPerSample Sample bit depth (8, 16, or 24).
+    ## @param totalSamples Total inter-channel frame count.
+    ## @param md5Str Lowercase 32-char hexadecimal raw-PCM MD5 digest from STREAMINFO.
+    func init(sampleRate: int, channels: int, bitsPerSample: int, totalSamples: int, md5Str: str) {
+        this.sampleRate = sampleRate
+        this.channels = channels
+        this.bitsPerSample = bitsPerSample
+        this.totalSamples = totalSamples
+        this.md5Hex = md5Str
+    }
+}
+
+## Compute FLAC CRC-8 checksum (polynomial x^8 + x^2 + x + 1, 0x07) over a byte slice.
+##
+## @param data Source Bytes buffer.
+## @param start Inclusive start offset.
+## @param end Exclusive end offset.
+## @return 8-bit CRC integer in [0, 255].
+func flacCrc8(data: Bytes, start: int, end: int) -> int {
+    crc = 0
+    for i in range(start, end) {
+        crc = crc ^ data.get(i)
+        for _ in range(8) {
+            if (crc & 128) != 0 { crc = ((crc << 1) ^ 7) & 255 }
+            else { crc = (crc << 1) & 255 }
+        }
+    }
+    return crc
+}
+
+## Compute FLAC CRC-16 checksum (polynomial x^16 + x^15 + x^2 + 1, 0x8005) over a byte slice.
+##
+## @param data Source Bytes buffer.
+## @param start Inclusive start offset.
+## @param end Exclusive end offset.
+## @return 16-bit CRC integer in [0, 65535].
+func flacCrc16(data: Bytes, start: int, end: int) -> int {
+    crc = 0
+    for i in range(start, end) {
+        crc = crc ^ (data.get(i) << 8)
+        for _ in range(8) {
+            if (crc & 32768) != 0 { crc = ((crc << 1) ^ 32773) & 65535 }
+            else { crc = (crc << 1) & 65535 }
+        }
+    }
+    return crc
+}
+
+## Bitstream writer helper for RFC 9639 FLAC frame encoding.
+class BitWriter {
+    buf: List<int>
+    cur: int
+    bits: int
+
+    ## Initialize an empty BitWriter.
+    func init() {
+        this.buf = List<int>()
+        this.cur = 0
+        this.bits = 0
+    }
+
+    ## Write the lowest nBits bits of val in MSB-first order.
+    ##
+    ## @param val Integer value (masked to nBits).
+    ## @param nBits Number of bits to write (1..32).
+    ## @return nil
+    func writeBits(val: int, nBits: int) -> nil {
+        i = nBits - 1
+        while i >= 0 {
+            this.cur = (this.cur << 1) | ((val >> i) & 1)
+            this.bits += 1
+            if this.bits == 8 {
+                this.buf.push(this.cur & 255)
+                this.cur = 0
+                this.bits = 0
+            }
+            i -= 1
+        }
+    }
+
+    ## Pad the current partial byte with zero bits to align on a byte boundary.
+    ##
+    ## @return nil
+    func alignByte() -> nil {
+        if this.bits > 0 {
+            this.buf.push((this.cur << (8 - this.bits)) & 255)
+            this.cur = 0
+            this.bits = 0
+        }
+    }
+
+    ## Write a FLAC UTF-8 style variable-length frame/sample number.
+    ##
+    ## @param v Non-negative integer to encode.
+    ## @return nil
+    func writeUtf8Num(v: int) -> nil {
+        if v < 128 {
+            this.writeBits(v, 8)
+        } else if v < 2048 {
+            this.writeBits(192 | ((v >> 6) & 31), 8)
+            this.writeBits(128 | (v & 63), 8)
+        } else if v < 65536 {
+            this.writeBits(224 | ((v >> 12) & 15), 8)
+            this.writeBits(128 | ((v >> 6) & 63), 8)
+            this.writeBits(128 | (v & 63), 8)
+        } else {
+            this.writeBits(240 | ((v >> 18) & 7), 8)
+            this.writeBits(128 | ((v >> 12) & 63), 8)
+            this.writeBits(128 | ((v >> 6) & 63), 8)
+            this.writeBits(128 | (v & 63), 8)
+        }
+    }
+
+    ## Return total bits currently written into this BitWriter.
+    ##
+    ## @return Bit count.
+    func bitLen() -> int {
+        return len(this.buf) * 8 + this.bits
+    }
+
+    ## Materialize all written bytes into a Bytes buffer.
+    ##
+    ## @return Bytes containing the encoded bitstream.
+    func toBytes() -> Bytes {
+        this.alignByte()
+        n = len(this.buf)
+        out = bytes.alloc(n)
+        for i in range(n) { _ = out.set(i, this.buf[i]) }
+        return out
+    }
+}
+
+## Bitstream reader helper for RFC 9639 FLAC frame decoding.
+class BitReader {
+    data: Bytes
+    bytePos: int
+    bitPos: int
+
+    ## Construct a BitReader starting at a byte offset in data.
+    ##
+    ## @param data Source Bytes buffer.
+    ## @param startByte Starting byte offset.
+    func init(data: Bytes, startByte: int) {
+        this.data = data
+        this.bytePos = startByte
+        this.bitPos = 0
+    }
+
+    ## Read nBits unsigned bits in MSB-first order.
+    ##
+    ## @param nBits Number of bits to read.
+    ## @return Unsigned integer value.
+    func readBits(nBits: int) -> int {
+        res = 0
+        for _ in range(nBits) {
+            if this.bytePos >= this.data.len() { return res }
+            b = (this.data.get(this.bytePos) >> (7 - this.bitPos)) & 1
+            res = (res << 1) | b
+            this.bitPos += 1
+            if this.bitPos == 8 {
+                this.bitPos = 0
+                this.bytePos += 1
+            }
+        }
+        return res
+    }
+
+    ## Read nBits signed two's complement bits in MSB-first order.
+    ##
+    ## @param nBits Bit width of the signed integer.
+    ## @return Signed integer value.
+    func readSignedBits(nBits: int) -> int {
+        if nBits <= 0 { return 0 }
+        u = this.readBits(nBits)
+        half = 1 << (nBits - 1)
+        if u >= half { return u - (1 << nBits) }
+        return u
+    }
+
+    ## Advance to the next byte boundary if currently mid-byte.
+    ##
+    ## @return nil
+    func alignByte() -> nil {
+        if this.bitPos > 0 {
+            this.bitPos = 0
+            this.bytePos += 1
+        }
+    }
+
+    ## Read a FLAC UTF-8 style variable-length frame/sample number.
+    ##
+    ## @return Decoded integer value.
+    func readUtf8Num() -> int {
+        b0 = this.readBits(8)
+        if (b0 & 128) == 0 { return b0 }
+        if (b0 & 224) == 192 {
+            b1 = this.readBits(8)
+            return ((b0 & 31) << 6) | (b1 & 63)
+        }
+        if (b0 & 240) == 224 {
+            b1 = this.readBits(8); b2 = this.readBits(8)
+            return ((b0 & 15) << 12) | ((b1 & 63) << 6) | (b2 & 63)
+        }
+        b1 = this.readBits(8); b2 = this.readBits(8); b3 = this.readBits(8)
+        return ((b0 & 7) << 18) | ((b1 & 63) << 12) | ((b2 & 63) << 6) | (b3 & 63)
+    }
+
+    ## Read a unary-coded quotient (count of leading zeros terminated by a 1 bit).
+    ##
+    ## @return Non-negative quotient integer.
+    func readUnary() -> int {
+        q = 0
+        while this.bytePos < this.data.len() {
+            if this.readBits(1) == 1 { return q }
+            q += 1
+        }
+        return q
+    }
+}
+
+# ==================== PCM Quantization, MD5 & Predictors ====================
+
+## Quantize interleaved float AudioBuffer samples into signed integer PCM matching bitsPerSample (16 or 24).

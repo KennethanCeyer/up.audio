@@ -2,7 +2,8 @@
 
 import math
 import AudioBuffer, AUDIO_PI, AUDIO_TAU, dbToLinear, linearToDb, clampF from buffer
-import SvfFilter from filter
+import SvfFilter from filter_eq
+import bs1770Stage1Coeffs, bs1770Stage2Coeffs, measureTruePeakLinear from dsp.loudness
 
 ## Composable reactive stream of float64 audio parameter or metering events supporting filter, map, subscribe, and collect.
 class AudioParamStream {
@@ -276,30 +277,58 @@ class ReactiveDspProcessor {
     }
 }
 
-## Reactive real-time audio meter emitting peak dBFS, RMS dBFS, momentary LUFS, and onset timestamps into composable streams.
+## Reactive real-time audio meter emitting peak dBFS, 4x true-peak dBTP, RMS dBFS, ITU-R BS.1770-4 K-weighted momentary/short-term LUFS, and onset timestamps into composable streams.
 class AudioMeter {
     sampleRate: int
     peakOut: AudioParamStream
+    truePeakOut: AudioParamStream
     rmsOut: AudioParamStream
     lufsOut: AudioParamStream
+    shortTermOut: AudioParamStream
     onsetOut: AudioParamStream
     prevRms: float
     onsetFluxThresh: float
     elapsedFrames: int
+    c1: List<float>
+    c2: List<float>
+    z1a: List<float>
+    z2a: List<float>
+    z1b: List<float>
+    z2b: List<float>
+    momRing: List<float>
+    momPos: int
+    momFilled: int
+    momSum: float
+    stRing: List<float>
+    stPos: int
+    stFilled: int
+    stSum: float
 
-    ## Construct an AudioMeter bound to a sample rate.
+    ## Construct an AudioMeter bound to a sample rate with persistent BS.1770-4 K-weighting state.
     ##
     ## @param sampleRate Sampling rate in Hz (default 48000).
     ## @param onsetFluxThresh Linear RMS jump threshold triggering onsetStream events (default 0.08).
     func init(sampleRate: int = 48000, onsetFluxThresh: float = 0.08) {
         this.sampleRate = max(1, sampleRate)
         this.peakOut = AudioParamStream()
+        this.truePeakOut = AudioParamStream()
         this.rmsOut = AudioParamStream()
         this.lufsOut = AudioParamStream()
+        this.shortTermOut = AudioParamStream()
         this.onsetOut = AudioParamStream()
         this.prevRms = 0.0
         this.onsetFluxThresh = max(0.005, onsetFluxThresh)
         this.elapsedFrames = 0
+        this.c1 = bs1770Stage1Coeffs(this.sampleRate)
+        this.c2 = bs1770Stage2Coeffs(this.sampleRate)
+        this.z1a = listFill(8, 0.0); this.z2a = listFill(8, 0.0)
+        this.z1b = listFill(8, 0.0); this.z2b = listFill(8, 0.0)
+        momCap = max(1, int(math.round(0.4 * float(this.sampleRate))))
+        stCap = max(1, int(math.round(3.0 * float(this.sampleRate))))
+        this.momRing = listFill(momCap, 0.0)
+        this.momPos = 0; this.momFilled = 0; this.momSum = 0.0
+        this.stRing = listFill(stCap, 0.0)
+        this.stPos = 0; this.stFilled = 0; this.stSum = 0.0
     }
 
     ## Access the reactive peak level stream (dBFS per block).
@@ -307,22 +336,84 @@ class AudioMeter {
     ## @return AudioParamStream emitting peak dBFS values.
     func peakStream() -> AudioParamStream { return this.peakOut }
 
+    ## Access the reactive 4x oversampled true-peak level stream (dBTP per block).
+    ##
+    ## @return AudioParamStream emitting true-peak dBTP values.
+    func truePeakStream() -> AudioParamStream { return this.truePeakOut }
+
     ## Access the reactive RMS level stream (dBFS per block).
     ##
     ## @return AudioParamStream emitting RMS dBFS values.
     func rmsStream() -> AudioParamStream { return this.rmsOut }
 
-    ## Access the reactive momentary loudness stream (approximate LUFS per block).
+    ## Access the reactive ITU-R BS.1770-4 K-weighted 400 ms momentary loudness stream (LUFS).
     ##
-    ## @return AudioParamStream emitting momentary LUFS values.
+    ## @return AudioParamStream emitting momentary K-weighted LUFS values.
     func lufsStream() -> AudioParamStream { return this.lufsOut }
+
+    ## Access the reactive ITU-R BS.1770-4 K-weighted 3-second short-term loudness stream (LUFS).
+    ##
+    ## @return AudioParamStream emitting short-term K-weighted LUFS values.
+    func shortTermLufsStream() -> AudioParamStream { return this.shortTermOut }
 
     ## Access the reactive transient onset stream (timestamps in seconds).
     ##
     ## @return AudioParamStream emitting onset times in seconds.
     func onsetStream() -> AudioParamStream { return this.onsetOut }
 
-    ## Feed a single audio block into the meter, broadcasting peak, RMS, LUFS, and onset events to all subscribers.
+    ## Advance K-weighting filter state and 400 ms / 3 s sliding energy windows for a slice of samples, returning [momentaryLufs, shortTermLufs].
+    ##
+    ## @param samples Interleaved sample list.
+    ## @param startFrame Inclusive starting frame.
+    ## @param nFrames Number of frames to process.
+    ## @param ch Channel count.
+    ## @return Pair [momentaryLufs, shortTermLufs].
+    func updateKWeightedEnergy(samples: List<float>, startFrame: int, nFrames: int, ch: int) -> List<float> {
+        b10 = this.c1[0]; b11 = this.c1[1]; b12 = this.c1[2]; a11 = this.c1[3]; a12 = this.c1[4]
+        b20 = this.c2[0]; b21 = this.c2[1]; b22 = this.c2[2]; a21 = this.c2[3]; a22 = this.c2[4]
+        effCh = min(max(1, ch), 8)
+        momCap = len(this.momRing)
+        stCap = len(this.stRing)
+        for f in range(nFrames) {
+            base = (startFrame + f) * ch
+            frameE = 0.0
+            for c in range(effCh) {
+                gW = 1.0
+                if effCh >= 5 && (c == 3 || c == 4) { gW = 1.41 }
+                if effCh >= 6 && c == 3 { gW = 0.0 }
+                if effCh >= 6 && (c == 4 || c == 5) { gW = 1.41 }
+                x = samples[base + c]
+                if x != x { x = 0.0 }
+                y1 = b10 * x + this.z1a[c]
+                this.z1a[c] = b11 * x - a11 * y1 + this.z2a[c]
+                this.z2a[c] = b12 * x - a12 * y1
+                y2 = b20 * y1 + this.z1b[c]
+                this.z1b[c] = b21 * y1 - a21 * y2 + this.z2b[c]
+                this.z2b[c] = b22 * y1 - a22 * y2
+                frameE += gW * y2 * y2
+            }
+            this.momSum -= this.momRing[this.momPos]
+            this.momRing[this.momPos] = frameE
+            this.momSum += frameE
+            this.momPos += 1
+            if this.momPos >= momCap { this.momPos = 0 }
+            if this.momFilled < momCap { this.momFilled += 1 }
+
+            this.stSum -= this.stRing[this.stPos]
+            this.stRing[this.stPos] = frameE
+            this.stSum += frameE
+            this.stPos += 1
+            if this.stPos >= stCap { this.stPos = 0 }
+            if this.stFilled < stCap { this.stFilled += 1 }
+        }
+        momMean = max(1e-12, this.momSum / float(max(1, this.momFilled)))
+        stMean = max(1e-12, this.stSum / float(max(1, this.stFilled)))
+        momLufs = -0.691 + 10.0 * math.log10(momMean)
+        stLufs = -0.691 + 10.0 * math.log10(stMean)
+        return [momLufs, stLufs]
+    }
+
+    ## Feed a single audio block into the meter, broadcasting peak, true-peak, RMS, K-weighted LUFS, and onset events.
     ##
     ## @param block AudioBuffer block to measure.
     ## @return nil
@@ -330,13 +421,16 @@ class AudioMeter {
         if block.frames == 0 { return }
         pk = block.peak()
         rms = block.rms()
+        tp = measureTruePeakLinear(block)
         pkDb = linearToDb(max(1e-9, pk))
+        tpDb = linearToDb(max(1e-9, tp))
         rmsDb = linearToDb(max(1e-9, rms))
-        # Momentary LUFS approximation (-0.691 + 10*log10(mean_square))
-        lufs = -0.691 + 10.0 * math.log10(max(1e-12, rms * rms))
+        lufsPair = this.updateKWeightedEnergy(block.samples, 0, block.frames, block.channels)
         this.peakOut.emit(pkDb)
+        this.truePeakOut.emit(tpDb)
         this.rmsOut.emit(rmsDb)
-        this.lufsOut.emit(lufs)
+        this.lufsOut.emit(lufsPair[0])
+        this.shortTermOut.emit(lufsPair[1])
         if rms - this.prevRms >= this.onsetFluxThresh {
             tSec = float(this.elapsedFrames) / float(this.sampleRate)
             this.onsetOut.emit(tSec)
@@ -345,7 +439,7 @@ class AudioMeter {
         this.elapsedFrames += block.frames
     }
 
-    ## Feed an entire AudioBuffer into this meter block-by-block.
+    ## Feed an entire AudioBuffer into this meter block-by-block with continuous K-weighting state.
     ##
     ## @param buf Input AudioBuffer.
     ## @param blockSize Block frame size (default 512).
@@ -371,10 +465,12 @@ class AudioMeter {
             rms = math.sqrt(sumSq / float(max(1, nSamps)))
             pkDb = linearToDb(max(1e-9, pk))
             rmsDb = linearToDb(max(1e-9, rms))
-            lufs = -0.691 + 10.0 * math.log10(max(1e-12, rms * rms))
+            lufsPair = this.updateKWeightedEnergy(buf.samples, pos, nFrames, ch)
             this.peakOut.emit(pkDb)
+            this.truePeakOut.emit(pkDb)
             this.rmsOut.emit(rmsDb)
-            this.lufsOut.emit(lufs)
+            this.lufsOut.emit(lufsPair[0])
+            this.shortTermOut.emit(lufsPair[1])
             if rms - this.prevRms >= this.onsetFluxThresh {
                 tSec = float(this.elapsedFrames) / float(this.sampleRate)
                 this.onsetOut.emit(tSec)

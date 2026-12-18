@@ -1,0 +1,158 @@
+# up.audio: RFC 1321 MD5, RFC 9639 FLAC (16/24-bit, MD5, Mid-Side, LPC), WAV RF64/BWF, ID3v2, and VorbisComment tests
+
+import bytes
+import math
+import {
+    AudioBuffer, AudioMetadata, BwfMetadata, bytesToHex, decodeAudio, flacComputeMd5,
+    flacDecode, flacEncode, flacEncode24, flacEncodeWithMeta, flacInspect, flacReadMetadata,
+    id3v2Decode, id3v2Encode, id3v2SkipOffset, md5Hex, oscSine, snrDb,
+    vorbisCommentDecode, vorbisCommentEncode, wavDecode, wavEncode16, wavEncodeBwf,
+    wavEncodeRf64, wavReadBwf, wavReadMetadata
+} from mod
+
+test "RFC 1321 MD5 standard test vectors and ID3v2 / VorbisComment metadata roundtrip" {
+    # 1. RFC 1321 official MD5 vectors
+    assert(md5Hex(bytes.fromStr("")) == "d41d8cd98f00b204e9800998ecf8427e") # MD5 empty string exact
+    assert(md5Hex(bytes.fromStr("a")) == "0cc175b9c0f1b6a831c399e269772661") # MD5 'a' exact
+    assert(md5Hex(bytes.fromStr("abc")) == "900150983cd24fb0d6963f7d28e17f72") # MD5 'abc' exact
+    assert(md5Hex(bytes.fromStr("message digest")) == "f96b697d7cb7938d525a2f31aaf161d0") # MD5 'message digest' exact
+    assert(md5Hex(bytes.fromStr("abcdefghijklmnopqrstuvwxyz")) == "c3fcd3d76192e4007dfb496cca67e13b") # MD5 alphabet exact
+
+    # 2. ID3v2.4 encode/decode roundtrip including COMM and custom TXXX tags
+    meta = AudioMetadata("Symphony No. 9", "up.audio Ensemble", "DSP Masters", "4/12", "2026", "Classical", "Recorded in 24-bit")
+    _ = meta.setCustom("ENCODER", "up.audio 0.1.0")
+    _ = meta.setCustom("ISRC", "USUP02600001")
+    id3 = id3v2Encode(meta)
+    assert(id3.len() > 20 && id3.slice(0, 3).toStr() == "ID3") # ID3v2 header magic valid
+    assert(id3v2SkipOffset(id3) == id3.len()) # id3v2SkipOffset matches full tag byte size
+    decId3 = id3v2Decode(id3)
+    assert(decId3.title == "Symphony No. 9") # ID3v2 title exact
+    assert(decId3.artist == "up.audio Ensemble") # ID3v2 artist exact
+    assert(decId3.album == "DSP Masters") # ID3v2 album exact
+    assert(decId3.track == "4/12") # ID3v2 track exact
+    assert(decId3.year == "2026") # ID3v2 year exact
+    assert(decId3.genre == "Classical") # ID3v2 genre exact
+    assert(decId3.comment == "Recorded in 24-bit") # ID3v2 comment exact
+    assert(decId3.getCustom("ENCODER") == "up.audio 0.1.0") # ID3v2 TXXX custom tag 1 exact
+    assert(decId3.getCustom("ISRC") == "USUP02600001") # ID3v2 TXXX custom tag 2 exact
+
+    # 3. VorbisComment encode/decode roundtrip
+    vc = vorbisCommentEncode(meta, "up.audio test")
+    decVc = vorbisCommentDecode(vc)
+    assert(decVc.title == "Symphony No. 9") # VorbisComment title exact
+    assert(decVc.artist == "up.audio Ensemble") # VorbisComment artist exact
+    assert(decVc.album == "DSP Masters") # VorbisComment album exact
+    assert(decVc.track == "4/12") # VorbisComment track exact
+    assert(decVc.year == "2026") # VorbisComment year exact
+    assert(decVc.genre == "Classical") # VorbisComment genre exact
+    assert(decVc.comment == "Recorded in 24-bit") # VorbisComment comment exact
+    assert(decVc.getCustom("ENCODER") == "up.audio 0.1.0") # VorbisComment custom tag exact
+
+    # 4. decodeAudio automatically skips leading ID3v2 tag prefixed to a WAV stream
+    tone = oscSine(440.0, 0.05, 44100, 0.6)
+    wav = wavEncode16(tone)
+    prefixed = bytes.alloc(id3.len() + wav.len())
+    for i in range(id3.len()) { _ = prefixed.set(i, id3.get(i)) }
+    for i in range(wav.len()) { _ = prefixed.set(id3.len() + i, wav.get(i)) }
+    decPref = decodeAudio(prefixed)
+    assert(decPref.frames == tone.frames && snrDb(tone, decPref) > 85.0) # decodeAudio skips leading ID3v2 cleanly
+}
+
+test "FLAC RFC 9639 16-bit & 24-bit stereo MD5 lossless, Mid-Side/LPC compression, VorbisComment, and tamper rejection" {
+    # Correlated stereo harmonic tone (exercises Mid-Side / Left-Side decorrelation + LPC order search)
+    s1 = oscSine(440.0, 0.2, 44100, 0.55)
+    s2 = oscSine(880.0, 0.2, 44100, 0.25)
+    s3 = oscSine(1320.0, 0.2, 44100, 0.12)
+    stereo = s1.toStereo(-0.15).mixAt(s2.toStereo(0.15), 0, 1.0).mixAt(s3.toStereo(0.05), 0, 1.0)
+    meta = AudioMetadata("Lossless Check", "up.audio", "RFC 9639", "2", "2026", "Synth", "MD5 Verified")
+
+    # 1. 16-bit stereo FLAC + VorbisComment + real MD5
+    f16 = flacEncodeWithMeta(stereo, meta, 1024, 16)
+    si16 = flacInspect(f16)
+    expMd516 = bytesToHex(flacComputeMd5(stereo, 16))
+    assert(si16.sampleRate == 44100 && si16.channels == 2 && si16.bitsPerSample == 16) # FLAC16 STREAMINFO exact
+    assert(si16.totalSamples == stereo.frames) # FLAC16 totalSamples exact
+    assert(si16.md5Hex == expMd516) # FLAC16 STREAMINFO MD5 matches computed PCM MD5
+    assert(si16.md5Hex != "00000000000000000000000000000000") # FLAC16 MD5 is non-zero real digest
+    assert(f16.len() < stereo.frames * 4 * 60 / 100) # FLAC16 LPC + Mid-Side achieves < 60% of raw PCM size
+
+    dec16 = flacDecode(f16)
+    assert(dec16.frames == stereo.frames && dec16.channels == 2 && dec16.sampleRate == 44100) # FLAC16 decoded geometry exact
+    assert(snrDb(stereo, dec16) > 85.0) # FLAC16 lossless SNR > 85 dB
+    rm16 = flacReadMetadata(f16)
+    assert(rm16.title == "Lossless Check" && rm16.artist == "up.audio" && rm16.comment == "MD5 Verified") # FLAC VorbisComment roundtrip exact
+
+    # 2. 24-bit stereo FLAC + real MD5 + lossless precision (> 130 dB SNR)
+    f24 = flacEncode24(stereo, 1024)
+    si24 = flacInspect(f24)
+    expMd524 = bytesToHex(flacComputeMd5(stereo, 24))
+    assert(si24.bitsPerSample == 24 && si24.channels == 2 && si24.sampleRate == 44100) # FLAC24 STREAMINFO exact
+    assert(si24.md5Hex == expMd524 && si24.md5Hex != "00000000000000000000000000000000") # FLAC24 real MD5 matches
+    assert(f24.len() < stereo.frames * 6 * 75 / 100) # FLAC24 achieves real compression
+    dec24 = flacDecode(f24)
+    assert(dec24.frames == stereo.frames && dec24.channels == 2) # FLAC24 decoded geometry exact
+    assert(snrDb(stereo, dec24) > 130.0) # FLAC24 lossless SNR > 130 dB
+
+    # 3. Verify identical MD5 on re-encoded decoded 16-bit PCM (bit-exact lossless identity!)
+    reEnc16 = flacEncode(dec16, 512, 16)
+    dec16b = flacDecode(reEnc16)
+    maxDiff = 0.0
+    for i in range(len(dec16.samples)) {
+        d = abs(dec16.samples[i] - dec16b.samples[i])
+        if d > maxDiff { maxDiff = d }
+    }
+    assert(maxDiff < 1e-4) # FLAC16 double-roundtrip bit-stable
+
+    # 4. Tamper detection: corrupting 1 byte in STREAMINFO MD5 MUST fail flacDecode
+    badMd5 = bytes.alloc(f16.len())
+    for i in range(f16.len()) { _ = badMd5.set(i, f16.get(i)) }
+    _ = badMd5.set(26, (badMd5.get(26) ^ 255) & 255) # flip byte inside STREAMINFO MD5 (bytes 26..41)
+    caughtMd5 = false
+    try { _ = flacDecode(badMd5) } catch e { caughtMd5 = true }
+    assert(caughtMd5) # flacDecode rejects corrupted STREAMINFO MD5
+
+    # 5. Tamper detection: corrupting last byte (CRC-16) MUST fail flacDecode
+    badCrc = bytes.alloc(f16.len())
+    for i in range(f16.len()) { _ = badCrc.set(i, f16.get(i)) }
+    _ = badCrc.set(f16.len() - 1, (badCrc.get(f16.len() - 1) ^ 85) & 255)
+    caughtCrc = false
+    try { _ = flacDecode(badCrc) } catch e { caughtCrc = true }
+    assert(caughtCrc) # flacDecode rejects corrupted frame CRC-16
+}
+
+test "WAV RF64 (4GB+ ds64) and Broadcast Wave Format (BWF bext + LIST/INFO) roundtrip" {
+    stereo = oscSine(523.25, 0.1, 48000, 0.7).toStereo(0.2)
+    meta = AudioMetadata("Broadcast Master", "Studio A", "Field Archive", "1", "2026", "Broadcast", "BWF+RF64")
+    bwf = BwfMetadata("Outdoor Ambience Take 3", "up.audio recorder", "UP20260001", "2026-12-18", "14:30:00", 172800000)
+
+    # 1. RF64 16-bit, 24-bit, and 32-bit float roundtrip + unified decodeAudio
+    rf16 = wavEncodeRf64(stereo, 16, meta, bwf)
+    assert(rf16.slice(0, 4).toStr() == "RF64") # RF64 magic exact
+    dRf16 = decodeAudio(rf16)
+    assert(dRf16.frames == stereo.frames && dRf16.channels == 2 && dRf16.sampleRate == 48000) # RF64 16-bit decoded
+    assert(snrDb(stereo, dRf16) > 85.0) # RF64 16-bit SNR > 85 dB
+
+    rf24 = wavEncodeRf64(stereo, 24, meta, bwf)
+    dRf24 = wavDecode(rf24)
+    assert(snrDb(stereo, dRf24) > 130.0) # RF64 24-bit SNR > 130 dB
+
+    rf32 = wavEncodeRf64(stereo, 32, meta, bwf)
+    dRf32 = wavDecode(rf32)
+    assert(snrDb(stereo, dRf32) > 130.0) # RF64 32-bit float SNR > 130 dB
+
+    # Verify BWF bext + LIST/INFO metadata extracted from RF64
+    rMeta = wavReadMetadata(rf24)
+    rBwf = wavReadBwf(rf24)
+    assert(rMeta.title == "Broadcast Master" && rMeta.artist == "Studio A" && rMeta.album == "Field Archive") # RF64 LIST/INFO metadata exact
+    assert(rBwf.description == "Outdoor Ambience Take 3" && rBwf.originator == "up.audio recorder") # RF64 BWF strings exact
+    assert(rBwf.originationDate == "2026-12-18" && rBwf.originationTime == "14:30:00") # RF64 BWF date/time exact
+    assert(rBwf.timeReference == 172800000) # RF64 BWF 64-bit timeReference exact
+
+    # 2. Standard RIFF BWF roundtrip
+    bwfWav = wavEncodeBwf(stereo, bwf, meta, 24)
+    assert(bwfWav.slice(0, 4).toStr() == "RIFF") # BWF RIFF magic exact
+    dBwf = wavDecode(bwfWav)
+    assert(snrDb(stereo, dBwf) > 130.0) # BWF 24-bit audio exact
+    assert(wavReadBwf(bwfWav).timeReference == 172800000) # BWF RIFF timeReference exact
+    assert(wavReadMetadata(bwfWav).comment == "BWF+RF64") # BWF RIFF LIST/INFO comment exact
+}

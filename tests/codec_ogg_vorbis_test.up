@@ -1,0 +1,95 @@
+# up.audio: RFC 3533 OGG container framing, CRC-32, and pure-up Vorbis I (.ogg) decoding precision tests
+
+import bytes
+import file
+import math
+import {
+    decodeAudio, loadOgg, oggCrc32, oggExtractPackets, oggReadMetadata,
+    oggVorbisDecode, oggWrapPackets, pitchEstimateYin, sinadDb
+} from mod
+
+test "RFC 3533 OGG page framing, multi-segment packet lacing, and CRC-32 tamper detection" {
+    # 1. Wrap small + multi-segment (> 600 bytes) packets into CRC-32 protected Ogg pages
+    p0 = bytes.fromStr("packet-zero-header")
+    p1 = bytes.alloc(620)
+    for i in range(620) { _ = p1.set(i, (i * 37 + 13) & 255) }
+    p2 = bytes.fromStr("packet-two-tail")
+
+    ogg = oggWrapPackets([p0, p1, p2], 4242)
+    assert(ogg.len() > 700) # Ogg container has headers + payload
+    assert(ogg.slice(0, 4).toStr() == "OggS") # OggS magic present
+
+    pkts = oggExtractPackets(ogg)
+    assert(len(pkts) == 3) # extracted exact 3 logical packets
+    assert(pkts[0].toStr() == "packet-zero-header") # packet 0 exact
+    assert(pkts[1].len() == 620) # multi-segment packet 1 length exact
+    assert(pkts[1].get(0) == 13 && pkts[1].get(619) == ((619 * 37 + 13) & 255)) # multi-segment packet 1 bytes exact
+    assert(pkts[2].toStr() == "packet-two-tail") # packet 2 exact
+
+    # 2. Verify oggCrc32 matches stored page 0 CRC and tampering throws
+    storedCrc = ogg.readU32Le(22)
+    p0Len = 27 + 1 + p0.len()
+    assert(oggCrc32(ogg, 0, p0Len) == storedCrc) # oggCrc32 matches page 0 checksum
+
+    bad = bytes.alloc(ogg.len())
+    for i in range(ogg.len()) { _ = bad.set(i, ogg.get(i)) }
+    _ = bad.set(30, (bad.get(30) ^ 1) & 255)
+    caught = false
+    try { _ = oggExtractPackets(bad) } catch e { caught = true }
+    assert(caught) # oggExtractPackets rejects corrupted page CRC-32
+
+    # 3. Invalid magic rejected
+    caughtMagic = false
+    try { _ = oggExtractPackets(bytes.fromStr("NOT_OGG_STREAM_AT_ALL_1234567890")) } catch e { caughtMagic = true }
+    assert(caughtMagic) # oggExtractPackets rejects non-OggS magic
+}
+
+test "Pure-up OGG Vorbis I real libvorbis mono and stereo decoding, metadata, and acoustic accuracy" {
+    # 1. Real libvorbis mono 440 Hz sine wave fixture
+    monoBytes = file.readBytes("tests/fixtures/sine440_mono.ogg")
+    monoMeta = oggReadMetadata(monoBytes)
+    assert(monoMeta.title == "Vorbis Mono 440") # OGG VorbisComment title exact
+    assert(monoMeta.artist == "up.audio") # OGG VorbisComment artist exact
+    assert(monoMeta.album == "Fixtures") # OGG VorbisComment album exact
+
+    monoBuf = oggVorbisDecode(monoBytes)
+    assert(monoBuf.sampleRate == 44100 && monoBuf.channels == 1) # OGG mono geometry exact
+    assert(monoBuf.frames > 14000 && monoBuf.frames < 17000) # OGG mono duration ~0.35s
+    assert(monoBuf.peak() > 0.10 && monoBuf.peak() < 0.16) # OGG mono peak amplitude matches -18 dBFS reference
+    assert(monoBuf.rms() > 0.07 && monoBuf.rms() < 0.11) # OGG mono RMS matches reference
+
+    estF0 = pitchEstimateYin(monoBuf.slice(4096, 8192), 100.0, 1000.0, 0.15)
+    assert(abs(estF0 - 440.0) <= 2.0) # OGG mono decoded pitch matches 440 Hz within 2 Hz
+    monoSinad = sinadDb(monoBuf, 440.0, 2048)
+    assert(monoSinad > 35.0) # OGG mono decoded 440 Hz SINAD > 35 dB
+
+    # Unified decodeAudio & loadOgg parity
+    monoUnified = decodeAudio(monoBytes)
+    monoLoaded = loadOgg("tests/fixtures/sine440_mono.ogg")
+    assert(monoUnified.frames == monoBuf.frames && monoLoaded.frames == monoBuf.frames) # decodeAudio & loadOgg parity
+
+    # 2. Real libvorbis stereo (polar-coupled) 440 Hz sine wave fixture
+    stBytes = file.readBytes("tests/fixtures/sine440_stereo.ogg")
+    stMeta = oggReadMetadata(stBytes)
+    assert(stMeta.title == "Vorbis Stereo 440" && stMeta.artist == "up.audio") # OGG stereo metadata exact
+
+    stBuf = decodeAudio(stBytes)
+    assert(stBuf.sampleRate == 44100 && stBuf.channels == 2) # OGG stereo geometry exact
+    assert(stBuf.frames > 14000 && stBuf.frames < 17000) # OGG stereo duration ~0.35s
+    assert(stBuf.peak() > 0.06 && stBuf.peak() < 0.14) # OGG stereo peak amplitude valid
+
+    stMono = stBuf.toMono()
+    stF0 = pitchEstimateYin(stMono.slice(4096, 8192), 100.0, 1000.0, 0.15)
+    assert(abs(stF0 - 440.0) <= 2.0) # OGG stereo decoded pitch matches 440 Hz within 2 Hz
+    stSinad = sinadDb(stMono, 440.0, 2048)
+    assert(stSinad > 35.0) # OGG stereo decoded 440 Hz SINAD > 35 dB
+
+    # Verify stereo L and R channels are closely balanced on center-panned stereo sine
+    lSq = 0.0; rSq = 0.0
+    for f in range(2048, stBuf.frames - 2048) {
+        lv = stBuf.samples[f * 2]
+        rv = stBuf.samples[f * 2 + 1]
+        lSq += lv * lv; rSq += rv * rv
+    }
+    assert(lSq > 0.1 && rSq > 0.1 && abs(lSq - rSq) / max(lSq, rSq) < 0.05) # OGG stereo L/R balanced
+}

@@ -1,18 +1,39 @@
-# up.audio: Unified entry point for AudioBuffer, WAV/AU/.upaud codecs, synthesis, filters, spectral DSP, and studio FX
+# up.audio: Unified entry point for AudioBuffer, WAV/RF64/FLAC/OGG/AIFF/AU/.upaud codecs, synthesis, filters, spectral DSP, MIR, and studio FX
 
 import buffer
+import ringbuffer
+import rfft
+import dsp.window
+import dsp.stft
+import dsp.features
+import dsp.loudness
+import dsp.denoise
+import dsp.viz
+import dsp
+import resample
+import codec_metadata
+import codec_bitstream
+import codec_wav
 import codec_flac
+import codec_ogg
+import codec_vorbis
+import codec_aiff_au
 import codec
 import synth
+import synth_instruments
 import filter
-import rfft
-import dsp
-import mir
+import filter_eq
+import convolution
 import filter_design
+import mir
+import mir_receivers
 import fx
 import fx_studio
+import fx_receivers
 import pipeline
+import audio_graph
 import parallel
+import parallel_ext
 import reactive
 
 ## Return the current semantic version string of the up.audio package.

@@ -167,7 +167,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          OPT=0 UP_NO_AUTO_DISPATCH=1 UP_BIN="$HOME/.local/bin/up" UP_LEAK_STRICT=1 bash ../up/tests/check_leaks.sh tests/audio_test.up tests/parity_test.up tests/streaming_dsp_test.up tests/boundary_safety_test.up
+          OPT=0 UP_NO_AUTO_DISPATCH=1 UP_BIN="$HOME/.local/bin/up" UP_LEAK_STRICT=1 bash ../up/tests/check_leaks.sh tests/audio_test.up tests/parity_test.up tests/streaming_dsp_test.up tests/boundary_safety_test.up tests/loudness_ebu_test.up tests/resampler_precision_test.up tests/codec_flac_metadata_test.up tests/codec_ogg_vorbis_test.up tests/spectral_filter_fx_test.up tests/graph_pdc_fuzz_test.up
 
       - name: Run full test suite with coverage gate (>= 95%) (macOS)
         if: runner.os == 'macOS'

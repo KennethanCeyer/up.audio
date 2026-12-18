@@ -1,0 +1,404 @@
+# up.audio: RFC 3533 OGG bitstream container framing, CRC-32, LSB bitreader, and Vorbis Huffman codebook parser
+
+import bytes
+import math
+import clampI from buffer
+import AudioMetadata, vorbisCommentDecode from codec_metadata
+
+# ==================== RFC 3533 OGG Container Framing ====================
+
+## Compute the standard RFC 3533 Ogg page CRC-32 (polynomial 0x04C11DB7, MSB-first, init 0, no final XOR).
+##
+## @param data Page bytes (bytes 22..25 are treated as zero during CRC calculation).
+## @param start Inclusive start byte offset of the page.
+## @param length Total byte length of the page.
+## @return Unsigned 32-bit CRC integer.
+func oggCrc32(data: Bytes, start: int, length: int) -> int {
+    crc = 0
+    for i in range(length) {
+        b = 0
+        if i < 22 || i > 25 { b = data.get(start + i) }
+        crc = crc ^ (b << 24)
+        for _ in range(8) {
+            if (crc & 2147483648) != 0 {
+                crc = ((crc << 1) ^ 79764919) & 4294967295
+            } else {
+                crc = (crc << 1) & 4294967295
+            }
+        }
+    }
+    return crc & 4294967295
+}
+
+## Extract logical packets from an RFC 3533 Ogg container (`OggS`) while verifying page CRC-32 checksums.
+##
+## @param data Raw Ogg bitstream bytes.
+## @return List of reassembled logical packet Bytes buffers.
+func oggExtractPackets(data: Bytes) -> List<Bytes> {
+    total = data.len()
+    if total < 27 || data.slice(0, 4).toStr() != "OggS" {
+        throw Error("oggExtractPackets: invalid OggS magic")
+    }
+    packets = List<Bytes>()
+    curAcc = List<int>()
+    pos = 0
+    while pos + 27 <= total {
+        if data.readU32Be(pos) != 0x4F676753 { break }
+        nSeg = data.get(pos + 26)
+        if pos + 27 + nSeg > total { throw Error("oggExtractPackets: truncated page header") }
+        bodyLen = 0
+        for s in range(nSeg) { bodyLen += data.get(pos + 27 + s) }
+        pageLen = 27 + nSeg + bodyLen
+        if pos + pageLen > total { throw Error("oggExtractPackets: truncated page body") }
+        storedCrc = data.readU32Le(pos + 22)
+        calcCrc = oggCrc32(data, pos, pageLen)
+        if storedCrc != calcCrc {
+            throw Error("oggExtractPackets: page CRC-32 mismatch")
+        }
+        bPos = pos + 27 + nSeg
+        for s in range(nSeg) {
+            segLen = data.get(pos + 27 + s)
+            for k in range(segLen) { curAcc.push(data.get(bPos + k)) }
+            bPos += segLen
+            if segLen < 255 {
+                pkt = bytes.alloc(len(curAcc))
+                for k in range(len(curAcc)) { _ = pkt.set(k, curAcc[k]) }
+                packets.push(pkt)
+                curAcc = List<int>()
+            }
+        }
+        pos += pageLen
+    }
+    if len(curAcc) > 0 {
+        pkt = bytes.alloc(len(curAcc))
+        for k in range(len(curAcc)) { _ = pkt.set(k, curAcc[k]) }
+        packets.push(pkt)
+    }
+    return packets
+}
+
+## Wrap a list of logical packets into valid CRC-32 protected RFC 3533 Ogg pages.
+##
+## @param packets List of packet Bytes buffers.
+## @param serial Bitstream serial number (default 1).
+## @return Complete RFC 3533 Ogg container Bytes.
+func oggWrapPackets(packets: List<Bytes>, serial: int = 1) -> Bytes {
+    allBytes = List<int>()
+    nPkt = len(packets)
+    for pi in range(nPkt) {
+        pkt = packets[pi]
+        pLen = pkt.len()
+        segs = List<int>()
+        rem = pLen
+        while rem >= 255 { segs.push(255); rem -= 255 }
+        segs.push(rem)
+        hdrType = 0
+        if pi == 0 { hdrType = 2 }
+        if pi == nPkt - 1 { hdrType = hdrType | 4 }
+        pageLen = 27 + len(segs) + pLen
+        pg = bytes.alloc(pageLen)
+        _ = pg.set(0, 79); _ = pg.set(1, 103); _ = pg.set(2, 103); _ = pg.set(3, 83) # "OggS"
+        _ = pg.set(4, 0)
+        _ = pg.set(5, hdrType)
+        _ = pg.writeU32Le(14, serial)
+        _ = pg.writeU32Le(18, pi)
+        _ = pg.set(26, len(segs))
+        for s in range(len(segs)) { _ = pg.set(27 + s, segs[s]) }
+        for k in range(pLen) { _ = pg.set(27 + len(segs) + k, pkt.get(k)) }
+        crc = oggCrc32(pg, 0, pageLen)
+        _ = pg.writeU32Le(22, crc)
+        for k in range(pageLen) { allBytes.push(pg.get(k)) }
+    }
+    out = bytes.alloc(len(allBytes))
+    for i in range(len(allBytes)) { _ = out.set(i, allBytes[i]) }
+    return out
+}
+
+## Read VorbisComment metadata tags from an Ogg Vorbis byte buffer (packet 1).
+##
+## @param data Raw Ogg Vorbis file bytes.
+## @return Parsed AudioMetadata record.
+func oggReadMetadata(data: Bytes) -> AudioMetadata {
+    pkts = oggExtractPackets(data)
+    if len(pkts) < 2 { return AudioMetadata() }
+    cPkt = pkts[1]
+    if cPkt.len() < 15 || cPkt.get(0) != 3 || cPkt.slice(1, 7).toStr() != "vorbis" {
+        return AudioMetadata()
+    }
+    return vorbisCommentDecode(cPkt.slice(7, cPkt.len()))
+}
+
+# ==================== Vorbis LSB Bitstream & Codebooks ====================
+
+## Return the Vorbis specification integer logarithm ilog(x) = floor(log2(x)) + 1 for x > 0, else 0.
+##
+## @param x Non-negative integer.
+## @return Number of bits needed to represent x.
+func vorbisIlog(x: int) -> int {
+    v = x
+    ret = 0
+    while v > 0 {
+        ret += 1
+        v = v >> 1
+    }
+    return ret
+}
+
+## Unpack a 32-bit Vorbis custom floating-point value (sign, 10-bit binary exponent, 21-bit mantissa).
+##
+## @param raw 32-bit unsigned packed integer.
+## @return Decoded float64 value.
+func vorbisFloat32Unpack(raw: int) -> float {
+    mant = float(raw & 2097151)
+    sign = raw & 2147483648
+    exp = ((raw & 2145386496) >> 21) - 788
+    if sign != 0 { mant = -mant }
+    return mant * math.pow(2.0, float(exp))
+}
+
+## Compute Vorbis codebook lookup type 1 multiplicand count floor(entries^(1/dims)).
+##
+## @param entries Number of codebook entries.
+## @param dims Vector dimensionality.
+## @return Integer lookup1_values count.
+func vorbisLookup1Vals(entries: int, dims: int) -> int {
+    if dims <= 0 || entries <= 0 { return 0 }
+    r = int(math.floor(math.pow(float(entries), 1.0 / float(dims))))
+    if r < 1 { r = 1 }
+    while true {
+        p = 1
+        for _ in range(dims) { p *= (r + 1) }
+        if p <= entries { r += 1 } else { break }
+    }
+    while r > 0 {
+        p = 1
+        for _ in range(dims) { p *= r }
+        if p <= entries { break }
+        r -= 1
+    }
+    return r
+}
+
+## LSB-first bit reader for Vorbis I packet decoding.
+class OggBitReader {
+    data: Bytes
+    bytePos: int
+    bitPos: int
+    eof: bool
+
+    ## Construct an OggBitReader positioned at byte offset startByte.
+    ##
+    ## @param data Packet Bytes buffer.
+    ## @param startByte Initial byte offset (default 0).
+    func init(data: Bytes, startByte: int = 0) {
+        this.data = data
+        this.bytePos = startByte
+        this.bitPos = 0
+        this.eof = startByte >= data.len()
+    }
+
+    ## Read nBits unsigned bits in LSB-first order.
+    ##
+    ## @param nBits Number of bits to read (0..32).
+    ## @return Unsigned integer value.
+    func readBits(nBits: int) -> int {
+        if nBits <= 0 { return 0 }
+        res = 0
+        for i in range(nBits) {
+            if this.bytePos >= this.data.len() {
+                this.eof = true
+                return res
+            }
+            b = (this.data.get(this.bytePos) >> this.bitPos) & 1
+            res = res | (b << i)
+            this.bitPos += 1
+            if this.bitPos == 8 {
+                this.bitPos = 0
+                this.bytePos += 1
+            }
+        }
+        return res
+    }
+}
+
+## Decoded Vorbis I canonical Huffman + VQ codebook.
+class VorbisCodebook {
+    dims: int
+    entries: int
+    lookupType: int
+    left: List<int>
+    right: List<int>
+    sym: List<int>
+    vqTable: List<float>
+
+    ## Construct a VorbisCodebook with prebuilt Huffman tree arrays and optional VQ vectors.
+    ##
+    ## @param dims Vector dimensions.
+    ## @param entries Total codebook entries.
+    ## @param lookupType VQ lookup type (0, 1, or 2).
+    ## @param left Huffman tree left-child indices (-1 if leaf/unused).
+    ## @param right Huffman tree right-child indices (-1 if leaf/unused).
+    ## @param sym Symbol index at leaf nodes (-1 for internal nodes).
+    ## @param vqTable Flattened VQ vectors of length entries * dims (empty if lookupType == 0).
+    func init(dims: int, entries: int, lookupType: int, left: List<int>, right: List<int>, sym: List<int>, vqTable: List<float>) {
+        this.dims = dims
+        this.entries = entries
+        this.lookupType = lookupType
+        this.left = left
+        this.right = right
+        this.sym = sym
+        this.vqTable = vqTable
+    }
+
+    ## Decode one scalar Huffman symbol index from OggBitReader r.
+    ##
+    ## @param r Active OggBitReader.
+    ## @return Decoded symbol index in [0, entries - 1], or -1 on EOF/error.
+    func decodeScalar(r: OggBitReader) -> int {
+        node = 0
+        if len(this.sym) == 0 { return -1 }
+        while node >= 0 && this.sym[node] < 0 {
+            if r.eof { return -1 }
+            bit = r.readBits(1)
+            if bit == 0 { node = this.left[node] } else { node = this.right[node] }
+        }
+        if node < 0 { return -1 }
+        return this.sym[node]
+    }
+}
+
+## Recursively insert one symbol at the leftmost unused node of depth d in a Vorbis canonical Huffman tree.
+##
+## @param node Current tree node index.
+## @param depth Remaining depth to descend.
+## @param symVal Symbol index to assign at leaf.
+## @param left Left-child index array.
+## @param right Right-child index array.
+## @param sym Leaf symbol array.
+## @param full Subtree-full flag array.
+## @return true if inserted successfully.
+func vorbisTreeInsert(node: int, depth: int, symVal: int, left: List<int>, right: List<int>, sym: List<int>, full: List<bool>) -> bool {
+    if full[node] { return false }
+    if depth == 0 {
+        if left[node] >= 0 || right[node] >= 0 { return false }
+        sym[node] = symVal
+        full[node] = true
+        return true
+    }
+    if left[node] < 0 {
+        left[node] = len(left)
+        left.push(-1); right.push(-1); sym.push(-1); full.push(false)
+    }
+    if vorbisTreeInsert(left[node], depth - 1, symVal, left, right, sym, full) {
+        if right[node] >= 0 && full[left[node]] && full[right[node]] { full[node] = true }
+        return true
+    }
+    if right[node] < 0 {
+        right[node] = len(left)
+        left.push(-1); right.push(-1); sym.push(-1); full.push(false)
+    }
+    if vorbisTreeInsert(right[node], depth - 1, symVal, left, right, sym, full) {
+        if full[left[node]] && full[right[node]] { full[node] = true }
+        return true
+    }
+    return false
+}
+
+## Build a Vorbis I canonical Huffman binary tree from entry codeword lengths per Vorbis spec 3.2.1.
+##
+## @param lengths Codeword bit-length per symbol (0 for unused symbols).
+## @param left Output left-child array (root at index 0).
+## @param right Output right-child array.
+## @param sym Output leaf symbol array (-1 for internal nodes).
+## @return nil
+func vorbisBuildTree(lengths: List<int>, left: List<int>, right: List<int>, sym: List<int>) -> nil {
+    full = List<bool>()
+    left.push(-1); right.push(-1); sym.push(-1); full.push(false)
+    usedCount = 0
+    for i in range(len(lengths)) {
+        if lengths[i] > 0 { usedCount += 1 }
+    }
+    if usedCount == 1 {
+        for i in range(len(lengths)) {
+            if lengths[i] > 0 { sym[0] = i; return }
+        }
+    }
+    for i in range(len(lengths)) {
+        l = lengths[i]
+        if l <= 0 || l > 32 { continue }
+        _ = vorbisTreeInsert(0, l, i, left, right, sym, full)
+    }
+}
+
+## Read and unpack one Vorbis I codebook (Huffman tree + optional VQ table) from OggBitReader r.
+##
+## @param r Active OggBitReader positioned at the codebook sync pattern 0x564342.
+## @return Decoded VorbisCodebook.
+func vorbisReadCodebook(r: OggBitReader) -> VorbisCodebook {
+    sync = r.readBits(24)
+    if sync != 5653314 { throw Error("vorbisReadCodebook: invalid codebook sync") }
+    dims = r.readBits(16)
+    entries = r.readBits(24)
+    ordered = r.readBits(1)
+    lengths = listFill(entries, 0)
+    if ordered == 0 {
+        sparse = r.readBits(1)
+        for i in range(entries) {
+            if sparse == 1 {
+                if r.readBits(1) == 1 { lengths[i] = r.readBits(5) + 1 }
+            } else {
+                lengths[i] = r.readBits(5) + 1
+            }
+        }
+    } else {
+        curLen = r.readBits(5) + 1
+        curEntry = 0
+        while curEntry < entries {
+            num = r.readBits(vorbisIlog(entries - curEntry))
+            for k in range(num) {
+                if curEntry + k < entries { lengths[curEntry + k] = curLen }
+            }
+            curEntry += num
+            curLen += 1
+        }
+    }
+    left = List<int>(); right = List<int>(); sym = List<int>()
+    vorbisBuildTree(lengths, left, right, sym)
+
+    lookupType = r.readBits(4)
+    vqTable = List<float>()
+    if lookupType == 1 || lookupType == 2 {
+        minVal = vorbisFloat32Unpack(r.readBits(32))
+        deltaVal = vorbisFloat32Unpack(r.readBits(32))
+        valBits = r.readBits(4) + 1
+        seqP = r.readBits(1)
+        nVals = entries * dims
+        if lookupType == 1 { nVals = vorbisLookup1Vals(entries, dims) }
+        mults = listFill(nVals, 0)
+        for i in range(nVals) { mults[i] = r.readBits(valBits) }
+        vqTable = listFill(entries * dims, 0.0)
+        if lookupType == 1 {
+            for e in range(entries) {
+                last = 0.0
+                idxDiv = 1
+                for d in range(dims) {
+                    mOff = (e / idxDiv) % nVals
+                    v = float(mults[mOff]) * deltaVal + minVal + last
+                    vqTable[e * dims + d] = v
+                    if seqP == 1 { last = v }
+                    idxDiv *= nVals
+                }
+            }
+        } else {
+            for e in range(entries) {
+                last = 0.0
+                for d in range(dims) {
+                    v = float(mults[e * dims + d]) * deltaVal + minVal + last
+                    vqTable[e * dims + d] = v
+                    if seqP == 1 { last = v }
+                }
+            }
+        }
+    }
+    return VorbisCodebook(dims, entries, lookupType, left, right, sym, vqTable)
+}

@@ -1,0 +1,507 @@
+# up.audio: Modular node-based AudioGraph DAG with topological sorting, Plugin Delay Compensation (PDC), and sample-accurate automation
+
+import math
+import AudioBuffer, audioNew, AUDIO_PI, AUDIO_TAU, dbToLinear, linearToDb, clampF from buffer
+import BiquadFilter, biquadLowpass, biquadHighpass, biquadBandpass, biquadNotch, biquadPeaking, biquadLowShelf, biquadHighShelf from filter
+import SvfFilter, ParametricEq from filter_eq
+import oscSine, oscSaw, oscSquare, oscTriangle from synth
+import spectralCentroid from dsp.features
+import DspChain, AutomationCurve from pipeline
+
+## Live spectral and loudness snapshot captured by an Analyzer node inside an AudioGraph.
+class AnalyzerSnapshot {
+    rmsDb: float
+    peakDb: float
+    centroidHz: float
+    frames: int
+
+    ## Construct an AnalyzerSnapshot.
+    ##
+    ## @param rmsDb Root-mean-square level in dBFS.
+    ## @param peakDb Peak sample amplitude in dBFS.
+    ## @param centroidHz Spectral centroid in Hz.
+    ## @param frames Total frames analyzed.
+    func init(rmsDb: float, peakDb: float, centroidHz: float, frames: int) {
+        this.rmsDb = rmsDb
+        this.peakDb = peakDb
+        this.centroidHz = centroidHz
+        this.frames = frames
+    }
+}
+
+## Internal processing node inside a modular AudioGraph DAG.
+class AudioGraphNode {
+    id: int
+    kind: str
+    s0: str
+    p0: float
+    p1: float
+    p2: float
+    p3: float
+    latencySamples: int
+    buf: AudioBuffer
+    eq: ParametricEq
+    curve: AutomationCurve
+    inputs: List<int>
+
+    ## Construct an AudioGraphNode descriptor.
+    ##
+    ## @param id Unique integer node ID.
+    ## @param kind Node type ("oscillator", "sampler", "gain", "autogain", "panner", "biquad", "svf", "eq", "delay", "latency", "reverb", "compressor", "limiter", "analyzer").
+    ## @param s0 Optional string mode parameter.
+    ## @param p0 Parameter 0.
+    ## @param p1 Parameter 1.
+    ## @param p2 Parameter 2.
+    ## @param p3 Parameter 3.
+    ## @param buf Optional backing AudioBuffer (used by sampler nodes).
+    ## @param eq Optional ParametricEq instance (used by eq nodes).
+    ## @param latencySamples Intrinsic processing latency in samples for PDC (default 0).
+    ## @param curve Optional sample-accurate AutomationCurve (used by autogain nodes).
+    func init(
+        id: int, kind: str, s0: str, p0: float, p1: float, p2: float, p3: float,
+        buf: AudioBuffer, eq: ParametricEq, latencySamples: int = 0, curve: AutomationCurve = AutomationCurve(1.0)
+    ) {
+        this.id = id
+        this.kind = kind
+        this.s0 = s0
+        this.p0 = p0
+        this.p1 = p1
+        this.p2 = p2
+        this.p3 = p3
+        this.latencySamples = max(0, latencySamples)
+        this.buf = buf
+        this.eq = eq
+        this.curve = curve
+        this.inputs = List<int>()
+    }
+}
+
+## Modular DAG audio routing graph with topological execution, automatic Plugin Delay Compensation (PDC), and sample-accurate automation.
+class AudioGraph {
+    sampleRate: int
+    channels: int
+    nodes: List<AudioGraphNode>
+    outputNode: int
+    analyzers: List<AnalyzerSnapshot>
+    analyzerNodeIds: List<int>
+    pdcEnabled: bool
+
+    ## Construct an empty AudioGraph with target sampleRate and channel count.
+    ##
+    ## @param sampleRate Graph sampling rate in Hz (default 48000).
+    ## @param channels Output channel count (default 2).
+    func init(sampleRate: int = 48000, channels: int = 2) {
+        this.sampleRate = max(1, sampleRate)
+        this.channels = max(1, channels)
+        this.nodes = List<AudioGraphNode>()
+        this.outputNode = -1
+        this.analyzers = List<AnalyzerSnapshot>()
+        this.analyzerNodeIds = List<int>()
+        this.pdcEnabled = true
+    }
+
+    ## Enable or disable automatic Plugin Delay Compensation (PDC) on parallel fan-in merges.
+    ##
+    ## @param enabled true to enable PDC (default), false to bypass branch delay alignment.
+    ## @return This AudioGraph for fluent chaining.
+    func setPdcEnabled(enabled: bool) -> AudioGraph {
+        this.pdcEnabled = enabled
+        return this
+    }
+
+    ## Declare intrinsic processing latency in samples on nodeId for automatic PDC alignment.
+    ##
+    ## @param nodeId Target node ID.
+    ## @param samples Non-negative processing latency in samples.
+    ## @return This AudioGraph for fluent chaining.
+    func setLatency(nodeId: int, samples: int) -> AudioGraph {
+        if nodeId >= 0 && nodeId < len(this.nodes) {
+            this.nodes[nodeId].latencySamples = max(0, samples)
+        }
+        return this
+    }
+
+    ## Add an Oscillator source node ("sine", "saw", "square", "triangle").
+    ##
+    ## @param wave Waveform string (default "saw").
+    ## @param freqHz Frequency in Hz (default 220.0).
+    ## @param amp Peak amplitude (default 0.5).
+    ## @return Node ID.
+    func addOscillator(wave: str = "saw", freqHz: float = 220.0, amp: float = 0.5) -> int {
+        id = len(this.nodes)
+        this.nodes.push(AudioGraphNode(id, "oscillator", wave, freqHz, amp, 0.0, 0.0, audioNew(0, 1, this.sampleRate), ParametricEq(this.sampleRate)))
+        return id
+    }
+
+    ## Add a Sampler playback source node backed by an AudioBuffer.
+    ##
+    ## @param buf AudioBuffer to emit from this node.
+    ## @param gain Playback gain multiplier (default 1.0).
+    ## @return Node ID.
+    func addSampler(buf: AudioBuffer, gain: float = 1.0) -> int {
+        id = len(this.nodes)
+        this.nodes.push(AudioGraphNode(id, "sampler", "", gain, 0.0, 0.0, 0.0, buf, ParametricEq(this.sampleRate)))
+        return id
+    }
+
+    ## Add a linear Gain node.
+    ##
+    ## @param gain Linear gain multiplier (default 1.0).
+    ## @return Node ID.
+    func addGain(gain: float = 1.0) -> int {
+        id = len(this.nodes)
+        this.nodes.push(AudioGraphNode(id, "gain", "", gain, 0.0, 0.0, 0.0, audioNew(0, 1, this.sampleRate), ParametricEq(this.sampleRate)))
+        return id
+    }
+
+    ## Add a sample-accurate Automated Gain node driven by an AutomationCurve.
+    ##
+    ## @param curve AutomationCurve defining per-sample gain multipliers.
+    ## @return Node ID.
+    func addAutomatedGain(curve: AutomationCurve) -> int {
+        id = len(this.nodes)
+        this.nodes.push(AudioGraphNode(id, "autogain", "", 1.0, 0.0, 0.0, 0.0, audioNew(0, 1, this.sampleRate), ParametricEq(this.sampleRate), 0, curve))
+        return id
+    }
+
+    ## Add a pure sample-delay processing node that shifts audio by delaySamples and reports that latency to PDC.
+    ##
+    ## @param delaySamples Exact sample latency introduced by this node.
+    ## @return Node ID.
+    func addLatencyNode(delaySamples: int) -> int {
+        d = max(0, delaySamples)
+        id = len(this.nodes)
+        this.nodes.push(AudioGraphNode(id, "latency", "", float(d), 0.0, 0.0, 0.0, audioNew(0, 1, this.sampleRate), ParametricEq(this.sampleRate), d))
+        return id
+    }
+
+    ## Add an equal-power stereo Panner node.
+    ##
+    ## @param pan Pan position in [-1.0, 1.0] (default 0.0).
+    ## @return Node ID.
+    func addPanner(pan: float = 0.0) -> int {
+        id = len(this.nodes)
+        this.nodes.push(AudioGraphNode(id, "panner", "", clampF(pan, -1.0, 1.0), 0.0, 0.0, 0.0, audioNew(0, 1, this.sampleRate), ParametricEq(this.sampleRate)))
+        return id
+    }
+
+    ## Add a BiquadFilter node ("lowpass", "highpass", "bandpass", "notch", "peaking", "lowshelf", "highshelf").
+    ##
+    ## @param mode Filter mode string (default "lowpass").
+    ## @param freqHz Cutoff or center frequency in Hz (default 1200.0).
+    ## @param q Quality factor (default 0.707).
+    ## @param gainDb Gain in dB for peaking/shelf modes (default 0.0).
+    ## @return Node ID.
+    func addBiquad(mode: str = "lowpass", freqHz: float = 1200.0, q: float = 0.70710678, gainDb: float = 0.0) -> int {
+        id = len(this.nodes)
+        this.nodes.push(AudioGraphNode(id, "biquad", mode, freqHz, q, gainDb, 0.0, audioNew(0, 1, this.sampleRate), ParametricEq(this.sampleRate)))
+        return id
+    }
+
+    ## Add a zero-delay-feedback TPT SvfFilter node.
+    ##
+    ## @param mode Filter mode ("lowpass", "highpass", "bandpass", "notch", "peak", "allpass"; default "lowpass").
+    ## @param cutoffHz Cutoff frequency in Hz (default 1200.0).
+    ## @param q Resonance Q factor (default 0.707).
+    ## @return Node ID.
+    func addSvf(mode: str = "lowpass", cutoffHz: float = 1200.0, q: float = 0.70710678) -> int {
+        id = len(this.nodes)
+        this.nodes.push(AudioGraphNode(id, "svf", mode, cutoffHz, q, 0.0, 0.0, audioNew(0, 1, this.sampleRate), ParametricEq(this.sampleRate)))
+        return id
+    }
+
+    ## Add a multi-band ParametricEq node.
+    ##
+    ## @param eq Configured ParametricEq instance.
+    ## @return Node ID.
+    func addParametricEq(eq: ParametricEq) -> int {
+        id = len(this.nodes)
+        this.nodes.push(AudioGraphNode(id, "eq", "", 0.0, 0.0, 0.0, 0.0, audioNew(0, 1, this.sampleRate), eq))
+        return id
+    }
+
+    ## Add a feedback Delay node.
+    ##
+    ## @param delaySec Delay time in seconds (default 0.25).
+    ## @param feedback Feedback amount (default 0.35).
+    ## @param mix Wet mix (default 0.25).
+    ## @return Node ID.
+    func addDelay(delaySec: float = 0.25, feedback: float = 0.35, mix: float = 0.25) -> int {
+        id = len(this.nodes)
+        this.nodes.push(AudioGraphNode(id, "delay", "", delaySec, feedback, mix, 0.0, audioNew(0, 1, this.sampleRate), ParametricEq(this.sampleRate)))
+        return id
+    }
+
+    ## Add an algorithmic Reverb node.
+    ##
+    ## @param roomSize Room decay in [0.1, 0.95] (default 0.6).
+    ## @param damping High-frequency damping (default 0.3).
+    ## @param wet Wet mix (default 0.25).
+    ## @return Node ID.
+    func addReverb(roomSize: float = 0.6, damping: float = 0.3, wet: float = 0.25) -> int {
+        id = len(this.nodes)
+        this.nodes.push(AudioGraphNode(id, "reverb", "", roomSize, damping, wet, 0.0, audioNew(0, 1, this.sampleRate), ParametricEq(this.sampleRate)))
+        return id
+    }
+
+    ## Add a dynamics Compressor node.
+    ##
+    ## @param thresholdDb Threshold in dBFS (default -18.0).
+    ## @param ratio Compression ratio (default 4.0).
+    ## @param makeupDb Makeup gain in dB (default 0.0).
+    ## @return Node ID.
+    func addCompressor(thresholdDb: float = -18.0, ratio: float = 4.0, makeupDb: float = 0.0) -> int {
+        id = len(this.nodes)
+        this.nodes.push(AudioGraphNode(id, "compressor", "", thresholdDb, ratio, makeupDb, 0.0, audioNew(0, 1, this.sampleRate), ParametricEq(this.sampleRate)))
+        return id
+    }
+
+    ## Add a brickwall Limiter node.
+    ##
+    ## @param ceilingDb Maximum ceiling in dBFS (default -1.0).
+    ## @return Node ID.
+    func addLimiter(ceilingDb: float = -1.0) -> int {
+        id = len(this.nodes)
+        this.nodes.push(AudioGraphNode(id, "limiter", "", ceilingDb, 0.0, 0.0, 0.0, audioNew(0, 1, this.sampleRate), ParametricEq(this.sampleRate)))
+        return id
+    }
+
+    ## Add a pass-through Analyzer node recording RMS, peak, and spectral centroid during render().
+    ##
+    ## @return Node ID.
+    func addAnalyzer() -> int {
+        id = len(this.nodes)
+        this.nodes.push(AudioGraphNode(id, "analyzer", "", 0.0, 0.0, 0.0, 0.0, audioNew(0, 1, this.sampleRate), ParametricEq(this.sampleRate)))
+        return id
+    }
+
+    ## Connect the output of source node srcId into destination node dstId.
+    ##
+    ## @param srcId Source node ID.
+    ## @param dstId Destination node ID.
+    ## @return This AudioGraph for fluent chaining.
+    func connect(srcId: int, dstId: int) -> AudioGraph {
+        if srcId >= 0 && srcId < len(this.nodes) && dstId >= 0 && dstId < len(this.nodes) {
+            this.nodes[dstId].inputs.push(srcId)
+            this.outputNode = dstId
+        }
+        return this
+    }
+
+    ## Explicitly choose which node ID serves as the graph's master output.
+    ##
+    ## @param nodeId Master output node ID.
+    ## @return This AudioGraph for fluent chaining.
+    func setOutput(nodeId: int) -> AudioGraph {
+        this.outputNode = nodeId
+        return this
+    }
+
+    ## Retrieve the recorded AnalyzerSnapshot for a given Analyzer node ID after render().
+    ##
+    ## @param nodeId Analyzer node ID.
+    ## @return AnalyzerSnapshot (zeroed if nodeId has not been rendered yet).
+    func analyzerReport(nodeId: int) -> AnalyzerSnapshot {
+        for i in range(len(this.analyzerNodeIds)) {
+            if this.analyzerNodeIds[i] == nodeId { return this.analyzers[i] }
+        }
+        return AnalyzerSnapshot(-120.0, -120.0, 0.0, 0)
+    }
+
+    ## Compute topological execution order of all nodes via Kahn's algorithm.
+    ##
+    ## @return Ordered list of node IDs respecting upstream dependencies.
+    func topologicalOrder() -> List<int> {
+        n = len(this.nodes)
+        inDeg = listFill(n, 0)
+        adj = List<List<int>>()
+        for _ in range(n) { adj.push(List<int>()) }
+        for i in range(n) {
+            ins = this.nodes[i].inputs
+            inDeg[i] = len(ins)
+            for k in range(len(ins)) { adj[ins[k]].push(i) }
+        }
+        queue = List<int>()
+        for i in range(n) {
+            if inDeg[i] == 0 { queue.push(i) }
+        }
+        order = List<int>()
+        head = 0
+        while head < len(queue) {
+            u = queue[head]; head += 1
+            order.push(u)
+            outs = adj[u]
+            for j in range(len(outs)) {
+                v = outs[j]
+                inDeg[v] -= 1
+                if inDeg[v] == 0 { queue.push(v) }
+            }
+        }
+        # Append any remaining nodes if graph has cycles
+        if len(order) < n {
+            for i in range(n) {
+                if inDeg[i] > 0 { order.push(i) }
+            }
+        }
+        return order
+    }
+
+    ## Compute cumulative worst-case latency in samples from graph sources through each node for PDC.
+    ##
+    ## @return List of cumulative sample latencies indexed by node ID.
+    func computeLatencies() -> List<int> {
+        n = len(this.nodes)
+        order = this.topologicalOrder()
+        cumLat = listFill(n, 0)
+        for idx in range(len(order)) {
+            u = order[idx]
+            nd = this.nodes[u]
+            maxIn = 0
+            for k in range(len(nd.inputs)) {
+                l = cumLat[nd.inputs[k]]
+                if l > maxIn { maxIn = l }
+            }
+            cumLat[u] = maxIn + nd.latencySamples
+        }
+        return cumLat
+    }
+
+    ## Return the total end-to-end compensated latency in samples at the graph's master output node.
+    ##
+    ## @return Total latency in samples.
+    func totalLatency() -> int {
+        n = len(this.nodes)
+        if n == 0 { return 0 }
+        outId = this.outputNode
+        if outId < 0 || outId >= n { outId = n - 1 }
+        lats = this.computeLatencies()
+        return lats[outId]
+    }
+
+    ## Render a single AudioGraphNode given its summed, PDC-aligned input buffer acc.
+    ##
+    ## @param nd Node descriptor.
+    ## @param acc Summed input buffer.
+    ## @param frames Render frame count.
+    ## @param durationSec Render duration in seconds.
+    ## @return Rendered node output AudioBuffer.
+    func evalNode(nd: AudioGraphNode, acc: AudioBuffer, frames: int, durationSec: float) -> AudioBuffer {
+        if nd.kind == "oscillator" {
+            mono = oscSine(nd.p0, durationSec, this.sampleRate, nd.p1)
+            if nd.s0 == "saw" { mono = oscSaw(nd.p0, durationSec, this.sampleRate, nd.p1) }
+            else if nd.s0 == "square" { mono = oscSquare(nd.p0, durationSec, this.sampleRate, nd.p1) }
+            else if nd.s0 == "triangle" { mono = oscTriangle(nd.p0, durationSec, this.sampleRate, nd.p1) }
+            if this.channels == 2 { return mono.toStereo(0.0) }
+            return mono
+        }
+        if nd.kind == "sampler" {
+            outBuf = audioNew(frames, this.channels, this.sampleRate)
+            sb = nd.buf
+            lim = min(frames, sb.frames)
+            for f in range(lim) {
+                for c in range(this.channels) {
+                    sc = min(c, sb.channels - 1)
+                    outBuf.samples[f * this.channels + c] = sb.samples[f * sb.channels + sc] * nd.p0
+                }
+            }
+            return outBuf
+        }
+        if nd.kind == "gain" { return acc.lazy().gain(nd.p0).collect() }
+        if nd.kind == "autogain" { return nd.curve.applyGain(acc) }
+        if nd.kind == "latency" {
+            d = max(0, int(math.round(nd.p0)))
+            outBuf = audioNew(frames, this.channels, this.sampleRate)
+            for f in range(d, frames) {
+                for c in range(this.channels) {
+                    outBuf.samples[f * this.channels + c] = acc.samples[(f - d) * this.channels + c]
+                }
+            }
+            return outBuf
+        }
+        if nd.kind == "panner" { return acc.lazy().pan(nd.p0).collect() }
+        if nd.kind == "biquad" {
+            bq = biquadLowpass(nd.p0, nd.p1, this.sampleRate)
+            if nd.s0 == "highpass" { bq = biquadHighpass(nd.p0, nd.p1, this.sampleRate) }
+            else if nd.s0 == "bandpass" { bq = biquadBandpass(nd.p0, nd.p1, this.sampleRate) }
+            else if nd.s0 == "notch" { bq = biquadNotch(nd.p0, nd.p1, this.sampleRate) }
+            else if nd.s0 == "peaking" { bq = biquadPeaking(nd.p0, nd.p1, nd.p2, this.sampleRate) }
+            else if nd.s0 == "lowshelf" { bq = biquadLowShelf(nd.p0, nd.p2, this.sampleRate) }
+            else if nd.s0 == "highshelf" { bq = biquadHighShelf(nd.p0, nd.p2, this.sampleRate) }
+            return bq.process(acc)
+        }
+        if nd.kind == "svf" { return SvfFilter(nd.s0, nd.p0, nd.p1, this.sampleRate).processBuffer(acc) }
+        if nd.kind == "eq" { return nd.eq.process(acc) }
+        if nd.kind == "delay" { return acc.lazy().delay(nd.p0, nd.p1, nd.p2).collect() }
+        if nd.kind == "reverb" { return acc.lazy().reverb(nd.p0, nd.p1, nd.p2).collect() }
+        if nd.kind == "compressor" { return acc.lazy().compress(nd.p0, nd.p1, 10.0, 100.0, nd.p2).collect() }
+        if nd.kind == "limiter" { return acc.lazy().limiter(nd.p0).collect() }
+        if nd.kind == "analyzer" {
+            cent = spectralCentroid(acc, min(1024, max(64, 1 << 9)))
+            this.analyzerNodeIds.push(nd.id)
+            this.analyzers.push(AnalyzerSnapshot(acc.rmsDb(), linearToDb(max(1e-9, acc.peak())), cent, acc.frames))
+            return acc
+        }
+        return acc
+    }
+
+    ## Render the AudioGraph DAG in topological order with automatic Plugin Delay Compensation (PDC).
+    ##
+    ## @param durationSec Render length in seconds.
+    ## @return Rendered AudioBuffer with graph sampleRate and channels.
+    func render(durationSec: float) -> AudioBuffer {
+        nNodes = len(this.nodes)
+        frames = max(1, int(math.round(durationSec * float(this.sampleRate))))
+        if nNodes == 0 { return audioNew(frames, this.channels, this.sampleRate) }
+        outId = this.outputNode
+        if outId < 0 || outId >= nNodes { outId = nNodes - 1 }
+
+        this.analyzers = List<AnalyzerSnapshot>()
+        this.analyzerNodeIds = List<int>()
+        rendered = List<AudioBuffer>()
+        for _ in range(nNodes) { rendered.push(audioNew(frames, this.channels, this.sampleRate)) }
+
+        order = this.topologicalOrder()
+        cumLat = this.computeLatencies()
+
+        for oi in range(len(order)) {
+            u = order[oi]
+            nd = this.nodes[u]
+            maxInLat = 0
+            if this.pdcEnabled {
+                for k in range(len(nd.inputs)) {
+                    l = cumLat[nd.inputs[k]]
+                    if l > maxInLat { maxInLat = l }
+                }
+            }
+            acc = audioNew(frames, this.channels, this.sampleRate)
+            for k in range(len(nd.inputs)) {
+                srcId = nd.inputs[k]
+                inBuf = rendered[srcId]
+                padDelay = 0
+                if this.pdcEnabled { padDelay = max(0, maxInLat - cumLat[srcId]) }
+                lim = min(frames - padDelay, inBuf.frames)
+                for f in range(lim) {
+                    dstF = f + padDelay
+                    for c in range(this.channels) {
+                        sc = min(c, inBuf.channels - 1)
+                        acc.samples[dstF * this.channels + c] += inBuf.samples[f * inBuf.channels + sc]
+                    }
+                }
+            }
+            rendered[u] = this.evalNode(nd, acc, frames, durationSec)
+        }
+        return rendered[outId]
+    }
+}
+
+## Construct and configure a modular AudioGraph using ergonomic builder callback syntax.
+##
+## @param sampleRate Graph sample rate in Hz (default 48000).
+## @param channels Output channel count (default 2).
+## @param build Graph configuration callback (AudioGraph) -> nil.
+## @return Configured AudioGraph ready for .render(durationSec).
+func audioGraph(sampleRate: int = 48000, channels: int = 2, build: (AudioGraph) -> nil) -> AudioGraph {
+    g = AudioGraph(sampleRate, channels)
+    build(g)
+    return g
+}

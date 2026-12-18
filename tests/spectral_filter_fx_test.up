@@ -1,0 +1,207 @@
+# up.audio: STFT/ISTFT COLA exactness, filter frequency response, 10-band ParametricEq, PartitionedConvolver, SpectralDenoiser, and formant-preserving pitch shift tests
+
+import math
+import {
+    AudioBuffer, ConvolutionReverb, ParametricEq, PartitionedConvolver, SpectralDenoiser,
+    audioFromMono, biquadBandpass, biquadHighpass, biquadLowpass, biquadPeaking, butterworth, cepstralEnvelope,
+    convolve, fftConvolve, istft, linearToDb, noiseWhite, oscSaw, oscSine, pitchEstimateYin,
+    pitchShift, pitchShiftFormant, snrDb, sosSectionGainAt, spectralCentroid, spectralDenoise, stft
+} from mod
+
+func interiorSnr(a: AudioBuffer, b: AudioBuffer, start: int, endF: int) -> float {
+    return snrDb(a.slice(start, endF), b.slice(start, endF))
+}
+
+test "STFT <-> ISTFT COLA exact reconstruction (< 1e-6 error) across nFft = 512, 1024, 2048" {
+    sig = oscSine(440.0, 0.25, 48000, 0.6).mixAt(oscSine(1320.0, 0.25, 48000, 0.3), 0, 1.0)
+    sizes = [512, 1024, 2048]
+    for si in range(len(sizes)) {
+        nFft = sizes[si]
+        hop = nFft / 4
+        sp = stft(sig, nFft, hop)
+        rec = istft(sp, hop)
+        assert(rec.frames >= sig.frames - hop) # ISTFT length covers input
+        margin = nFft
+        endF = min(sig.frames, rec.frames) - margin
+        maxErr = 0.0
+        for f in range(margin, endF) {
+            e = abs(sig.samples[f] - rec.samples[f])
+            if e > maxErr { maxErr = e }
+        }
+        assert(maxErr < 1e-6) # STFT->ISTFT COLA interior error < 1e-6
+        assert(interiorSnr(sig, rec, margin, endF) > 120.0) # STFT->ISTFT interior SNR > 120 dB
+    }
+}
+
+test "Filter frequency response precision (-3 dB cutoff +-0.5 dB) and 10-band ParametricEq curve accuracy" {
+    sr = 48000
+    fc = 2000.0
+
+    # 1. RBJ Biquad lowpass & highpass (-3.01 dB at cutoff for Butterworth Q = 1/sqrt(2))
+    qButt = 0.7071067811865476
+    lp = biquadLowpass(fc, qButt, sr)
+    hp = biquadHighpass(fc, qButt, sr)
+    assert(abs(lp.magnitudeDbAt(100.0, sr)) < 0.1) # LP passband 100Hz flat within 0.1 dB
+    assert(abs(lp.magnitudeDbAt(fc, sr) - (-3.01)) < 0.25) # LP cutoff at -3.01 +-0.25 dB
+    assert(lp.magnitudeDbAt(12000.0, sr) < -28.0) # LP stopband 12kHz < -28 dB
+
+    assert(abs(hp.magnitudeDbAt(12000.0, sr)) < 0.2) # HP passband 12kHz flat within 0.2 dB
+    assert(abs(hp.magnitudeDbAt(fc, sr) - (-3.01)) < 0.25) # HP cutoff at -3.01 +-0.25 dB
+    assert(hp.magnitudeDbAt(200.0, sr) < -35.0) # HP stopband 200Hz < -35 dB
+
+    # Verify time-domain sine attenuation matches analytical biquad response within 0.3 dB
+    probeFc = oscSine(fc, 0.2, sr, 0.8)
+    filtFc = lp.process(probeFc)
+    measDb = linearToDb(filtFc.slice(2000, filtFc.frames - 500).rms() / probeFc.slice(2000, probeFc.frames - 500).rms())
+    assert(abs(measDb - (-3.01)) <= 0.5) # time-domain LP -3dB cutoff within +-0.5 dB
+
+    # 2. Butterworth 4th-order SOS cascade: -3.01 dB at fc, steeper -24 dB/oct rolloff
+    sos4 = butterworth(4, fc, sr, "lowpass")
+    wFc = 6.28318530717958647692 * fc / float(sr)
+    wStop = 6.28318530717958647692 * 8000.0 / float(sr)
+    gFc = 1.0; gStop = 1.0
+    for i in range(len(sos4)) {
+        gFc *= sosSectionGainAt(sos4[i], wFc)
+        gStop *= sosSectionGainAt(sos4[i], wStop)
+    }
+    assert(abs(20.0 * math.log10(gFc) - (-3.01)) <= 0.3) # Butterworth order-4 cutoff at -3.01 +-0.3 dB
+    assert(20.0 * math.log10(gStop) < -44.0) # Butterworth order-4 2-octave stopband < -44 dB
+
+    # 3. 10-band ParametricEq with frequencyResponse() & phaseResponse() & setBand() & clear()
+    eq = ParametricEq(sr)
+    _ = eq.addLowShelf(80.0, 3.0)
+    _ = eq.addPeaking(160.0, -2.0, 2.5)
+    _ = eq.addPeaking(320.0, 1.5, 2.5)
+    _ = eq.addPeaking(640.0, -3.0, 3.0)
+    _ = eq.addPeaking(1000.0, 6.0, 4.0)
+    _ = eq.addPeaking(2000.0, -4.0, 3.0)
+    _ = eq.addPeaking(4000.0, 4.5, 3.5)
+    _ = eq.addPeaking(6000.0, -2.5, 3.0)
+    _ = eq.addPeaking(8000.0, 2.0, 2.5)
+    _ = eq.addHighShelf(12000.0, -3.0)
+    assert(eq.bandCount() == 10) # ParametricEq holds all 10 bands
+
+    freqs = [1000.0, 2000.0, 4000.0]
+    respDb = eq.frequencyResponse(freqs)
+    phaseRad = eq.phaseResponse(freqs)
+    assert(len(respDb) == 3 && len(phaseRad) == 3) # response vectors match probe length
+    assert(respDb[0] > 4.5 && respDb[0] < 7.0) # 10-band EQ +6 dB peak near 1kHz
+    assert(respDb[1] < -2.5 && respDb[1] > -5.5) # 10-band EQ -4 dB dip near 2kHz
+    assert(respDb[2] > 3.0 && respDb[2] < 5.5) # 10-band EQ +4.5 dB peak near 4kHz
+
+    # Verify time-domain 1 kHz sine through 10-band EQ matches analytical response within 0.3 dB
+    tone1k = oscSine(1000.0, 0.2, sr, 0.2)
+    eqOut = eq.process(tone1k)
+    eqMeasDb = linearToDb(eqOut.slice(3000, eqOut.frames - 500).rms() / tone1k.slice(3000, tone1k.frames - 500).rms())
+    assert(abs(eqMeasDb - respDb[0]) <= 0.3) # 10-band ParametricEq time-domain matches analytical curve
+
+    # setBand updates band 4 from +6 dB to -6 dB
+    _ = eq.setBand(4, "peaking", 1000.0, 4.0, -6.0)
+    respAfter = eq.frequencyResponse([1000.0])
+    assert(respAfter[0] < -4.5) # setBand updated 1kHz band to cut
+    _ = eq.clear()
+    assert(eq.bandCount() == 0) # clear empties ParametricEq
+}
+
+test "PartitionedConvolver and ConvolutionReverb multi-partition exactness (< 1e-10 vs direct convolution)" {
+    # Construct a 640-sample signal and 350-sample multi-tap IR with blockSize=128 (3 IR partitions, 8 output blocks)
+    sigS = listFill(640, 0.0)
+    for i in range(640) { sigS[i] = 0.6 * math.sin(0.11 * float(i)) + 0.3 * math.cos(0.37 * float(i)) }
+    irS = listFill(350, 0.0)
+    irS[0] = 1.0
+    irS[73] = 0.45
+    irS[140] = -0.32
+    irS[260] = 0.21
+    irS[349] = -0.15
+
+    sigBuf = audioFromMono(sigS, 48000)
+    irBuf = audioFromMono(irS, 48000)
+
+    refLin = convolve(sigS, irS, "full")
+    conv = PartitionedConvolver(irBuf, 128)
+    partOut = conv.process(sigBuf)
+    fftOut = fftConvolve(sigBuf, irBuf, 128)
+    revOut = ConvolutionReverb(irBuf, 1.0, 128, false).process(sigBuf)
+
+    assert(partOut.frames == len(refLin)) # PartitionedConvolver output length exact (N + M - 1)
+    assert(fftOut.frames == len(refLin) && revOut.frames == len(refLin)) # fftConvolve & ConvolutionReverb length exact
+    maxErrPart = 0.0
+    maxErrRev = 0.0
+    for i in range(len(refLin)) {
+        ep = abs(partOut.samples[i] - refLin[i])
+        er = abs(revOut.samples[i] - refLin[i])
+        if ep > maxErrPart { maxErrPart = ep }
+        if er > maxErrRev { maxErrRev = er }
+    }
+    assert(maxErrPart < 1e-10) # PartitionedConvolver matches direct linear convolution < 1e-10
+    assert(maxErrRev < 1e-10) # ConvolutionReverb(wet=1, normalizeIr=false) exact impulse accuracy < 1e-10
+
+    # Verify streaming block-by-block processChannelBlock matches offline process() identically
+    conv.reset()
+    bs = 128
+    streamOut = listFill(len(refLin), 0.0)
+    inBlk = listFill(bs, 0.0)
+    outBlk = listFill(bs, 0.0)
+    nBlks = (len(refLin) + bs - 1) / bs
+    for b in range(nBlks) {
+        base = b * bs
+        inLim = max(0, min(bs, len(sigS) - base))
+        for i in range(inLim) { inBlk[i] = sigS[base + i] }
+        conv.processChannelBlock(0, inBlk, inLim, outBlk, true)
+        outLim = min(bs, len(refLin) - base)
+        for i in range(outLim) { streamOut[base + i] = outBlk[i] }
+    }
+    maxStreamErr = 0.0
+    for i in range(len(refLin)) {
+        e = abs(streamOut[i] - refLin[i])
+        if e > maxStreamErr { maxStreamErr = e }
+    }
+    assert(maxStreamErr < 1e-10) # streaming PartitionedConvolver.processChannelBlock exact < 1e-10
+}
+
+test "SpectralDenoiser (Wiener & Spectral Subtraction) SNR improvement and formant-preserving pitchShiftFormant" {
+    sr = 48000
+    clean = oscSine(440.0, 0.4, sr, 0.5).mixAt(oscSine(880.0, 0.4, sr, 0.25), 0, 1.0)
+    noise = noiseWhite(0.4, sr, 0.14, 1337)
+    noisy = clean.mixAt(noise, 0, 1.0)
+    baseSnr = snrDb(clean, noisy)
+
+    # 1. Wiener filter with explicit noise profile
+    dnWiener = spectralDenoise(noisy, noise, 1.5, 0.03, "wiener", 1024, 256)
+    wienerSnr = snrDb(clean, dnWiener)
+    assert(dnWiener.frames == noisy.frames) # Wiener denoised frame count preserved
+    assert(wienerSnr >= baseSnr + 5.0) # Wiener filter improves SNR by >= 5 dB
+
+    # 2. Spectral subtraction with explicit noise profile
+    dnSub = spectralDenoise(noisy, noise, 1.5, 0.03, "subtract", 1024, 256)
+    subSnr = snrDb(clean, dnSub)
+    assert(subSnr >= baseSnr + 4.0) # Spectral subtraction improves SNR by >= 4 dB
+
+    # 3. Automatic noise profile estimation on noise-prefix + signal buffer (stereo receiver)
+    noisyPrefix = noiseWhite(0.15, sr, 0.12, 99).concat(clean.mixAt(noiseWhite(0.4, sr, 0.12, 100), 0, 1.0))
+    autoClean = noisyPrefix.toStereo(0.0).spectralDenoise(1.5, 0.04, "wiener")
+    assert(autoClean.channels == 2 && autoClean.frames == noisyPrefix.frames) # stereo auto spectralDenoise geometry preserved
+    assert(autoClean.slice(1024, 5000).rms() < noisyPrefix.slice(1024, 5000).rms() * 0.45) # auto denoiser suppresses background noise floor
+
+    # 4. Cepstral formant envelope + formant-preserving pitch shift
+    rich = oscSaw(220.0, 0.35, sr, 0.8)
+    # Shape with a strong vocal-like resonant formant around 1000 Hz
+    formantSrc = biquadBandpass(1000.0, 2.5, sr).process(rich)
+    origCent = spectralCentroid(formantSrc.slice(4096, 12288), 1024)
+    naiveUp = pitchShift(formantSrc, 7.0, 1024, 256)
+    formantUp = pitchShiftFormant(formantSrc, 7.0, 1024, 256, 32)
+    assert(formantUp.frames == formantSrc.frames) # pitchShiftFormant preserves duration
+    f0Naive = pitchEstimateYin(naiveUp.slice(4096, 8192), 150.0, 600.0, 0.25)
+    f0Formant = pitchEstimateYin(formantUp.slice(4096, 8192), 150.0, 600.0, 0.25)
+    assert(f0Naive > 300.0 && f0Formant > 300.0) # both pitch shifts raise F0 from 220Hz toward ~330Hz
+    naiveCent = spectralCentroid(naiveUp.slice(4096, 12288), 1024)
+    formantCent = spectralCentroid(formantUp.slice(4096, 12288), 1024)
+    assert(abs(formantCent - origCent) < abs(naiveCent - origCent) * 0.25) # formant-preserving shift reduces centroid error by >4x
+
+    # Direct cepstralEnvelope sanity
+    sp = stft(formantSrc, 1024, 256)
+    fSlice = listFill(sp.bins, 0.0)
+    for b in range(sp.bins) { fSlice[b] = sp.at(4, b) }
+    env = cepstralEnvelope(fSlice, 1024, 32)
+    assert(len(env) == sp.bins && env[20] > 0.0) # cepstralEnvelope positive and valid length
+}

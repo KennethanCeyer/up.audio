@@ -1,0 +1,148 @@
+# up.audio: Strict ITU-R BS.1770-4 / EBU R128 loudness, gating, 4x true peak, and K-weighted AudioMeter precision tests
+
+import math
+import {
+    AudioBuffer, AudioMeter, audioNew, audioFromMono, bs1770Stage1Coeffs, bs1770Stage2Coeffs,
+    dbToLinear, linearToDb, measureLoudness, measureTruePeakLinear, normalizeLufs, oscSine
+} from mod
+
+test "BS.1770-4 EBU Tech 3341 standard sine wave reference levels (<= 0.1 LU)" {
+    # 1. 1 kHz 0 dBFS peak mono sine wave at 48 kHz => -3.01 LUFS (RMS -3.0103 dBFS, K-weight +0.691 dB offset by -0.691)
+    s1k = oscSine(1000.0, 2.0, 48000, 1.0)
+    rep1 = measureLoudness(s1k)
+    assert(abs(rep1.integratedLufs - (-3.01)) <= 0.1) # 1kHz 0dBFS mono LUFS within 0.1 LU
+    assert(abs(rep1.momentaryMaxLufs - (-3.01)) <= 0.1) # 1kHz 0dBFS momentary LUFS within 0.1 LU
+    assert(abs(rep1.shortTermMaxLufs - (-3.01)) <= 0.1) # 1kHz 0dBFS short-term LUFS within 0.1 LU
+    assert(abs(rep1.truePeakDbfs) <= 0.05) # 1kHz 0dBFS true peak near 0.0 dBTP
+    assert(abs(rep1.truePeakLinear - 1.0) <= 0.01) # 1kHz 0dBFS linear true peak near 1.0
+    assert(rep1.loudnessRangeLu <= 0.1) # steady sine wave LRA near 0 LU
+
+    # 2. 1 kHz -23.0 dBFS peak stereo (L = R = dbToLinear(-23.0)) => -23.00 LUFS (EBU Tech 3341 Case 1)
+    amp23 = dbToLinear(-23.0)
+    st23 = oscSine(1000.0, 2.0, 48000, amp23)
+    stereoSamples = listFill(st23.frames * 2, 0.0)
+    for i in range(st23.frames) {
+        stereoSamples[i * 2] = st23.samples[i]
+        stereoSamples[i * 2 + 1] = st23.samples[i]
+    }
+    bufSt23 = AudioBuffer(st23.frames, 2, 48000, stereoSamples)
+    repSt = measureLoudness(bufSt23)
+    assert(abs(repSt.integratedLufs - (-23.0)) <= 0.1) # EBU 3341 stereo -23 LUFS within 0.1 LU
+    assert(abs(bufSt23.lufs() - repSt.integratedLufs) < 1e-9) # AudioBuffer.lufs() receiver parity
+    assert(abs(bufSt23.truePeakDb() - (-23.0)) <= 0.1) # AudioBuffer.truePeakDb() receiver accuracy
+
+    # 3. Sample-rate invariance across 44.1 kHz and 96 kHz
+    s44 = oscSine(1000.0, 1.5, 44100, 1.0)
+    r44 = measureLoudness(s44)
+    assert(abs(r44.integratedLufs - (-3.01)) <= 0.1) # 44.1kHz K-weighting matches -3.01 LUFS
+
+    s96 = oscSine(1000.0, 1.0, 96000, 1.0)
+    r96 = measureLoudness(s96)
+    assert(abs(r96.integratedLufs - (-3.01)) <= 0.1) # 96kHz K-weighting matches -3.01 LUFS
+
+    # 4. Frequency weighting sanity: 4 kHz boosted (~+4 dB) vs 50 Hz attenuated by RLB high-pass
+    s4k = oscSine(4000.0, 1.0, 48000, 0.5)
+    s50 = oscSine(50.0, 1.0, 48000, 0.5)
+    l4k = measureLoudness(s4k).integratedLufs
+    l50 = measureLoudness(s50).integratedLufs
+    assert(l4k > l50 + 5.0) # K-weighting boosts 4kHz and attenuates 50Hz
+    assert(len(bs1770Stage1Coeffs(48000)) == 5) # stage1 coeffs count
+    assert(len(bs1770Stage2Coeffs(48000)) == 5) # stage2 coeffs count
+    assert(len(bs1770Stage1Coeffs(44100)) == 5) # stage1 44.1k coeffs count
+    assert(len(bs1770Stage2Coeffs(44100)) == 5) # stage2 44.1k coeffs count
+}
+
+test "BS.1770-4 dual gating (-70 LUFS absolute and -10 LU relative) and 5.1 surround weights" {
+    # 1. Absolute gate (-70 LUFS): 1s loud tone (-14 LUFS) + 1s silence => exact BS.1770-4 analytical value is
+    #    10*log10((7*1.0 + 0.75 + 0.5 + 0.25)/10) - 14.0 = -14.706 LUFS (3 transition blocks pass relative gate,
+    #    while all 7 pure-silence blocks are excluded by -70 LUFS absolute gate; ungated would be -17.01 LUFS!)
+    loudAmp = dbToLinear(-14.0 + 3.01)
+    tone = oscSine(1000.0, 1.0, 48000, loudAmp)
+    sil = audioNew(48000, 1, 48000)
+    gatedAbs = tone.concat(sil)
+    repAbs = measureLoudness(gatedAbs)
+    assert(abs(repAbs.integratedLufs - (-14.706)) <= 0.1) # absolute -70 LUFS gate matches exact BS.1770-4 analytical -14.706 LUFS
+
+    # 2. Relative gate (-10 LU): 1.2s at -14 LUFS + 1.2s at -32 LUFS (18 LU quieter => excluded by -10 LU relative gate;
+    #    exact analytical value with 3 overlap blocks = 10*log10((9*1.0 + 0.75 + 0.5 + 0.25)/12) - 14.0 = -14.58 LUFS)
+    quietAmp = dbToLinear(-32.0 + 3.01)
+    quietTone = oscSine(1000.0, 1.2, 48000, quietAmp)
+    loudTone = oscSine(1000.0, 1.2, 48000, loudAmp)
+    gatedRel = loudTone.concat(quietTone)
+    repRel = measureLoudness(gatedRel)
+    assert(abs(repRel.integratedLufs - (-14.58)) <= 0.1) # relative -10 LU gate matches exact BS.1770-4 analytical value
+    assert(repRel.momentaryMaxLufs >= -14.2 && repRel.momentaryMaxLufs <= -13.8) # momentary peak tracks loud passage
+
+    # 3. 5.1 surround channel weights: LFE (channel index 3) must contribute 0.0; Ls/Rs (ch 4,5) weighted 1.41x
+    nFrames = 24000
+    baseSine = oscSine(1000.0, 0.5, 48000, 0.5)
+    lfeOnly = listFill(nFrames * 6, 0.0)
+    surrOnly = listFill(nFrames * 6, 0.0)
+    frontOnly = listFill(nFrames * 6, 0.0)
+    for f in range(nFrames) {
+        v = baseSine.samples[f]
+        lfeOnly[f * 6 + 3] = v
+        surrOnly[f * 6 + 4] = v
+        frontOnly[f * 6 + 0] = v
+    }
+    rLfe = measureLoudness(AudioBuffer(nFrames, 6, 48000, lfeOnly))
+    rSurr = measureLoudness(AudioBuffer(nFrames, 6, 48000, surrOnly))
+    rFront = measureLoudness(AudioBuffer(nFrames, 6, 48000, frontOnly))
+    assert(rLfe.integratedLufs <= -120.0) # 5.1 LFE channel excluded from loudness
+    assert(abs((rSurr.integratedLufs - rFront.integratedLufs) - 1.49) <= 0.15) # 5.1 surround +1.5 dB (1.41x) weighting
+}
+
+test "4x oversampled True Peak (dBTP) inter-sample overshoot, normalizeLufs ceiling, and K-weighted AudioMeter" {
+    # 1. Classic Nyquist/2 inter-sample peak pattern (+1, +1, -1, -1) => exact true peak = sqrt(2) = +3.01 dBTP
+    isp = listFill(256, 0.0)
+    for i in range(256) {
+        m = i & 3
+        if m == 0 || m == 1 { isp[i] = 1.0 } else { isp[i] = -1.0 }
+    }
+    ispBuf = audioFromMono(isp, 48000)
+    assert(abs(ispBuf.peak() - 1.0) < 1e-9) # sample peak is 1.0 (0 dBFS)
+    tpLin = measureTruePeakLinear(ispBuf)
+    tpDb = linearToDb(tpLin)
+    assert(tpLin > 1.38 && tpLin < 1.45) # 4x oversampled true peak catches sqrt(2) inter-sample overshoot
+    assert(tpDb > 2.8 && tpDb < 3.2) # inter-sample overshoot measured near +3.01 dBTP
+
+    # 2. normalizeLufs normal headroom hits -14.0 LUFS exactly and stays below -1.0 dBTP
+    raw = oscSine(1000.0, 1.0, 48000, 0.1)
+    normed = normalizeLufs(raw, -14.0, -1.0)
+    repNorm = measureLoudness(normed)
+    assert(abs(repNorm.integratedLufs - (-14.0)) <= 0.1) # normalizeLufs hits -14.0 LUFS target
+    assert(repNorm.truePeakDbfs <= -1.0 + 0.05) # normalizeLufs respects -1.0 dBTP ceiling
+
+    # 3. normalizeLufs with high-crest impulse signal caps gain so true peak never exceeds truePeakMax
+    spiky = oscSine(1000.0, 1.0, 48000, 0.02)
+    spiky.samples[10000] = 0.85
+    spiky.samples[10001] = 0.85
+    spiky.samples[10002] = -0.85
+    spiky.samples[10003] = -0.85
+    capped = spiky.normalizeLufs(-14.0, -1.0)
+    repCap = measureLoudness(capped)
+    assert(repCap.truePeakDbfs <= -0.95) # high-crest normalizeLufs enforces -1.0 dBTP ceiling
+    assert(repCap.integratedLufs < -14.0) # high-crest signal attenuated by true-peak headroom limit
+
+    # 4. Silent buffer normalizeLufs returns safe silent clone
+    sil = audioNew(1024, 1, 48000)
+    silNorm = normalizeLufs(sil, -14.0, -1.0)
+    assert(silNorm.peak() == 0.0 && silNorm.frames == 1024) # silent normalizeLufs safe
+
+    # 5. Reactive AudioMeter uses genuine K-weighted BS.1770-4 400ms momentary + 3s short-term + 4x true peak
+    meter = AudioMeter(48000)
+    momHist = meter.lufsStream().collect()
+    stHist = meter.shortTermLufsStream().collect()
+    tpHist = meter.truePeakStream().collect()
+    ref1k = oscSine(1000.0, 1.0, 48000, 1.0)
+    blocks = meter.analyzeBuffer(ref1k, 1024)
+    assert(blocks > 40) # AudioMeter processed all blocks
+    assert(len(momHist) == blocks && len(stHist) == blocks && len(tpHist) == blocks) # AudioMeter stream counts match
+    lastMom = momHist[len(momHist) - 1]
+    assert(abs(lastMom - (-3.01)) <= 0.15) # AudioMeter K-weighted momentary LUFS converges to -3.01 LUFS
+    # Also verify feed() with 4x true peak overshoot
+    meter2 = AudioMeter(48000)
+    tp2 = meter2.truePeakStream().collect()
+    meter2.feed(ispBuf)
+    assert(len(tp2) == 1 && tp2[0] > 2.8) # AudioMeter.feed emits 4x true peak dBTP
+}

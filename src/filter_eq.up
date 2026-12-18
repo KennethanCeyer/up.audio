@@ -1,0 +1,538 @@
+# up.audio: Second-order section cascades (SosSection, SosFilter), Cytomic TPT SvfFilter, multi-band ParametricEq with frequency/phase response, and fluent filter receivers
+
+import math
+import AudioBuffer, AUDIO_PI, AUDIO_TAU, clampF from buffer
+import BiquadFilter, biquadLowpass, biquadHighpass, biquadBandpass, biquadNotch, biquadPeaking, biquadLowShelf, biquadHighShelf, eqThreeBand, moogLadderLowpass, dcBlock, preEmphasis, deEmphasis from filter
+
+
+## Normalized second-order section (SOS) storing biquad transfer coefficients [b0, b1, b2, 1.0, a1, a2].
+class SosSection {
+    b0: float
+    b1: float
+    b2: float
+    a1: float
+    a2: float
+
+    ## Construct a normalized SosSection.
+    ##
+    ## @param b0 Feedforward coefficient b0.
+    ## @param b1 Feedforward coefficient b1.
+    ## @param b2 Feedforward coefficient b2.
+    ## @param a1 Feedback coefficient a1 (normalized by a0 = 1).
+    ## @param a2 Feedback coefficient a2 (normalized by a0 = 1).
+    func init(b0: float, b1: float, b2: float, a1: float, a2: float) {
+        this.b0 = b0
+        this.b1 = b1
+        this.b2 = b2
+        this.a1 = a1
+        this.a2 = a2
+    }
+
+    ## Convert this SosSection into a stateful BiquadFilter ready for sample or buffer processing.
+    ##
+    ## @return Initialized BiquadFilter with identical transfer coefficients.
+    func toBiquad() -> BiquadFilter {
+        return BiquadFilter(this.b0, this.b1, this.b2, 1.0, this.a1, this.a2)
+    }
+
+    ## Evaluate the linear magnitude response |H(e^jw)| of this second-order section at digital radian frequency w.
+    ##
+    ## @param w Digital radian frequency in [0, pi].
+    ## @return Linear gain magnitude |H(e^jw)|.
+    func magnitudeAt(w: float) -> float {
+        c1 = math.cos(w); s1 = math.sin(w)
+        c2 = math.cos(2.0 * w); s2 = math.sin(2.0 * w)
+        nr = this.b0 + this.b1 * c1 + this.b2 * c2
+        ni = -this.b1 * s1 - this.b2 * s2
+        dr = 1.0 + this.a1 * c1 + this.a2 * c2
+        di = -this.a1 * s1 - this.a2 * s2
+        den = math.sqrt(dr * dr + di * di)
+        if den < 1e-18 { return 0.0 }
+        return math.sqrt(nr * nr + ni * ni) / den
+    }
+
+    ## Evaluate the phase response arg(H(e^jw)) of this second-order section in radians at digital radian frequency w.
+    ##
+    ## @param w Digital radian frequency in [0, pi].
+    ## @return Phase angle in radians in [-pi, pi].
+    func phaseAt(w: float) -> float {
+        c1 = math.cos(w); s1 = math.sin(w)
+        c2 = math.cos(2.0 * w); s2 = math.sin(2.0 * w)
+        nr = this.b0 + this.b1 * c1 + this.b2 * c2
+        ni = -this.b1 * s1 - this.b2 * s2
+        dr = 1.0 + this.a1 * c1 + this.a2 * c2
+        di = -this.a1 * s1 - this.a2 * s2
+        return math.atan2(ni * dr - nr * di, nr * dr + ni * di)
+    }
+}
+
+## Stateful cascade of second-order IIR sections (SOS) for high-order numerically stable filtering.
+class SosFilter {
+    sections: List<SosSection>
+    z1: List<float>
+    z2: List<float>
+
+    ## Construct a SosFilter from a list of SosSection descriptors.
+    ##
+    ## @param sections Ordered cascade of second-order sections.
+    func init(sections: List<SosSection>) {
+        this.sections = sections
+        this.z1 = listFill(len(sections), 0.0)
+        this.z2 = listFill(len(sections), 0.0)
+    }
+
+    ## Clear internal delay states across all cascaded sections.
+    ##
+    ## @return nil
+    func reset() -> nil {
+        for i in range(len(this.z1)) {
+            this.z1[i] = 0.0
+            this.z2[i] = 0.0
+        }
+    }
+
+    ## Process a single sample through the full cascaded SOS chain using Direct Form II Transposed.
+    ##
+    ## @param x Input sample.
+    ## @return Filtered output sample.
+    func processSample(x: float) -> float {
+        y = x
+        if y != y || abs(y) > 1e6 { y = 0.0 }
+        n = len(this.sections)
+        for i in range(n) {
+            s = this.sections[i]
+            out = s.b0 * y + this.z1[i]
+            z1n = s.b1 * y - s.a1 * out + this.z2[i]
+            z2n = s.b2 * y - s.a2 * out
+            if out != out || abs(out) > 1e6 {
+                out = 0.0
+                z1n = 0.0
+                z2n = 0.0
+            } else {
+                if abs(z1n) < 1e-24 { z1n = 0.0 }
+                if abs(z2n) < 1e-24 { z2n = 0.0 }
+            }
+            this.z1[i] = z1n
+            this.z2[i] = z2n
+            y = out
+        }
+        return y
+    }
+
+    ## Process an entire AudioBuffer independently per channel through this SOS cascade.
+    ##
+    ## @param buf Input AudioBuffer.
+    ## @return Filtered AudioBuffer.
+    func processBuffer(buf: AudioBuffer) -> AudioBuffer {
+        out = buf.clone()
+        ch = buf.channels
+        frames = buf.frames
+        for c in range(ch) {
+            this.reset()
+            for f in range(frames) {
+                idx = f * ch + c
+                out.samples[idx] = this.processSample(buf.samples[idx])
+            }
+        }
+        return out
+    }
+}
+
+## Topology-preserving transform (Cytomic TPT) zero-delay-feedback state-variable filter.
+##
+## Supports smooth real-time cutoff and resonance modulation without zipper artifacts.
+class SvfFilter {
+    mode: str
+    sampleRate: int
+    cutoffHz: float
+    q: float
+    g: float
+    k: float
+    a1: float
+    a2: float
+    a3: float
+    ic1eq: float
+    ic2eq: float
+
+    ## Create an SvfFilter configured for a given mode, cutoff, Q, and sample rate.
+    ##
+    ## @param mode Filter mode: "lowpass", "highpass", "bandpass", "notch", "peak", or "allpass".
+    ## @param cutoffHz Cutoff or center frequency in Hz.
+    ## @param q Resonance Q factor (default 0.707).
+    ## @param sampleRate Sampling rate in Hz (default 48000).
+    func init(mode: str = "lowpass", cutoffHz: float = 1000.0, q: float = 0.70710678, sampleRate: int = 48000) {
+        this.mode = mode
+        this.sampleRate = max(1, sampleRate)
+        this.cutoffHz = cutoffHz
+        this.q = q
+        this.g = 0.0
+        this.k = 0.0
+        this.a1 = 0.0
+        this.a2 = 0.0
+        this.a3 = 0.0
+        this.ic1eq = 0.0
+        this.ic2eq = 0.0
+        this.setParams(cutoffHz, q)
+    }
+
+    ## Recompute TPT SVF coefficients for a new cutoff frequency and Q factor without clearing state.
+    ##
+    ## @param cutoffHz New cutoff frequency in Hz.
+    ## @param q New resonance Q factor.
+    ## @return nil
+    func setParams(cutoffHz: float, q: float) -> nil {
+        sr = float(max(1, this.sampleRate))
+        maxFc = max(1e-3, sr * 0.49)
+        minFc = min(5.0, maxFc * 0.5)
+        rawCut = cutoffHz
+        if rawCut != rawCut { rawCut = min(1000.0, maxFc) }
+        rawQ = q
+        if rawQ != rawQ { rawQ = 0.70710678 }
+        fc = clampF(rawCut, max(1e-3, minFc), maxFc)
+        qv = clampF(rawQ, 0.05, 100.0)
+        this.cutoffHz = fc
+        this.q = qv
+        g = math.tan(AUDIO_PI * fc / sr)
+        k = 1.0 / qv
+        this.g = g
+        this.k = k
+        this.a1 = 1.0 / (1.0 + g * (g + k))
+        this.a2 = g * this.a1
+        this.a3 = g * this.a2
+    }
+
+    ## Reset integrator states to 0.
+    ##
+    ## @return nil
+    func reset() -> nil {
+        this.ic1eq = 0.0
+        this.ic2eq = 0.0
+    }
+
+    ## Process a single input sample through the zero-delay-feedback SVF topology.
+    ##
+    ## @param v0 Input sample.
+    ## @return Filtered output sample for the active mode.
+    func processSample(v0: float) -> float {
+        x0 = v0
+        if x0 != x0 || abs(x0) > 1e6 { x0 = 0.0 }
+        v3 = x0 - this.ic2eq
+        v1 = this.a1 * this.ic1eq + this.a2 * v3
+        v2 = this.ic2eq + this.a2 * this.ic1eq + this.a3 * v3
+        n1 = 2.0 * v1 - this.ic1eq
+        n2 = 2.0 * v2 - this.ic2eq
+        if n1 != n1 || n2 != n2 || abs(n1) > 1e6 || abs(n2) > 1e6 {
+            this.ic1eq = 0.0
+            this.ic2eq = 0.0
+            return 0.0
+        }
+        if abs(n1) < 1e-24 { n1 = 0.0 }
+        if abs(n2) < 1e-24 { n2 = 0.0 }
+        this.ic1eq = n1
+        this.ic2eq = n2
+        if this.mode == "lowpass" { return v2 }
+        if this.mode == "bandpass" { return v1 }
+        if this.mode == "highpass" { return x0 - this.k * v1 - v2 }
+        if this.mode == "notch" { return x0 - this.k * v1 }
+        if this.mode == "peak" { return x0 - this.k * v1 - 2.0 * v2 }
+        if this.mode == "allpass" { return x0 - 2.0 * this.k * v1 }
+        return v2
+    }
+
+    ## Process an AudioBuffer through this SVF filter independently per channel.
+    ##
+    ## @param buf Input AudioBuffer.
+    ## @return Filtered AudioBuffer.
+    func processBuffer(buf: AudioBuffer) -> AudioBuffer {
+        out = buf.clone()
+        ch = buf.channels
+        frames = buf.frames
+        for c in range(ch) {
+            this.reset()
+            for f in range(frames) {
+                idx = f * ch + c
+                out.samples[idx] = this.processSample(buf.samples[idx])
+            }
+        }
+        return out
+    }
+}
+
+## Multi-band parametric equalizer chaining arbitrary shelf, peaking, notch, lowpass, and highpass bands.
+class ParametricEq {
+    sampleRate: int
+    sections: List<SosSection>
+
+    ## Create an empty ParametricEq bound to a sampling rate.
+    ##
+    ## @param sampleRate Sampling rate in Hz (default 48000).
+    func init(sampleRate: int = 48000) {
+        this.sampleRate = max(1, sampleRate)
+        this.sections = List<SosSection>()
+    }
+
+    ## Append a filter band by kind ("lowpass", "highpass", "bandpass", "notch", "peaking", "lowshelf", "highshelf").
+    ##
+    ## @param kind Filter band type string.
+    ## @param freqHz Band frequency in Hz.
+    ## @param q Band Q factor (default 0.707).
+    ## @param gainDb Band gain in dB for peaking and shelf bands (default 0.0).
+    ## @return This ParametricEq for fluent chaining.
+    func addBand(kind: str, freqHz: float, q: float = 0.70710678, gainDb: float = 0.0) -> ParametricEq {
+        bq = biquadPeaking(freqHz, q, gainDb, this.sampleRate)
+        if kind == "lowpass" { bq = biquadLowpass(freqHz, q, this.sampleRate) }
+        else if kind == "highpass" { bq = biquadHighpass(freqHz, q, this.sampleRate) }
+        else if kind == "bandpass" { bq = biquadBandpass(freqHz, q, this.sampleRate) }
+        else if kind == "notch" { bq = biquadNotch(freqHz, q, this.sampleRate) }
+        else if kind == "lowshelf" { bq = biquadLowShelf(freqHz, gainDb, this.sampleRate) }
+        else if kind == "highshelf" { bq = biquadHighShelf(freqHz, gainDb, this.sampleRate) }
+        this.sections.push(SosSection(bq.b0, bq.b1, bq.b2, bq.a1, bq.a2))
+        return this
+    }
+
+    ## Append a peaking bell EQ band.
+    ##
+    ## @param freqHz Center frequency in Hz.
+    ## @param gainDb Boost or cut in dB.
+    ## @param q Quality factor (default 1.0).
+    ## @return This ParametricEq for fluent chaining.
+    func addPeaking(freqHz: float, gainDb: float, q: float = 1.0) -> ParametricEq {
+        return this.addBand("peaking", freqHz, q, gainDb)
+    }
+
+    ## Append a low-shelf EQ band.
+    ##
+    ## @param freqHz Shelf corner frequency in Hz.
+    ## @param gainDb Boost or cut in dB.
+    ## @return This ParametricEq for fluent chaining.
+    func addLowShelf(freqHz: float, gainDb: float) -> ParametricEq {
+        return this.addBand("lowshelf", freqHz, 0.70710678, gainDb)
+    }
+
+    ## Append a high-shelf EQ band.
+    ##
+    ## @param freqHz Shelf corner frequency in Hz.
+    ## @param gainDb Boost or cut in dB.
+    ## @return This ParametricEq for fluent chaining.
+    func addHighShelf(freqHz: float, gainDb: float) -> ParametricEq {
+        return this.addBand("highshelf", freqHz, 0.70710678, gainDb)
+    }
+
+    ## Append a highpass cut band.
+    ##
+    ## @param freqHz Cutoff frequency in Hz.
+    ## @param q Quality factor (default 0.707).
+    ## @return This ParametricEq for fluent chaining.
+    func addHighpass(freqHz: float, q: float = 0.70710678) -> ParametricEq {
+        return this.addBand("highpass", freqHz, q, 0.0)
+    }
+
+    ## Append a lowpass cut band.
+    ##
+    ## @param freqHz Cutoff frequency in Hz.
+    ## @param q Quality factor (default 0.707).
+    ## @return This ParametricEq for fluent chaining.
+    func addLowpass(freqHz: float, q: float = 0.70710678) -> ParametricEq {
+        return this.addBand("lowpass", freqHz, q, 0.0)
+    }
+
+    ## Process an AudioBuffer through all configured parametric EQ bands in series.
+    ##
+    ## @param buf Input AudioBuffer.
+    ## @return Equalized AudioBuffer.
+    ## Return the number of active EQ bands currently configured.
+    ##
+    ## @return Band count.
+    func bandCount() -> int {
+        return len(this.sections)
+    }
+
+    ## Remove all configured EQ bands from this ParametricEq.
+    ##
+    ## @return This ParametricEq for fluent chaining.
+    func clear() -> ParametricEq {
+        this.sections = List<SosSection>()
+        return this
+    }
+
+    ## Replace an existing band at index idx with updated parameters.
+    ##
+    ## @param idx Zero-based band index.
+    ## @param kind Filter band type string.
+    ## @param freqHz Center or cutoff frequency in Hz.
+    ## @param q Quality factor (default 0.707).
+    ## @param gainDb Gain in dB (default 0.0).
+    ## @return This ParametricEq for fluent chaining.
+    func setBand(idx: int, kind: str, freqHz: float, q: float = 0.70710678, gainDb: float = 0.0) -> ParametricEq {
+        if idx < 0 || idx >= len(this.sections) { return this }
+        bq = biquadPeaking(freqHz, q, gainDb, this.sampleRate)
+        if kind == "lowpass" { bq = biquadLowpass(freqHz, q, this.sampleRate) }
+        else if kind == "highpass" { bq = biquadHighpass(freqHz, q, this.sampleRate) }
+        else if kind == "bandpass" { bq = biquadBandpass(freqHz, q, this.sampleRate) }
+        else if kind == "notch" { bq = biquadNotch(freqHz, q, this.sampleRate) }
+        else if kind == "lowshelf" { bq = biquadLowShelf(freqHz, gainDb, this.sampleRate) }
+        else if kind == "highshelf" { bq = biquadHighShelf(freqHz, gainDb, this.sampleRate) }
+        this.sections[idx] = SosSection(bq.b0, bq.b1, bq.b2, bq.a1, bq.a2)
+        return this
+    }
+
+    ## Evaluate the combined magnitude frequency response in decibels across freqsHz.
+    ##
+    ## @param freqsHz List of probe frequencies in Hz.
+    ## @return List of combined magnitude gains in dB matching freqsHz.
+    func frequencyResponse(freqsHz: List<float>) -> List<float> {
+        n = len(freqsHz)
+        out = listFill(n, 0.0)
+        fsr = float(max(1, this.sampleRate))
+        for i in range(n) {
+            w = AUDIO_TAU * clampF(freqsHz[i], 0.0, fsr * 0.5) / fsr
+            mag = 1.0
+            for s in range(len(this.sections)) {
+                mag *= this.sections[s].magnitudeAt(w)
+            }
+            if mag < 1e-12 { out[i] = -240.0 }
+            else { out[i] = 20.0 * math.log10(mag) }
+        }
+        return out
+    }
+
+    ## Evaluate the combined phase response in radians across freqsHz.
+    ##
+    ## @param freqsHz List of probe frequencies in Hz.
+    ## @return List of summed phase angles in radians matching freqsHz.
+    func phaseResponse(freqsHz: List<float>) -> List<float> {
+        n = len(freqsHz)
+        out = listFill(n, 0.0)
+        fsr = float(max(1, this.sampleRate))
+        for i in range(n) {
+            w = AUDIO_TAU * clampF(freqsHz[i], 0.0, fsr * 0.5) / fsr
+            ph = 0.0
+            for s in range(len(this.sections)) {
+                ph += this.sections[s].phaseAt(w)
+            }
+            out[i] = ph
+        }
+        return out
+    }
+
+    ## Process an AudioBuffer through all configured parametric EQ bands in series.
+    ##
+    ## @param buf Input AudioBuffer.
+    ## @return Equalized AudioBuffer.
+    func process(buf: AudioBuffer) -> AudioBuffer {
+        if len(this.sections) == 0 { return buf.clone() }
+        sf = SosFilter(this.sections)
+        return sf.processBuffer(buf)
+    }
+}
+
+# ==================== Fluent AudioBuffer Filter Receiver Extensions ====================
+
+## Apply a second-order RBJ lowpass filter to an AudioBuffer.
+##
+## @param cutoffHz Cutoff frequency in Hz.
+## @param q Quality factor (default 0.707).
+## @return Filtered AudioBuffer.
+func AudioBuffer.lowpass(cutoffHz: float, q: float = 0.70710678) -> AudioBuffer {
+    return biquadLowpass(cutoffHz, q, this.sampleRate).process(this)
+}
+
+## Apply a second-order RBJ highpass filter to an AudioBuffer.
+##
+## @param cutoffHz Cutoff frequency in Hz.
+## @param q Quality factor (default 0.707).
+## @return Filtered AudioBuffer.
+func AudioBuffer.highpass(cutoffHz: float, q: float = 0.70710678) -> AudioBuffer {
+    return biquadHighpass(cutoffHz, q, this.sampleRate).process(this)
+}
+
+## Apply a second-order RBJ bandpass filter to an AudioBuffer.
+##
+## @param centerHz Center frequency in Hz.
+## @param q Quality factor (default 1.0).
+## @return Filtered AudioBuffer.
+func AudioBuffer.bandpass(centerHz: float, q: float = 1.0) -> AudioBuffer {
+    return biquadBandpass(centerHz, q, this.sampleRate).process(this)
+}
+
+## Apply a second-order RBJ notch filter to an AudioBuffer.
+##
+## @param centerHz Notch frequency in Hz.
+## @param q Quality factor (default 4.0).
+## @return Filtered AudioBuffer.
+func AudioBuffer.notch(centerHz: float, q: float = 4.0) -> AudioBuffer {
+    return biquadNotch(centerHz, q, this.sampleRate).process(this)
+}
+
+## Apply a peaking bell EQ band to an AudioBuffer.
+##
+## @param centerHz Center frequency in Hz.
+## @param gainDb Gain in dB.
+## @param q Quality factor (default 1.0).
+## @return Filtered AudioBuffer.
+func AudioBuffer.peaking(centerHz: float, gainDb: float, q: float = 1.0) -> AudioBuffer {
+    return biquadPeaking(centerHz, q, gainDb, this.sampleRate).process(this)
+}
+
+## Apply a low-shelf EQ filter to an AudioBuffer.
+##
+## @param cutoffHz Shelf corner frequency in Hz.
+## @param gainDb Gain in dB.
+## @return Filtered AudioBuffer.
+func AudioBuffer.lowShelf(cutoffHz: float, gainDb: float) -> AudioBuffer {
+    return biquadLowShelf(cutoffHz, gainDb, this.sampleRate).process(this)
+}
+
+## Apply a high-shelf EQ filter to an AudioBuffer.
+##
+## @param cutoffHz Shelf corner frequency in Hz.
+## @param gainDb Gain in dB.
+## @return Filtered AudioBuffer.
+func AudioBuffer.highShelf(cutoffHz: float, gainDb: float) -> AudioBuffer {
+    return biquadHighShelf(cutoffHz, gainDb, this.sampleRate).process(this)
+}
+
+## Apply a 4 pole resonant Moog ladder lowpass filter to an AudioBuffer.
+##
+## @param cutoffHz Cutoff frequency in Hz.
+## @param resonance Resonance feedback factor in [0.0, 4.0] (default 0.5).
+## @return Filtered AudioBuffer.
+func AudioBuffer.moogLowpass(cutoffHz: float, resonance: float = 0.5) -> AudioBuffer {
+    return moogLadderLowpass(this, cutoffHz, resonance)
+}
+
+## Remove constant DC offset from an AudioBuffer.
+##
+## @return DC blocked AudioBuffer.
+func AudioBuffer.dcBlock() -> AudioBuffer {
+    return dcBlock(this)
+}
+
+## Apply first-order pre-emphasis to an AudioBuffer.
+##
+## @param coeff Pre-emphasis coefficient (default 0.97).
+## @return Pre-emphasized AudioBuffer.
+func AudioBuffer.preEmphasis(coeff: float = 0.97) -> AudioBuffer {
+    return preEmphasis(this, coeff)
+}
+
+## Apply first-order de-emphasis to an AudioBuffer.
+##
+## @param coeff De-emphasis coefficient (default 0.97).
+## @return Restored AudioBuffer.
+func AudioBuffer.deEmphasis(coeff: float = 0.97) -> AudioBuffer {
+    return deEmphasis(this, coeff)
+}
+
+## Apply 3 band shelving and peaking EQ to an AudioBuffer.
+##
+## @param lowGainDb Low shelf gain in dB.
+## @param midGainDb Mid peaking gain in dB.
+## @param highGainDb High shelf gain in dB.
+## @param lowFreq Low shelf crossover Hz (default 200.0).
+## @param highFreq High shelf crossover Hz (default 3500.0).
+## @return Equalized AudioBuffer.
+func AudioBuffer.eqThreeBand(lowGainDb: float, midGainDb: float, highGainDb: float, lowFreq: float = 200.0, highFreq: float = 3500.0) -> AudioBuffer {
+    return eqThreeBand(this, lowGainDb, midGainDb, highGainDb, lowFreq, highFreq)
+}
+

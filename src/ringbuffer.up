@@ -1,0 +1,163 @@
+# up.audio: Fixed-capacity zero-allocation circular sample ring buffer for real-time streaming audio DSP
+
+## Fixed-capacity zero-allocation circular sample ring buffer for real-time streaming audio DSP.
+##
+## Uses a power-of-2 backing array with bitmask wraparound so pushBlock, popBlock, peekBlock,
+## pushSample, and popSample execute with zero heap allocations in steady-state audio callbacks.
+class AudioRingBuffer {
+    cap: int
+    mask: int
+    data: List<float>
+    readPos: int
+    writePos: int
+    count: int
+
+    ## Construct an AudioRingBuffer whose capacity is rounded up to a power of 2 (>= 16).
+    ##
+    ## @param capacity Requested minimum sample capacity.
+    func init(capacity: int) {
+        c = 16
+        req = max(16, capacity)
+        while c < req { c = c << 1 }
+        this.cap = c
+        this.mask = c - 1
+        this.data = listFill(c, 0.0)
+        this.readPos = 0
+        this.writePos = 0
+        this.count = 0
+    }
+
+    ## Return the total power-of-2 sample capacity of this ring buffer.
+    ##
+    ## @return Capacity in samples.
+    func capacity() -> int {
+        return this.cap
+    }
+
+    ## Return the number of unread samples currently buffered.
+    ##
+    ## @return Sample count ready to read or peek.
+    func available() -> int {
+        return this.count
+    }
+
+    ## Return the remaining writable capacity in samples.
+    ##
+    ## @return Free sample slots before the ring buffer fills.
+    func freeSpace() -> int {
+        return this.cap - this.count
+    }
+
+    ## Reset read and write cursors to empty without reallocating storage.
+    ##
+    ## @return nil
+    func clear() -> nil {
+        this.readPos = 0
+        this.writePos = 0
+        this.count = 0
+    }
+
+    ## Push a single sample into the ring buffer without allocating.
+    ##
+    ## @param sample Sample value to enqueue.
+    ## @return true if written, false if the ring buffer is full.
+    func pushSample(sample: float) -> bool {
+        if this.count >= this.cap { return false }
+        this.data[this.writePos] = sample
+        this.writePos = (this.writePos + 1) & this.mask
+        this.count += 1
+        return true
+    }
+
+    ## Pop a single sample from the ring buffer without allocating (returns 0.0 when empty).
+    ##
+    ## @return Oldest buffered sample, or 0.0 if empty.
+    func popSample() -> float {
+        if this.count <= 0 { return 0.0 }
+        v = this.data[this.readPos]
+        this.readPos = (this.readPos + 1) & this.mask
+        this.count -= 1
+        return v
+    }
+
+    ## Push a contiguous slice of samples from src into the ring buffer without allocating.
+    ##
+    ## @param src Source sample array.
+    ## @param srcOff Starting index in src (default 0).
+    ## @param n Number of samples to push (default -1 pushes remaining elements from srcOff).
+    ## @return Number of samples actually written (clamped to freeSpace()).
+    func pushBlock(src: List<float>, srcOff: int = 0, n: int = -1) -> int {
+        if srcOff < 0 || srcOff >= len(src) { return 0 }
+        availSrc = len(src) - srcOff
+        req = n
+        if req < 0 || req > availSrc { req = availSrc }
+        toWrite = min(req, this.cap - this.count)
+        if toWrite <= 0 { return 0 }
+        data = this.data
+        wp = this.writePos
+        first = min(toWrite, this.cap - wp)
+        for i in range(first) {
+            data[wp + i] = src[srcOff + i]
+        }
+        rem = toWrite - first
+        if rem > 0 {
+            for i in range(rem) {
+                data[i] = src[srcOff + first + i]
+            }
+        }
+        this.writePos = (wp + toWrite) & this.mask
+        this.count += toWrite
+        return toWrite
+    }
+
+    ## Copy up to n buffered samples into dst without advancing the read cursor.
+    ##
+    ## @param dst Destination pre-allocated sample buffer.
+    ## @param dstOff Starting offset in dst (default 0).
+    ## @param n Number of samples to peek.
+    ## @return Number of samples copied (clamped to available()).
+    func peekBlock(dst: List<float>, dstOff: int = 0, n: int = -1) -> int {
+        if dstOff < 0 || dstOff >= len(dst) { return 0 }
+        availDst = len(dst) - dstOff
+        req = n
+        if req < 0 || req > availDst { req = availDst }
+        toRead = min(req, this.count)
+        if toRead <= 0 { return 0 }
+        data = this.data
+        rp = this.readPos
+        first = min(toRead, this.cap - rp)
+        for i in range(first) {
+            dst[dstOff + i] = data[rp + i]
+        }
+        rem = toRead - first
+        if rem > 0 {
+            for i in range(rem) {
+                dst[dstOff + first + i] = data[i]
+            }
+        }
+        return toRead
+    }
+
+    ## Advance the read cursor by n samples (discarding consumed samples without allocating).
+    ##
+    ## @param n Number of samples to drop.
+    ## @return Number of samples actually dropped.
+    func dropSamples(n: int) -> int {
+        d = min(max(0, n), this.count)
+        this.readPos = (this.readPos + d) & this.mask
+        this.count -= d
+        return d
+    }
+
+    ## Pop up to n buffered samples into dst and advance the read cursor without allocating.
+    ##
+    ## @param dst Destination pre-allocated sample buffer.
+    ## @param dstOff Starting offset in dst (default 0).
+    ## @param n Number of samples to pop.
+    ## @return Number of samples popped.
+    func popBlock(dst: List<float>, dstOff: int = 0, n: int = -1) -> int {
+        got = this.peekBlock(dst, dstOff, n)
+        _ = this.dropSamples(got)
+        return got
+    }
+}

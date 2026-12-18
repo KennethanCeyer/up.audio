@@ -1,0 +1,101 @@
+# up.audio: Window functions and modified Bessel I0 helper for spectral analysis and FIR/resampler design
+
+import math
+import AUDIO_PI, AUDIO_TAU from buffer
+
+## Evaluate the modified Bessel function of the first kind of order zero I0(x).
+##
+## Used by Kaiser windows, FIR filter design, and bandlimited polyphase sinc resamplers.
+##
+## @param x Real input argument.
+## @return Approximate value of I0(x) accurate to machine precision for typical window betas.
+func besselI0(x: float) -> float {
+    ax = abs(x)
+    if ax < 3.75 {
+        y = (x / 3.75) * (x / 3.75)
+        return 1.0 + y * (3.5156229 + y * (3.0899424 + y * (1.2067492 + y * (0.2659732 + y * (0.0360768 + y * 0.0045813)))))
+    }
+    y = 3.75 / ax
+    return (math.exp(ax) / math.sqrt(ax)) * (0.39894228 + y * (0.01328592 + y * (0.00225319 + y * (-0.00157565 + y * (0.00916281 + y * (-0.02057706 + y * (0.02635537 + y * (-0.01647633 + y * 0.00392377))))))))
+}
+
+## Generate a periodic-compatible Hann analysis window of length n.
+##
+## @param n Window length in samples.
+## @return List of n Hann window coefficients.
+func windowHann(n: int) -> List<float> {
+    if n <= 0 { return List<float>() }
+    w = listFill(n, 0.0)
+    if n == 1 { w[0] = 1.0; return w }
+    for i in range(n) {
+        w[i] = 0.5 * (1.0 - math.cos(AUDIO_TAU * float(i) / float(n - 1)))
+    }
+    return w
+}
+
+## Generate a Hamming analysis window of length n.
+##
+## @param n Window length in samples.
+## @return List of n Hamming window coefficients.
+func windowHamming(n: int) -> List<float> {
+    if n <= 0 { return List<float>() }
+    w = listFill(n, 0.0)
+    if n == 1 { w[0] = 1.0; return w }
+    for i in range(n) {
+        w[i] = 0.54 - 0.46 * math.cos(AUDIO_TAU * float(i) / float(n - 1))
+    }
+    return w
+}
+
+## Generate a Blackman analysis window of length n.
+##
+## @param n Window length in samples.
+## @return List of n Blackman window coefficients.
+func windowBlackman(n: int) -> List<float> {
+    if n <= 0 { return List<float>() }
+    w = listFill(n, 0.0)
+    if n == 1 { w[0] = 1.0; return w }
+    for i in range(n) {
+        t = AUDIO_TAU * float(i) / float(n - 1)
+        w[i] = 0.42 - 0.5 * math.cos(t) + 0.08 * math.cos(2.0 * t)
+    }
+    return w
+}
+
+## Generate a Kaiser analysis window of length n with shape parameter beta.
+##
+## @param n Window length in samples.
+## @param beta Kaiser shape parameter (default 5.0; larger values reduce sidelobes).
+## @return List of n Kaiser window coefficients.
+func windowKaiser(n: int, beta: float = 5.0) -> List<float> {
+    if n <= 0 { return List<float>() }
+    if n == 1 { return [1.0] }
+    w = listFill(n, 0.0)
+    denom = besselI0(beta)
+    if denom < 1e-18 { denom = 1.0 }
+    half = float(n - 1) * 0.5
+    for i in range(n) {
+        r = (float(i) - half) / half
+        arg = 1.0 - r * r
+        if arg < 0.0 { arg = 0.0 }
+        w[i] = besselI0(beta * math.sqrt(arg)) / denom
+    }
+    return w
+}
+
+## Compute the Kaiser window beta parameter required for a given stopband attenuation in dB.
+##
+## Follows Kaiser's empirical formula (Oppenheim & Schafer).
+##
+## @param attenDb Desired stopband attenuation in dB (e.g. 120.0 for VHQ resampling).
+## @return Kaiser beta shape parameter.
+func kaiserBetaForAtten(attenDb: float) -> float {
+    if attenDb > 50.0 {
+        return 0.1102 * (attenDb - 8.7)
+    }
+    if attenDb >= 21.0 {
+        d = attenDb - 21.0
+        return 0.5842 * math.pow(d, 0.4) + 0.07886 * d
+    }
+    return 0.0
+}

@@ -1,0 +1,577 @@
+# up.audio: Radix-2 FFT/IFFT, complex STFT, COLA-verified ISTFT, Griffin-Lim, and streaming overlap-add
+
+import math
+import AudioBuffer, AUDIO_PI, AUDIO_TAU from buffer
+import RfftPlan from rfft
+import AudioRingBuffer from ringbuffer
+import windowHann from dsp.window
+
+## Compute an in place radix 2 Cooley-Tukey FFT or inverse FFT.
+##
+## The lengths of re and im must be identical powers of 2.
+##
+## @param re Real component array, mutated in place.
+## @param im Imaginary component array, mutated in place.
+## @param inverse Set true for inverse FFT (scaled by 1 / n), false for forward FFT.
+## @return nil
+## @example
+## import { audioFftInPlace } from up.audio
+## func main() {
+##     re = [1.0, 0.0, -1.0, 0.0]
+##     im = [0.0, 0.0, 0.0, 0.0]
+##     audioFftInPlace(re, im, false)
+##     print(formatFloat(re[1], 2), formatFloat(im[1], 2))
+## }
+func audioFftInPlace(re: List<float>, im: List<float>, inverse: bool) -> nil {
+    n = len(re)
+    if n <= 1 || len(im) < n || (n & (n - 1)) != 0 { return }
+    j = 0
+    for i in range(1, n) {
+        bit = n >> 1
+        while (j & bit) != 0 { j = j ^ bit; bit = bit >> 1 }
+        j = j ^ bit
+        if i < j {
+            tr = re[i]; re[i] = re[j]; re[j] = tr
+            ti = im[i]; im[i] = im[j]; im[j] = ti
+        }
+    }
+    # Stage sz = 2 (no twiddle multiplications)
+    i = 0
+    while i < n {
+        ur = re[i]; ui = im[i]
+        vr = re[i + 1]; vi = im[i + 1]
+        re[i] = ur + vr; im[i] = ui + vi
+        re[i + 1] = ur - vr; im[i + 1] = ui - vi
+        i += 2
+    }
+    if n >= 4 {
+        # Stage sz = 4 (trivial +/- i twiddle)
+        i = 0
+        if !inverse {
+            while i < n {
+                u0r = re[i]; u0i = im[i]
+                v0r = re[i + 2]; v0i = im[i + 2]
+                u1r = re[i + 1]; u1i = im[i + 1]
+                v1r = re[i + 3]; v1i = im[i + 3]
+                re[i] = u0r + v0r; im[i] = u0i + v0i
+                re[i + 2] = u0r - v0r; im[i + 2] = u0i - v0i
+                re[i + 1] = u1r + v1i; im[i + 1] = u1i - v1r
+                re[i + 3] = u1r - v1i; im[i + 3] = u1i + v1r
+                i += 4
+            }
+        } else {
+            while i < n {
+                u0r = re[i]; u0i = im[i]
+                v0r = re[i + 2]; v0i = im[i + 2]
+                u1r = re[i + 1]; u1i = im[i + 1]
+                v1r = re[i + 3]; v1i = im[i + 3]
+                re[i] = u0r + v0r; im[i] = u0i + v0i
+                re[i + 2] = u0r - v0r; im[i + 2] = u0i - v0i
+                re[i + 1] = u1r - v1i; im[i + 1] = u1i + v1r
+                re[i + 3] = u1r + v1i; im[i + 3] = u1i - v1r
+                i += 4
+            }
+        }
+    }
+    sgn = -AUDIO_TAU
+    if inverse { sgn = AUDIO_TAU }
+    twRe = listFill(n >> 1, 0.0)
+    twIm = listFill(n >> 1, 0.0)
+    sz = 8
+    while sz <= n {
+        half = sz >> 1
+        ang = sgn / float(sz)
+        for k in range(half) {
+            a = ang * float(k)
+            twRe[k] = math.cos(a)
+            twIm[k] = math.sin(a)
+        }
+        i = 0
+        while i < n {
+            for k in range(half) {
+                wRe = twRe[k]; wIm = twIm[k]
+                idx1 = i + k
+                idx2 = idx1 + half
+                ur = re[idx1]; ui = im[idx1]
+                vr = re[idx2]; vi = im[idx2]
+                tr = wRe * vr - wIm * vi
+                ti = wRe * vi + wIm * vr
+                re[idx1] = ur + tr; im[idx1] = ui + ti
+                re[idx2] = ur - tr; im[idx2] = ui - ti
+            }
+            i += sz
+        }
+        sz = sz << 1
+    }
+    if inverse {
+        inv = 1.0 / float(n)
+        for k in range(n) { re[k] *= inv; im[k] *= inv }
+    }
+}
+
+## Time frequency complex and magnitude matrix returned by STFT and Mel spectrogram routines.
+class Spectrogram {
+    frames: int
+    bins: int
+    sampleRate: int
+    nFft: int
+    hopSize: int
+    mag: List<float>
+    re: List<float>
+    im: List<float>
+
+    ## Construct a Spectrogram from dimensions and row major magnitude data.
+    ##
+    ## @param frames Number of time frames.
+    ## @param bins Number of frequency or Mel bins per frame.
+    ## @param sr Original audio sample rate in Hz.
+    ## @param nFft FFT window size in samples.
+    ## @param hop Hop stride between consecutive frames in samples.
+    ## @param mag Flattened magnitude buffer of length frames * bins.
+    func init(frames: int, bins: int, sr: int, nFft: int, hop: int, mag: List<float>) {
+        this.frames = frames
+        this.bins = bins
+        this.sampleRate = sr
+        this.nFft = nFft
+        this.hopSize = hop
+        this.mag = mag
+        this.re = List<float>()
+        this.im = List<float>()
+    }
+
+    ## Return the magnitude value at a specific time frame and frequency bin.
+    ##
+    ## @param frame Time frame index starting at 0.
+    ## @param bin Frequency bin index starting at 0.
+    ## @return Magnitude value at (frame, bin).
+    func at(frame: int, bin: int) -> float {
+        if frame < 0 || frame >= this.frames || bin < 0 || bin >= this.bins { return 0.0 }
+        return this.mag[frame * this.bins + bin]
+    }
+
+    ## Return true when complex real and imaginary spectra are populated for exact phase ISTFT.
+    ##
+    ## @return True if complex buffers match frames * bins.
+    func hasComplex() -> bool {
+        return len(this.re) == this.frames * this.bins && len(this.im) == this.frames * this.bins
+    }
+
+    ## Return the real spectral component at (frame, bin), or magnitude if phase is absent.
+    ##
+    ## @param frame Time frame index starting at 0.
+    ## @param bin Frequency bin index starting at 0.
+    ## @return Real part value.
+    func realAt(frame: int, bin: int) -> float {
+        if frame < 0 || frame >= this.frames || bin < 0 || bin >= this.bins { return 0.0 }
+        if this.hasComplex() { return this.re[frame * this.bins + bin] }
+        return this.mag[frame * this.bins + bin]
+    }
+
+    ## Return the imaginary spectral component at (frame, bin), or 0.0 if phase is absent.
+    ##
+    ## @param frame Time frame index starting at 0.
+    ## @param bin Frequency bin index starting at 0.
+    ## @return Imaginary part value.
+    func imagAt(frame: int, bin: int) -> float {
+        if frame < 0 || frame >= this.frames || bin < 0 || bin >= this.bins { return 0.0 }
+        if this.hasComplex() { return this.im[frame * this.bins + bin] }
+        return 0.0
+    }
+}
+
+## Compute the Short-Time Fourier Transform (STFT) magnitude spectrogram of an AudioBuffer.
+##
+## Uses a Hann window and computes nFft / 2 + 1 non-negative frequency bins per frame.
+##
+## @param buf Input AudioBuffer (downmixed to mono automatically).
+## @param nFft Power of 2 FFT window length in samples.
+## @param hopSize Hop advance between frames in samples.
+## @return Spectrogram containing linear FFT magnitudes.
+## @example
+## import { oscSine, stft } from up.audio
+## func main() {
+##     buf = oscSine(440.0, 0.25, 44100, 0.8)
+##     spec = stft(buf, 1024, 256)
+##     print(spec.frames, spec.bins)
+## }
+func stft(buf: AudioBuffer, nFft: int, hopSize: int) -> Spectrogram {
+    proc = StftProcessor(nFft, hopSize)
+    return proc.process(buf)
+}
+
+## Compute a magnitude-only Short-Time Fourier Transform (STFT) Spectrogram using a Stockham RFFT plan.
+##
+## Skips allocating complex real/imaginary planes when phase reconstruction is not required.
+##
+## @param buf Input AudioBuffer (downmixed to mono automatically).
+## @param nFft Power of 2 FFT window length in samples.
+## @param hopSize Hop advance between frames in samples.
+## @return Spectrogram containing linear FFT magnitudes.
+func stftMagnitude(buf: AudioBuffer, nFft: int, hopSize: int) -> Spectrogram {
+    proc = StftProcessor(nFft, hopSize)
+    return proc.processMagnitude(buf)
+}
+
+## Reusable Short-Time Fourier Transform processor caching an RfftPlan, Hann window, and scratch buffers.
+##
+## Amortizes FFT planning across repeated offline calls or zero-allocation frame-by-frame streaming.
+class StftProcessor {
+    plan: RfftPlan
+    nFft: int
+    hopSize: int
+    bins: int
+
+    ## Construct a reusable StftProcessor for power-of-2 window length nFft and hopSize.
+    ##
+    ## @param nFft Power-of-2 FFT window length in samples (default 1024).
+    ## @param hopSize Frame hop stride in samples (default 256).
+    func init(nFft: int = 1024, hopSize: int = 256) {
+        this.plan = RfftPlan(nFft)
+        this.nFft = this.plan.nFft
+        this.hopSize = max(1, hopSize)
+        this.bins = this.plan.bins
+    }
+
+    ## Compute the full complex + magnitude Spectrogram of an AudioBuffer using the cached RFFT plan.
+    ##
+    ## @param buf Input AudioBuffer.
+    ## @return Spectrogram with populated mag, re, and im arrays.
+    func process(buf: AudioBuffer) -> Spectrogram {
+        mono = buf
+        if buf.channels != 1 { mono = buf.toMono() }
+        totalFrames = mono.frames
+        nFrames = 1
+        if totalFrames > this.nFft {
+            nFrames = (totalFrames - this.nFft) / this.hopSize + 1
+        }
+        mag = listFill(nFrames * this.bins, 0.0)
+        outRe = listFill(nFrames * this.bins, 0.0)
+        outIm = listFill(nFrames * this.bins, 0.0)
+        this.plan.batchComplex(mono.samples, totalFrames, this.hopSize, nFrames, outRe, outIm, mag)
+        sp = Spectrogram(nFrames, this.bins, buf.sampleRate, this.nFft, this.hopSize, mag)
+        sp.re = outRe
+        sp.im = outIm
+        return sp
+    }
+
+    ## Compute a magnitude-only Spectrogram of an AudioBuffer using the cached RFFT plan.
+    ##
+    ## @param buf Input AudioBuffer.
+    ## @return Spectrogram containing linear magnitudes.
+    func processMagnitude(buf: AudioBuffer) -> Spectrogram {
+        mono = buf
+        if buf.channels != 1 { mono = buf.toMono() }
+        totalFrames = mono.frames
+        nFrames = 1
+        if totalFrames > this.nFft {
+            nFrames = (totalFrames - this.nFft) / this.hopSize + 1
+        }
+        mag = listFill(nFrames * this.bins, 0.0)
+        this.plan.batchMagnitude(mono.samples, totalFrames, this.hopSize, nFrames, mag)
+        return Spectrogram(nFrames, this.bins, buf.sampleRate, this.nFft, this.hopSize, mag)
+    }
+
+    ## Transform a single mono frame slice into pre-allocated complex and magnitude buffers without allocating.
+    ##
+    ## @param samples Input mono sample buffer.
+    ## @param offset Starting index in samples.
+    ## @param outRe Destination real component buffer of length >= bins.
+    ## @param outIm Destination imaginary component buffer of length >= bins.
+    ## @param outMag Destination magnitude buffer of length >= bins.
+    ## @return nil
+    func processFrame(samples: List<float>, offset: int, outRe: List<float>, outIm: List<float>, outMag: List<float>) -> nil {
+        this.plan.forwardFrameInto(samples, offset, len(samples), outRe, outIm, outMag, 0)
+    }
+}
+
+
+
+## Zero-allocation streaming overlap-add spectral processor backed by an AudioRingBuffer.
+##
+## Feeds arbitrary-sized input audio blocks into windowed FFT frames, applies a caller-supplied
+## spectral gain mask across frequency bins, and reconstructs continuous output via COLA overlap-add.
+class StreamingOverlapAdd {
+    nFft: int
+    hopSize: int
+    bins: int
+    win: List<float>
+    inRing: AudioRingBuffer
+    outRing: AudioRingBuffer
+    frameBuf: List<float>
+    re: List<float>
+    im: List<float>
+    olaBuf: List<float>
+    olaNorm: List<float>
+
+    ## Construct a StreamingOverlapAdd processor for power-of-2 nFft and COLA hopSize (default nFft/4).
+    ##
+    ## @param nFft Power-of-2 FFT window length in samples (default 512).
+    ## @param hopSize Hop advance in samples (default 128).
+    func init(nFft: int = 512, hopSize: int = 128) {
+        n = 16
+        while n < nFft { n = n << 1 }
+        this.nFft = n
+        this.hopSize = min(n, max(1, hopSize))
+        this.bins = this.nFft / 2 + 1
+        this.win = windowHann(this.nFft)
+        this.inRing = AudioRingBuffer(this.nFft * 4)
+        this.outRing = AudioRingBuffer(this.nFft * 4)
+        this.frameBuf = listFill(this.nFft, 0.0)
+        this.re = listFill(this.nFft, 0.0)
+        this.im = listFill(this.nFft, 0.0)
+        this.olaBuf = listFill(this.nFft, 0.0)
+        this.olaNorm = listFill(this.nFft, 0.0)
+    }
+
+    ## Push mono samples and process every ready overlap-add frame with per-bin spectralGain multipliers.
+    ##
+    ## @param input Incoming mono sample block.
+    ## @param spectralGain Optional per-bin gain list of length >= bins (pass empty list for unity pass-through).
+    ## @return Number of output samples now ready in the output ring buffer.
+    func pushSamples(input: List<float>, spectralGain: List<float>) -> int {
+        srcOff = 0
+        srcLen = len(input)
+        hasGain = len(spectralGain) >= this.bins
+        nFft = this.nFft
+        hop = this.hopSize
+        win = this.win
+        re = this.re
+        im = this.im
+        olaBuf = this.olaBuf
+        olaNorm = this.olaNorm
+        while srcOff < srcLen {
+            pushed = this.inRing.pushBlock(input, srcOff, srcLen - srcOff)
+            if pushed <= 0 { break }
+            srcOff += pushed
+            while this.inRing.available() >= nFft {
+                _ = this.inRing.peekBlock(this.frameBuf, 0, nFft)
+                _ = this.inRing.dropSamples(hop)
+                for k in range(nFft) {
+                    re[k] = this.frameBuf[k] * win[k]
+                    im[k] = 0.0
+                }
+                audioFftInPlace(re, im, false)
+                if hasGain {
+                    g0 = spectralGain[0]
+                    re[0] *= g0; im[0] *= g0
+                    half = nFft / 2
+                    for b in range(1, half) {
+                        gb = spectralGain[b]
+                        re[b] *= gb; im[b] *= gb
+                        re[nFft - b] *= gb; im[nFft - b] *= gb
+                    }
+                    gn = spectralGain[half]
+                    re[half] *= gn; im[half] *= gn
+                }
+                audioFftInPlace(re, im, true)
+                for k in range(nFft) {
+                    w = win[k]
+                    olaBuf[k] += re[k] * w
+                    olaNorm[k] += w * w
+                }
+                for k in range(hop) {
+                    if olaNorm[k] > 1e-8 {
+                        this.frameBuf[k] = olaBuf[k] / olaNorm[k]
+                    } else {
+                        this.frameBuf[k] = olaBuf[k]
+                    }
+                }
+                _ = this.outRing.pushBlock(this.frameBuf, 0, hop)
+                rem = nFft - hop
+                for k in range(rem) {
+                    olaBuf[k] = olaBuf[k + hop]
+                    olaNorm[k] = olaNorm[k + hop]
+                }
+                for k in range(rem, nFft) {
+                    olaBuf[k] = 0.0
+                    olaNorm[k] = 0.0
+                }
+            }
+        }
+        return this.outRing.available()
+    }
+
+    ## Pop up to n reconstructed mono samples from the output ring buffer into dst without allocating.
+    ##
+    ## @param dst Pre-allocated destination buffer.
+    ## @param n Maximum samples to pop (default -1 pops up to len(dst)).
+    ## @return Number of samples copied into dst.
+    func popSamples(dst: List<float>, n: int = -1) -> int {
+        return this.outRing.popBlock(dst, 0, n)
+    }
+
+    ## Return the number of reconstructed samples currently available to pop.
+    ##
+    ## @return Available output sample count.
+    func available() -> int {
+        return this.outRing.available()
+    }
+
+    ## Clear all ring and overlap-add state without reallocating buffers.
+    ##
+    ## @return nil
+    func reset() -> nil {
+        this.inRing.clear()
+        this.outRing.clear()
+        for k in range(this.nFft) {
+            this.olaBuf[k] = 0.0
+            this.olaNorm[k] = 0.0
+        }
+    }
+}
+
+## Fluent receiver shorthand computing a magnitude-only STFT Spectrogram of this AudioBuffer.
+##
+## @param nFft Power-of-2 FFT window size (default 1024).
+## @param hop Hop stride between frames (default 256).
+## @return Magnitude-only Spectrogram.
+func AudioBuffer.stftMagnitude(nFft: int = 1024, hop: int = 256) -> Spectrogram {
+    return stftMagnitude(it, nFft, hop)
+}
+
+
+
+## Reconstruct a time-domain AudioBuffer from a Spectrogram via COLA-normalized overlap-add Inverse STFT.
+##
+## Uses exact complex re/im spectra when available, achieving near-machine-epsilon round-trip reconstruction
+## for Hann-windowed STFTs with hop <= nFft / 2.
+##
+## @param spec Input Spectrogram produced by stft().
+## @param hopSize Optional hop size override (defaults to spec.hopSize when <= 0).
+## @return Reconstructed mono AudioBuffer.
+func istft(spec: Spectrogram, hopSize: int = 0) -> AudioBuffer {
+    hop = hopSize
+    if hop <= 0 { hop = spec.hopSize }
+    if hop <= 0 { hop = max(1, spec.nFft / 4) }
+    nFft = spec.nFft
+    nFrames = spec.frames
+    if nFrames <= 0 || nFft <= 0 { return AudioBuffer(0, 1, spec.sampleRate, List<float>()) }
+    outLen = (nFrames - 1) * hop + nFft
+    out = listFill(outLen, 0.0)
+    wSum = listFill(outLen, 0.0)
+    win = windowHann(nFft)
+    bins = spec.bins
+    hasC = spec.hasComplex()
+
+    re = listFill(nFft, 0.0)
+    im = listFill(nFft, 0.0)
+    for fi in range(nFrames) {
+        base = fi * bins
+        for b in range(bins) {
+            if hasC {
+                re[b] = spec.re[base + b]
+                im[b] = spec.im[base + b]
+            } else {
+                re[b] = spec.mag[base + b]
+                im[b] = 0.0
+            }
+        }
+        # Conjugate symmetry for negative frequencies
+        for b in range(1, bins - 1) {
+            re[nFft - b] = re[b]
+            im[nFft - b] = -im[b]
+        }
+        audioFftInPlace(re, im, true)
+        start = fi * hop
+        for k in range(nFft) {
+            wk = win[k]
+            out[start + k] += re[k] * wk
+            wSum[start + k] += wk * wk
+        }
+    }
+    for i in range(outLen) {
+        if wSum[i] > 1e-10 {
+            out[i] = out[i] / wSum[i]
+        }
+    }
+    return AudioBuffer(outLen, 1, spec.sampleRate, out)
+}
+
+## Reconstruct a time-domain AudioBuffer from a magnitude-only Spectrogram using Fast Griffin-Lim iteration.
+##
+## @param spec Magnitude Spectrogram.
+## @param nIter Number of Griffin-Lim iterations (default 32).
+## @param momentum Perraudin fast-momentum factor in [0.0, 0.99] (default 0.99).
+## @return Reconstructed mono AudioBuffer.
+func griffinLim(spec: Spectrogram, nIter: int = 32, momentum: float = 0.99) -> AudioBuffer {
+    nFrames = spec.frames
+    bins = spec.bins
+    total = nFrames * bins
+    if total <= 0 { return AudioBuffer(0, 1, spec.sampleRate, List<float>()) }
+    mom = clamp(momentum, 0.0, 0.99)
+    # Deterministic initial phase using golden-ratio progression
+    curRe = listFill(total, 0.0)
+    curIm = listFill(total, 0.0)
+    prevRe = listFill(total, 0.0)
+    prevIm = listFill(total, 0.0)
+    for idx in range(total) {
+        ang = float(idx) * 2.399963229728653
+        m = spec.mag[idx]
+        curRe[idx] = m * math.cos(ang)
+        curIm[idx] = m * math.sin(ang)
+        prevRe[idx] = curRe[idx]
+        prevIm[idx] = curIm[idx]
+    }
+    work = Spectrogram(nFrames, bins, spec.sampleRate, spec.nFft, spec.hopSize, spec.mag.clone())
+    work.re = curRe
+    work.im = curIm
+    iters = max(1, nIter)
+    sig = istft(work, spec.hopSize)
+    for _ in range(iters) {
+        rebuilt = stft(sig, spec.nFft, spec.hopSize)
+        lim = min(total, len(rebuilt.re))
+        for idx in range(lim) {
+            r = rebuilt.re[idx]
+            imv = rebuilt.im[idx]
+            # Fast Griffin-Lim momentum extrapolation
+            er = r + mom * (r - prevRe[idx])
+            ei = imv + mom * (imv - prevIm[idx])
+            prevRe[idx] = r
+            prevIm[idx] = imv
+            em = math.sqrt(er * er + ei * ei)
+            target = spec.mag[idx]
+            if em > 1e-12 {
+                scale = target / em
+                work.re[idx] = er * scale
+                work.im[idx] = ei * scale
+            } else {
+                work.re[idx] = target
+                work.im[idx] = 0.0
+            }
+        }
+        sig = istft(work, spec.hopSize)
+    }
+    return sig
+}
+
+
+
+## Compute the complex and magnitude STFT Spectrogram directly from an AudioBuffer.
+##
+## @param nFft Power of 2 FFT window length (default 1024).
+## @param hop Frame hop stride in samples (default 256).
+## @return Spectrogram with populated magnitude and complex re/im spectra.
+func AudioBuffer.stft(nFft: int = 1024, hop: int = 256) -> Spectrogram {
+    return stft(this, nFft, hop)
+}
+
+
+## Reconstruct a time-domain AudioBuffer from a Spectrogram via overlap-add ISTFT.
+##
+## @param hop Optional hop override (default 0 uses spec.hopSize).
+## @return Reconstructed AudioBuffer.
+func Spectrogram.istft(hop: int = 0) -> AudioBuffer {
+    return istft(this, hop)
+}
+
+## Reconstruct a time-domain AudioBuffer from a magnitude Spectrogram via Fast Griffin-Lim.
+##
+## @param nIter Iteration count (default 32).
+## @param momentum Momentum factor (default 0.99).
+## @return Reconstructed AudioBuffer.
+func Spectrogram.griffinLim(nIter: int = 32, momentum: float = 0.99) -> AudioBuffer {
+    return griffinLim(this, nIter, momentum)
+}
+
+## Project a linear STFT Spectrogram onto a Slaney or HTK Mel filterbank.
+##

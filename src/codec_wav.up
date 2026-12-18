@@ -1,0 +1,771 @@
+# up.audio: RIFF WAV, RF64 (4GB+), Broadcast Wave Format (BWF), G.711 mu-Law/A-Law codecs, and WAV metadata
+
+import bytes
+import c
+import math
+import AudioBuffer, clampF, clampI from buffer
+import AudioMetadata, BwfMetadata, wavBextEncode, wavBextDecode, wavListInfoEncode, wavListInfoDecode from codec_metadata
+
+
+## Write an unsigned 16 bit integer in big endian byte order into a Bytes buffer.
+##
+## @param b Destination Bytes buffer.
+## @param off Byte offset to write at.
+## @param v Integer value whose lower 16 bits are written.
+## @return nil
+func writeU16Be(b: Bytes, off: int, v: int) -> nil {
+    _ = b.set(off, (v >> 8) & 255)
+    _ = b.set(off + 1, v & 255)
+}
+
+## Read an unsigned 16 bit big endian integer from a Bytes buffer.
+##
+## @param b Source Bytes buffer.
+## @param off Byte offset to read from.
+## @return Unsigned integer in [0, 65535].
+func readU16Be(b: Bytes, off: int) -> int {
+    return (b.get(off) << 8) | b.get(off + 1)
+}
+
+## Read a signed 16 bit two's complement big endian integer from a Bytes buffer.
+##
+## @param b Source Bytes buffer.
+## @param off Byte offset to read from.
+## @return Signed integer in [-32768, 32767].
+func readI16Be(b: Bytes, off: int) -> int {
+    u = readU16Be(b, off)
+    if u >= 32768 { return u - 65536 }
+    return u
+}
+
+## Write a 24 bit signed integer in little endian byte order into a Bytes buffer.
+##
+## @param b Destination Bytes buffer.
+## @param off Byte offset to write at.
+## @param v Signed integer in [-8388608, 8388607].
+## @return nil
+func writeI24Le(b: Bytes, off: int, v: int) -> nil {
+    u = v & 16777215
+    _ = b.set(off, u & 255)
+    _ = b.set(off + 1, (u >> 8) & 255)
+    _ = b.set(off + 2, (u >> 16) & 255)
+}
+
+## Read a 24 bit signed integer in little endian byte order from a Bytes buffer.
+##
+## @param b Source Bytes buffer.
+## @param off Byte offset to read from.
+## @return Signed integer in [-8388608, 8388607].
+func readI24Le(b: Bytes, off: int) -> int {
+    u = b.get(off) | (b.get(off + 1) << 8) | (b.get(off + 2) << 16)
+    if u >= 8388608 { return u - 16777216 }
+    return u
+}
+
+## Read a 24 bit signed integer in big endian byte order from a Bytes buffer.
+##
+## @param b Source Bytes buffer.
+## @param off Byte offset to read from.
+## @return Signed integer in [-8388608, 8388607].
+func readI24Be(b: Bytes, off: int) -> int {
+    u = (b.get(off) << 16) | (b.get(off + 1) << 8) | b.get(off + 2)
+    if u >= 8388608 { return u - 16777216 }
+    return u
+}
+
+# ==================== WAV (RIFF PCM 8/16/24-bit & IEEE Float 32-bit) ====================
+
+## Encode an AudioBuffer into RIFF WAVE 8 bit unsigned linear PCM bytes.
+##
+## @param buf Input AudioBuffer with samples in [-1.0, 1.0].
+## @return Complete 8-bit WAV file payload as Bytes.
+func wavEncode8(buf: AudioBuffer) -> Bytes {
+    n = buf.frames * buf.channels
+    dataBytes = n
+    out = bytes.alloc(44 + dataBytes)
+    _ = out.copyFrom(0, bytes.fromStr("RIFF"), 0, 4)
+    _ = out.writeU32Le(4, 36 + dataBytes)
+    _ = out.copyFrom(8, bytes.fromStr("WAVE"), 0, 4)
+    _ = out.copyFrom(12, bytes.fromStr("fmt "), 0, 4)
+    _ = out.writeU32Le(16, 16)
+    _ = out.writeU16Le(20, 1) # PCM
+    _ = out.writeU16Le(22, buf.channels)
+    _ = out.writeU32Le(24, buf.sampleRate)
+    _ = out.writeU32Le(28, buf.sampleRate * buf.channels)
+    _ = out.writeU16Le(32, buf.channels)
+    _ = out.writeU16Le(34, 8)
+    _ = out.copyFrom(36, bytes.fromStr("data"), 0, 4)
+    _ = out.writeU32Le(40, dataBytes)
+    for i in range(n) {
+        s = clampF(buf.samples[i], -1.0, 1.0)
+        u = int(round((s + 1.0) * 127.5))
+        _ = out.set(44 + i, clampI(u, 0, 255))
+    }
+    return out
+}
+
+## Encode an AudioBuffer into RIFF WAVE 16 bit signed linear PCM bytes.
+##
+## @param buf Input AudioBuffer with samples in [-1.0, 1.0].
+## @return Complete WAV file payload as Bytes.
+func wavEncode16(buf: AudioBuffer) -> Bytes {
+    n = buf.frames * buf.channels
+    dataBytes = n * 2
+    out = bytes.alloc(44 + dataBytes)
+    _ = out.writeU32Be(0, 0x52494646)  # "RIFF"
+    _ = out.writeU32Le(4, 36 + dataBytes)
+    _ = out.writeU32Be(8, 0x57415645)  # "WAVE"
+    _ = out.writeU32Be(12, 0x666D7420) # "fmt "
+    _ = out.writeU32Le(16, 16)
+    _ = out.writeU16Le(20, 1) # PCM
+    _ = out.writeU16Le(22, buf.channels)
+    _ = out.writeU32Le(24, buf.sampleRate)
+    _ = out.writeU32Le(28, buf.sampleRate * buf.channels * 2)
+    _ = out.writeU16Le(32, buf.channels * 2)
+    _ = out.writeU16Le(34, 16)
+    _ = out.writeU32Be(36, 0x64617461) # "data"
+    _ = out.writeU32Le(40, dataBytes)
+    inS = buf.samples
+    dstP = out.ptr().offset(44)
+    n4 = n - (n & 3)
+    i = 0
+    while i < n4 {
+        s0 = max(-1.0, min(1.0, inS[i]))
+        s1 = max(-1.0, min(1.0, inS[i + 1]))
+        s2 = max(-1.0, min(1.0, inS[i + 2]))
+        s3 = max(-1.0, min(1.0, inS[i + 3]))
+        v0 = (int(s0 * 32767.0 + 32768.5) - 32768) & 65535
+        v1 = (int(s1 * 32767.0 + 32768.5) - 32768) & 65535
+        v2 = (int(s2 * 32767.0 + 32768.5) - 32768) & 65535
+        v3 = (int(s3 * 32767.0 + 32768.5) - 32768) & 65535
+        dstP.writeI64(i << 1, v0 | (v1 << 16) | (v2 << 32) | (v3 << 48))
+        i += 4
+    }
+    while i < n {
+        s = max(-1.0, min(1.0, inS[i]))
+        dstP.writeI16(i << 1, int(s * 32767.0 + 32768.5) - 32768)
+        i += 1
+    }
+    return out
+}
+
+## Encode an AudioBuffer into RIFF WAVE 24 bit signed linear PCM bytes.
+##
+## @param buf Input AudioBuffer with samples in [-1.0, 1.0].
+## @return Complete 24-bit WAV file payload as Bytes.
+func wavEncode24(buf: AudioBuffer) -> Bytes {
+    n = buf.frames * buf.channels
+    dataBytes = n * 3
+    out = bytes.alloc(44 + dataBytes)
+    _ = out.copyFrom(0, bytes.fromStr("RIFF"), 0, 4)
+    _ = out.writeU32Le(4, 36 + dataBytes)
+    _ = out.copyFrom(8, bytes.fromStr("WAVE"), 0, 4)
+    _ = out.copyFrom(12, bytes.fromStr("fmt "), 0, 4)
+    _ = out.writeU32Le(16, 16)
+    _ = out.writeU16Le(20, 1) # PCM
+    _ = out.writeU16Le(22, buf.channels)
+    _ = out.writeU32Le(24, buf.sampleRate)
+    _ = out.writeU32Le(28, buf.sampleRate * buf.channels * 3)
+    _ = out.writeU16Le(32, buf.channels * 3)
+    _ = out.writeU16Le(34, 24)
+    _ = out.copyFrom(36, bytes.fromStr("data"), 0, 4)
+    _ = out.writeU32Le(40, dataBytes)
+    for i in range(n) {
+        s = clampF(buf.samples[i], -1.0, 1.0)
+        iv = int(round(s * 8388607.0))
+        writeI24Le(out, 44 + i * 3, iv)
+    }
+    return out
+}
+
+## Encode an AudioBuffer into RIFF WAVE 32 bit IEEE floating point bytes.
+##
+## @param buf Input AudioBuffer.
+## @return Complete IEEE float WAV payload as Bytes.
+func wavEncodeF32(buf: AudioBuffer) -> Bytes {
+    n = buf.frames * buf.channels
+    dataBytes = n * 4
+    out = bytes.alloc(44 + dataBytes)
+    _ = out.copyFrom(0, bytes.fromStr("RIFF"), 0, 4)
+    _ = out.writeU32Le(4, 36 + dataBytes)
+    _ = out.copyFrom(8, bytes.fromStr("WAVE"), 0, 4)
+    _ = out.copyFrom(12, bytes.fromStr("fmt "), 0, 4)
+    _ = out.writeU32Le(16, 16)
+    _ = out.writeU16Le(20, 3) # IEEE Float
+    _ = out.writeU16Le(22, buf.channels)
+    _ = out.writeU32Le(24, buf.sampleRate)
+    _ = out.writeU32Le(28, buf.sampleRate * buf.channels * 4)
+    _ = out.writeU16Le(32, buf.channels * 4)
+    _ = out.writeU16Le(34, 32)
+    _ = out.copyFrom(36, bytes.fromStr("data"), 0, 4)
+    _ = out.writeU32Le(40, dataBytes)
+    p = out.ptr().offset(44)
+    for i in range(n) {
+        p.writeF32(i * 4, buf.samples[i])
+    }
+    return out
+}
+
+## Decode a RIFF WAVE byte buffer supporting 8/16/24 bit integer PCM and 32 bit IEEE float.
+
+## Write a 64-bit unsigned integer in little-endian byte order into Bytes b at offset off.
+##
+## @param b Destination Bytes buffer.
+## @param off Starting byte offset (writes 8 bytes).
+## @param v Non-negative integer value.
+## @return nil
+func writeU64Le(b: Bytes, off: int, v: int) -> nil {
+    for i in range(8) {
+        _ = b.set(off + i, (v >> (i * 8)) & 255)
+    }
+}
+
+## Read a 64-bit unsigned integer in little-endian byte order from Bytes b at offset off.
+##
+## @param b Source Bytes buffer.
+## @param off Starting byte offset (reads 8 bytes).
+## @return Decoded integer value.
+func readU64Le(b: Bytes, off: int) -> int {
+    res = 0
+    for i in range(8) {
+        res = res | (b.get(off + i) << (i * 8))
+    }
+    return res
+}
+
+## Decode WAV PCM/Float/G.711 payload bytes into an AudioBuffer given validated format parameters.
+##
+## @param data Full WAV Bytes buffer.
+## @param body Start byte offset of data chunk body.
+## @param csz Byte length of audio payload.
+## @param audioFmt WAV format tag (1=PCM, 3=IEEE Float, 6=A-Law, 7=mu-Law).
+## @param channels Channel count.
+## @param sr Sampling rate in Hz.
+## @param bits Bits per sample.
+## @return Decoded AudioBuffer.
+func wavDecodePayload(data: Bytes, body: int, csz: int, audioFmt: int, channels: int, sr: int, bits: int) -> AudioBuffer {
+    if audioFmt == 1 && bits == 8 {
+        frames = csz / channels
+        n = frames * channels
+        samples = listFill(n, 0.0)
+        for i in range(n) { samples[i] = (float(data.get(body + i)) - 128.0) / 128.0 }
+        return AudioBuffer(frames, channels, sr, samples)
+    }
+    if audioFmt == 1 && bits == 16 {
+        frames = csz / (channels * 2)
+        n = frames * channels
+        samples = listFill(n, 0.0)
+        if n > 0 {
+            srcP = data.ptr().offset(body)
+            inv = 1.0 / 32768.0
+            n4 = n - (n & 3)
+            i = 0
+            while i < n4 {
+                w = srcP.readI64(i << 1)
+                samples[i] = float((w << 48) >> 48) * inv
+                samples[i + 1] = float((w << 32) >> 48) * inv
+                samples[i + 2] = float((w << 16) >> 48) * inv
+                samples[i + 3] = float(w >> 48) * inv
+                i += 4
+            }
+            while i < n {
+                samples[i] = float(srcP.readI16(i << 1)) * inv
+                i += 1
+            }
+        }
+        return AudioBuffer(frames, channels, sr, samples)
+    }
+    if audioFmt == 1 && bits == 24 {
+        frames = csz / (channels * 3)
+        n = frames * channels
+        samples = listFill(n, 0.0)
+        inv24 = 1.0 / 8388608.0
+        for i in range(n) { samples[i] = float(readI24Le(data, body + i * 3)) * inv24 }
+        return AudioBuffer(frames, channels, sr, samples)
+    }
+    if audioFmt == 3 && bits == 32 {
+        frames = csz / (channels * 4)
+        n = frames * channels
+        samples = listFill(n, 0.0)
+        if n > 0 {
+            p = data.ptr().offset(body)
+            for i in range(n) {
+                v = p.readF32(i * 4)
+                if v != v { v = 0.0 }
+                samples[i] = v
+            }
+        }
+        return AudioBuffer(frames, channels, sr, samples)
+    }
+    if audioFmt == 7 && bits == 8 { return muLawDecode(data, sr, channels, body, csz) }
+    if audioFmt == 6 && bits == 8 { return aLawDecode(data, sr, channels, body, csz) }
+    throw Error("wavDecode: unsupported WAV format")
+}
+
+## Decode a RIFF WAV or EBU RF64 (4GB+) byte buffer (8/16/24-bit PCM, 32-bit IEEE float, G.711 mu-Law/A-Law) into an AudioBuffer.
+##
+## Automatically handles RF64 `ds64` 64-bit chunk sizes as well as BWF `bext` and `LIST/INFO` metadata chunks.
+##
+## @param data Raw WAV or RF64 file bytes.
+## @return Decoded AudioBuffer.
+func wavDecode(data: Bytes) -> AudioBuffer {
+    total = data.len()
+    if total < 44 || data.readU32Be(8) != 0x57415645 {
+        throw Error("wavDecode: invalid RIFF/WAVE header")
+    }
+    magic = data.readU32Be(0)
+    isRf64 = magic == 0x52463634
+    if magic != 0x52494646 && !isRf64 {
+        throw Error("wavDecode: invalid RIFF/RF64 header")
+    }
+    hasFmt = false
+    audioFmt = 1; channels = 1; sr = 44100; bits = 16
+    ds64DataSize = -1
+    pos = 12
+    while pos + 8 <= total {
+        tag = data.readU32Be(pos)
+        csz = data.readU32Le(pos + 4)
+        body = pos + 8
+        if isRf64 && tag == 0x64617461 && csz == 4294967295 && ds64DataSize >= 0 {
+            csz = ds64DataSize
+        }
+        if csz < 0 || csz > total - body {
+            throw Error("wavDecode: malformed or truncated chunk size")
+        }
+        if tag == 0x64733634 {
+            if csz < 28 { throw Error("wavDecode: truncated ds64 chunk") }
+            ds64DataSize = readU64Le(data, body + 8)
+        } else if tag == 0x666D7420 {
+            if csz < 16 { throw Error("wavDecode: truncated fmt chunk") }
+            audioFmt = data.readU16Le(body)
+            channels = data.readU16Le(body + 2)
+            sr = data.readU32Le(body + 4)
+            bits = data.readU16Le(body + 14)
+            if channels <= 0 || channels > 64 || sr <= 0 || sr > 768000 || bits <= 0 {
+                throw Error("wavDecode: invalid fmt metadata")
+            }
+            hasFmt = true
+        } else if tag == 0x64617461 {
+            if !hasFmt { throw Error("wavDecode: missing fmt chunk before data") }
+            return wavDecodePayload(data, body, csz, audioFmt, channels, sr, bits)
+        }
+        pos = body + csz + (csz & 1)
+    }
+    throw Error("wavDecode: missing data chunk")
+}
+
+## Encode an AudioBuffer into an EBU Tech 3306 RF64 WAV container (4GB+ capable) with `ds64`, optional BWF `bext`, and `LIST/INFO` metadata.
+##
+## @param buf Input AudioBuffer.
+## @param bitDepth Bit depth: 16 (default), 24, or 32 (IEEE float).
+## @param meta Optional AudioMetadata written as a `LIST/INFO` chunk.
+## @param bwf Optional BwfMetadata written as a `bext` chunk when non-empty.
+## @return Complete RF64 WAV file bytes.
+func wavEncodeRf64(
+    buf: AudioBuffer,
+    bitDepth: int = 16,
+    meta: AudioMetadata = AudioMetadata(),
+    bwf: BwfMetadata = BwfMetadata("", "", "", "", "", 0)
+) -> Bytes {
+    ch = max(1, buf.channels)
+    sr = max(1, buf.sampleRate)
+    bps = 2; audioFmt = 1; bits = 16
+    if bitDepth == 24 { bps = 3; bits = 24 }
+    else if bitDepth == 32 { bps = 4; audioFmt = 3; bits = 32 }
+    dataBytes = buf.frames * ch * bps
+    bextBody = bytes.alloc(0)
+    if len(bwf.description) > 0 || len(bwf.originator) > 0 || bwf.timeReference > 0 {
+        bextBody = wavBextEncode(bwf)
+    }
+    listBody = wavListInfoEncode(meta)
+    hasList = listBody.len() > 4
+    # Header: RF64(12) + ds64(36) + optional bext + fmt(24) + data(8 + dataBytes + pad) + optional LIST
+    bextTotal = 0
+    if bextBody.len() > 0 { bextTotal = 8 + bextBody.len() + (bextBody.len() & 1) }
+    listTotal = 0
+    if hasList { listTotal = 8 + listBody.len() + (listBody.len() & 1) }
+    dataPad = dataBytes & 1
+    totalLen = 12 + 36 + bextTotal + 24 + 8 + dataBytes + dataPad + listTotal
+    out = bytes.alloc(totalLen)
+    _ = out.writeU32Be(0, 0x52463634)  # "RF64"
+    _ = out.writeU32Le(4, 4294967295)  # 0xFFFFFFFF (actual size in ds64)
+    _ = out.writeU32Be(8, 0x57415645)  # "WAVE"
+    pos = 12
+    # ds64 chunk (28 bytes body)
+    _ = out.writeU32Be(pos, 0x64733634) # "ds64"
+    _ = out.writeU32Le(pos + 4, 28)
+    writeU64Le(out, pos + 8, totalLen - 8)
+    writeU64Le(out, pos + 16, dataBytes)
+    writeU64Le(out, pos + 24, buf.frames)
+    _ = out.writeU32Le(pos + 32, 0) # tableLength
+    pos += 36
+    if bextBody.len() > 0 {
+        _ = out.writeU32Be(pos, 0x62657874) # "bext"
+        _ = out.writeU32Le(pos + 4, bextBody.len())
+        for i in range(bextBody.len()) { _ = out.set(pos + 8 + i, bextBody.get(i)) }
+        pos += bextTotal
+    }
+    _ = out.writeU32Be(pos, 0x666D7420) # "fmt "
+    _ = out.writeU32Le(pos + 4, 16)
+    _ = out.writeU16Le(pos + 8, audioFmt)
+    _ = out.writeU16Le(pos + 10, ch)
+    _ = out.writeU32Le(pos + 12, sr)
+    _ = out.writeU32Le(pos + 16, sr * ch * bps)
+    _ = out.writeU16Le(pos + 20, ch * bps)
+    _ = out.writeU16Le(pos + 22, bits)
+    pos += 24
+    _ = out.writeU32Be(pos, 0x64617461) # "data"
+    _ = out.writeU32Le(pos + 4, 4294967295) # 0xFFFFFFFF -> read from ds64
+    dStart = pos + 8
+    n = buf.frames * ch
+    if bits == 16 {
+        for i in range(n) {
+            iv = clampI(int(round(clampF(buf.samples[i], -1.0, 1.0) * 32767.0)), -32768, 32767)
+            _ = out.writeU16Le(dStart + i * 2, iv & 65535)
+        }
+    } else if bits == 24 {
+        for i in range(n) {
+            iv = clampI(int(round(clampF(buf.samples[i], -1.0, 1.0) * 8388607.0)), -8388608, 8388607)
+            writeI24Le(out, dStart + i * 3, iv)
+        }
+    } else {
+        p = out.ptr().offset(dStart)
+        for i in range(n) { p.writeF32(i * 4, buf.samples[i]) }
+    }
+    pos = dStart + dataBytes + dataPad
+    if hasList {
+        _ = out.writeU32Be(pos, 0x4C495354) # "LIST"
+        _ = out.writeU32Le(pos + 4, listBody.len())
+        for i in range(listBody.len()) { _ = out.set(pos + 8 + i, listBody.get(i)) }
+    }
+    return out
+}
+
+## Encode an AudioBuffer into a Broadcast Wave Format (BWF) RIFF WAV container with `bext` and optional `LIST/INFO` chunks.
+##
+## @param buf Input AudioBuffer.
+## @param bwf Broadcast Wave Format `bext` metadata.
+## @param meta Optional AudioMetadata written as a `LIST/INFO` chunk.
+## @param bitDepth Bit depth: 16 (default) or 24.
+## @return Complete BWF WAV file bytes.
+func wavEncodeBwf(buf: AudioBuffer, bwf: BwfMetadata, meta: AudioMetadata = AudioMetadata(), bitDepth: int = 16) -> Bytes {
+    ch = max(1, buf.channels)
+    sr = max(1, buf.sampleRate)
+    bps = 2; bits = 16
+    if bitDepth == 24 { bps = 3; bits = 24 }
+    dataBytes = buf.frames * ch * bps
+    bextBody = wavBextEncode(bwf)
+    listBody = wavListInfoEncode(meta)
+    hasList = listBody.len() > 4
+    bextTotal = 8 + bextBody.len()
+    listTotal = 0
+    if hasList { listTotal = 8 + listBody.len() + (listBody.len() & 1) }
+    dataPad = dataBytes & 1
+    totalLen = 12 + bextTotal + 24 + 8 + dataBytes + dataPad + listTotal
+    out = bytes.alloc(totalLen)
+    _ = out.writeU32Be(0, 0x52494646)
+    _ = out.writeU32Le(4, totalLen - 8)
+    _ = out.writeU32Be(8, 0x57415645)
+    pos = 12
+    _ = out.writeU32Be(pos, 0x62657874)
+    _ = out.writeU32Le(pos + 4, bextBody.len())
+    for i in range(bextBody.len()) { _ = out.set(pos + 8 + i, bextBody.get(i)) }
+    pos += bextTotal
+    _ = out.writeU32Be(pos, 0x666D7420)
+    _ = out.writeU32Le(pos + 4, 16)
+    _ = out.writeU16Le(pos + 8, 1)
+    _ = out.writeU16Le(pos + 10, ch)
+    _ = out.writeU32Le(pos + 12, sr)
+    _ = out.writeU32Le(pos + 16, sr * ch * bps)
+    _ = out.writeU16Le(pos + 20, ch * bps)
+    _ = out.writeU16Le(pos + 22, bits)
+    pos += 24
+    _ = out.writeU32Be(pos, 0x64617461)
+    _ = out.writeU32Le(pos + 4, dataBytes)
+    dStart = pos + 8
+    n = buf.frames * ch
+    if bits == 16 {
+        for i in range(n) {
+            iv = clampI(int(round(clampF(buf.samples[i], -1.0, 1.0) * 32767.0)), -32768, 32767)
+            _ = out.writeU16Le(dStart + i * 2, iv & 65535)
+        }
+    } else {
+        for i in range(n) {
+            iv = clampI(int(round(clampF(buf.samples[i], -1.0, 1.0) * 8388607.0)), -8388608, 8388607)
+            writeI24Le(out, dStart + i * 3, iv)
+        }
+    }
+    pos = dStart + dataBytes + dataPad
+    if hasList {
+        _ = out.writeU32Be(pos, 0x4C495354)
+        _ = out.writeU32Le(pos + 4, listBody.len())
+        for i in range(listBody.len()) { _ = out.set(pos + 8 + i, listBody.get(i)) }
+    }
+    return out
+}
+
+## Decode a `LIST/INFO` chunk slice from a WAV/RF64 byte buffer.
+##
+## @param data Full WAV/RF64 Bytes buffer.
+## @param body Chunk body start offset.
+## @param csz Chunk body byte length.
+## @return Parsed AudioMetadata.
+func wavDecodeListChunk(data: Bytes, body: int, csz: int) -> AudioMetadata {
+    return wavListInfoDecode(data.slice(body, body + csz))
+}
+
+## Decode a BWF `bext` chunk slice from a WAV/RF64 byte buffer.
+##
+## @param data Full WAV/RF64 Bytes buffer.
+## @param body Chunk body start offset.
+## @param csz Chunk body byte length.
+## @return Parsed BwfMetadata.
+func wavDecodeBextChunk(data: Bytes, body: int, csz: int) -> BwfMetadata {
+    return wavBextDecode(data.slice(body, body + csz))
+}
+
+## Read `LIST/INFO` metadata tags from a RIFF WAV or RF64 byte buffer.
+##
+## @param data Raw WAV or RF64 file bytes.
+## @return Parsed AudioMetadata (empty if no LIST/INFO chunk is present).
+func wavReadMetadata(data: Bytes) -> AudioMetadata {
+    total = data.len()
+    if total < 12 || data.readU32Be(8) != 0x57415645 { return AudioMetadata() }
+    isRf64 = data.readU32Be(0) == 0x52463634
+    ds64DataSize = -1
+    pos = 12
+    while pos + 8 <= total {
+        tag = data.readU32Be(pos)
+        csz = data.readU32Le(pos + 4)
+        body = pos + 8
+        if isRf64 && tag == 0x64617461 && csz == 4294967295 && ds64DataSize >= 0 { csz = ds64DataSize }
+        if csz < 0 || csz > total - body { break }
+        if tag == 0x64733634 && csz >= 28 { ds64DataSize = readU64Le(data, body + 8) }
+        else if tag == 0x4C495354 && csz >= 4 {
+            return wavDecodeListChunk(data, body, csz)
+        }
+        pos = body + csz + (csz & 1)
+    }
+    return AudioMetadata()
+}
+
+## Read Broadcast Wave Format (BWF) `bext` metadata from a RIFF WAV or RF64 byte buffer.
+##
+## @param data Raw WAV or RF64 file bytes.
+## @return Parsed BwfMetadata (empty if no `bext` chunk is present).
+func wavReadBwf(data: Bytes) -> BwfMetadata {
+    total = data.len()
+    if total < 12 || data.readU32Be(8) != 0x57415645 { return BwfMetadata("", "", "", "", "", 0) }
+    isRf64 = data.readU32Be(0) == 0x52463634
+    ds64DataSize = -1
+    pos = 12
+    while pos + 8 <= total {
+        tag = data.readU32Be(pos)
+        csz = data.readU32Le(pos + 4)
+        body = pos + 8
+        if isRf64 && tag == 0x64617461 && csz == 4294967295 && ds64DataSize >= 0 { csz = ds64DataSize }
+        if csz < 0 || csz > total - body { break }
+        if tag == 0x64733634 && csz >= 28 { ds64DataSize = readU64Le(data, body + 8) }
+        else if tag == 0x62657874 && csz >= 346 {
+            return wavDecodeBextChunk(data, body, csz)
+        }
+        pos = body + csz + (csz & 1)
+    }
+    return BwfMetadata("", "", "", "", "", 0)
+}
+
+# ==================== ITU-T G.711 Companded Codecs (mu-law / A-law) ====================
+
+## Encode an AudioBuffer into raw 8-bit ITU-T G.711 mu-law companded bytes.
+##
+## @param buf Input AudioBuffer with samples in [-1.0, 1.0].
+## @return Raw mu-law encoded byte stream (1 byte per sample).
+func muLawEncode(buf: AudioBuffer) -> Bytes {
+    n = buf.frames * buf.channels
+    out = bytes.alloc(n)
+    dstP = out.ptr()
+    srcP = c.listPtr(buf.samples)
+    for i in range(n) {
+        s = max(-1.0, min(1.0, srcP.readF64(i << 3)))
+        pcm = int(round(s * 32767.0))
+        sign = 0
+        if pcm < 0 {
+            sign = 0x80
+            pcm = -pcm
+        }
+        if pcm > 32635 { pcm = 32635 }
+        pcm += 132
+        exp = 7
+        mask = 0x4000
+        while exp > 0 && (pcm & mask) == 0 {
+            exp -= 1
+            mask = mask >> 1
+        }
+        mant = (pcm >> (exp + 3)) & 0x0F
+        code = (~(sign | (exp << 4) | mant)) & 0xFF
+        dstP.writeU8(i, code)
+    }
+    return out
+}
+
+## Decode raw 8-bit ITU-T G.711 mu-law bytes into an AudioBuffer.
+##
+## @param data Raw mu-law encoded byte stream.
+## @param sr Sample rate in Hz (default 8000).
+## @param channels Channel count (default 1).
+## @param offset Starting byte offset inside data (default 0).
+## @param length Number of bytes to decode (default -1 decodes to end).
+## @return Decoded AudioBuffer normalized to [-1.0, 1.0].
+func muLawDecode(data: Bytes, sr: int = 8000, channels: int = 1, offset: int = 0, length: int = -1) -> AudioBuffer {
+    off = clampI(offset, 0, data.len())
+    avail = max(0, data.len() - off)
+    rawLen = avail
+    if length >= 0 && length < rawLen { rawLen = length }
+    ch = max(1, channels)
+    frames = rawLen / ch
+    n = frames * ch
+    samples = listFill(n, 0.0)
+    if n == 0 { return AudioBuffer(0, ch, max(0, sr), samples) }
+    srcP = data.ptr().offset(off)
+    dstP = c.listPtr(samples)
+    inv = 1.0 / 32768.0
+    for i in range(n) {
+        u = (~srcP.readU8(i)) & 0xFF
+        sign = u & 0x80
+        exp = (u >> 4) & 0x07
+        mant = u & 0x0F
+        mag = (((mant << 3) + 132) << exp) - 132
+        val = mag
+        if sign != 0 { val = -mag }
+        dstP.writeF64(i << 3, float(val) * inv)
+    }
+    return AudioBuffer(frames, ch, max(0, sr), samples)
+}
+
+## Encode an AudioBuffer into raw 8-bit ITU-T G.711 A-law companded bytes.
+##
+## @param buf Input AudioBuffer with samples in [-1.0, 1.0].
+## @return Raw A-law encoded byte stream (1 byte per sample).
+func aLawEncode(buf: AudioBuffer) -> Bytes {
+    n = buf.frames * buf.channels
+    out = bytes.alloc(n)
+    dstP = out.ptr()
+    srcP = c.listPtr(buf.samples)
+    for i in range(n) {
+        s = max(-1.0, min(1.0, srcP.readF64(i << 3)))
+        pcm = int(round(s * 32767.0))
+        sign = 0x80
+        if pcm < 0 {
+            sign = 0
+            pcm = -pcm - 1
+            if pcm < 0 { pcm = 0 }
+        }
+        if pcm > 32767 { pcm = 32767 }
+        code = 0
+        if pcm < 256 {
+            code = sign | (pcm >> 4)
+        } else {
+            exp = 7
+            mask = 0x4000
+            while exp > 1 && (pcm & mask) == 0 {
+                exp -= 1
+                mask = mask >> 1
+            }
+            mant = (pcm >> (exp + 3)) & 0x0F
+            code = sign | (exp << 4) | mant
+        }
+        dstP.writeU8(i, (code ^ 0x55) & 0xFF)
+    }
+    return out
+}
+
+## Decode raw 8-bit ITU-T G.711 A-law bytes into an AudioBuffer.
+##
+## @param data Raw A-law encoded byte stream.
+## @param sr Sample rate in Hz (default 8000).
+## @param channels Channel count (default 1).
+## @param offset Starting byte offset inside data (default 0).
+## @param length Number of bytes to decode (default -1 decodes to end).
+## @return Decoded AudioBuffer normalized to [-1.0, 1.0].
+func aLawDecode(data: Bytes, sr: int = 8000, channels: int = 1, offset: int = 0, length: int = -1) -> AudioBuffer {
+    off = clampI(offset, 0, data.len())
+    avail = max(0, data.len() - off)
+    rawLen = avail
+    if length >= 0 && length < rawLen { rawLen = length }
+    ch = max(1, channels)
+    frames = rawLen / ch
+    n = frames * ch
+    samples = listFill(n, 0.0)
+    if n == 0 { return AudioBuffer(0, ch, max(0, sr), samples) }
+    srcP = data.ptr().offset(off)
+    dstP = c.listPtr(samples)
+    inv = 1.0 / 32768.0
+    for i in range(n) {
+        u = (srcP.readU8(i) ^ 0x55) & 0xFF
+        sign = u & 0x80
+        exp = (u >> 4) & 0x07
+        mant = u & 0x0F
+        mag = (mant << 4) + 8
+        if exp != 0 {
+            mag = ((mant << 4) + 0x108) << (exp - 1)
+        }
+        val = mag
+        if sign == 0 { val = -mag }
+        dstP.writeF64(i << 3, float(val) * inv)
+    }
+    return AudioBuffer(frames, ch, max(0, sr), samples)
+}
+
+## Encode an AudioBuffer into a RIFF WAVE container using 8-bit G.711 mu-law (format 7).
+##
+## @param buf Input AudioBuffer.
+## @return Complete RIFF WAV mu-law file payload as Bytes.
+func wavEncodeMuLaw(buf: AudioBuffer) -> Bytes {
+    payload = muLawEncode(buf)
+    dataBytes = payload.len()
+    out = bytes.alloc(44 + dataBytes)
+    _ = out.writeU32Be(0, 0x52494646)
+    _ = out.writeU32Le(4, 36 + dataBytes)
+    _ = out.writeU32Be(8, 0x57415645)
+    _ = out.writeU32Be(12, 0x666D7420)
+    _ = out.writeU32Le(16, 16)
+    _ = out.writeU16Le(20, 7) # IEEE/ITU G.711 mu-law
+    _ = out.writeU16Le(22, buf.channels)
+    _ = out.writeU32Le(24, buf.sampleRate)
+    _ = out.writeU32Le(28, buf.sampleRate * buf.channels)
+    _ = out.writeU16Le(32, buf.channels)
+    _ = out.writeU16Le(34, 8)
+    _ = out.writeU32Be(36, 0x64617461)
+    _ = out.writeU32Le(40, dataBytes)
+    _ = out.copyFrom(44, payload, 0, dataBytes)
+    return out
+}
+
+## Encode an AudioBuffer into a RIFF WAVE container using 8-bit G.711 A-law (format 6).
+##
+## @param buf Input AudioBuffer.
+## @return Complete RIFF WAV A-law file payload as Bytes.
+func wavEncodeALaw(buf: AudioBuffer) -> Bytes {
+    payload = aLawEncode(buf)
+    dataBytes = payload.len()
+    out = bytes.alloc(44 + dataBytes)
+    _ = out.writeU32Be(0, 0x52494646)
+    _ = out.writeU32Le(4, 36 + dataBytes)
+    _ = out.writeU32Be(8, 0x57415645)
+    _ = out.writeU32Be(12, 0x666D7420)
+    _ = out.writeU32Le(16, 16)
+    _ = out.writeU16Le(20, 6) # IEEE/ITU G.711 A-law
+    _ = out.writeU16Le(22, buf.channels)
+    _ = out.writeU32Le(24, buf.sampleRate)
+    _ = out.writeU32Le(28, buf.sampleRate * buf.channels)
+    _ = out.writeU16Le(32, buf.channels)
+    _ = out.writeU16Le(34, 8)
+    _ = out.writeU32Be(36, 0x64617461)
+    _ = out.writeU32Le(40, dataBytes)
+    _ = out.copyFrom(44, payload, 0, dataBytes)
+    return out
+}
+
+# ==================== Codec Receiver Extensions ====================
+
+## Save this AudioBuffer to disk inferring the codec from the filename extension.

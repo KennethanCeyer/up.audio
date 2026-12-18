@@ -1,0 +1,163 @@
+# up.audio: Parallel audio chunking, CQT multi-core worker, and fluent parallel Spectrogram receivers
+
+import c
+import math
+import AudioBuffer, AUDIO_PI, AUDIO_TAU from buffer
+import Spectrogram from dsp.stft
+import floatsToCmem, ptrToFloats, chunkOffsetStream, stftParallel, istftParallel from parallel
+
+## Slice an AudioBuffer into sequential fixed-size AudioBuffer chunks driven by the cooperative side-routine generator.
+##
+## @param blockSize Chunk size in frames (default 512).
+## @return List of sequential AudioBuffer chunks covering the full buffer.
+func AudioBuffer.chunks(blockSize: int = 512) -> List<AudioBuffer> {
+    if this.frames == 0 { return List<AudioBuffer>() }
+    bs = max(1, blockSize)
+    ch = this.channels
+    gen = side chunkOffsetStream(this.frames, bs)
+    out = List<AudioBuffer>()
+    while !gen.done() {
+        pos = down gen
+        endF = min(this.frames, pos + bs)
+        if pos < this.frames {
+            n = endF - pos
+            samps = listFill(n * ch, 0.0)
+            base = pos * ch
+            for k in range(n * ch) { samps[k] = this.samples[base + k] }
+            out.push(AudioBuffer(n, ch, this.sampleRate, samps))
+        }
+    }
+    return out
+}
+
+## Compute multi-core parallel STFT directly on an AudioBuffer.
+##
+## @param nFft FFT window length (default 1024).
+## @param hop Hop stride in samples (default 256).
+## @param workers Worker thread count (default 4).
+## @return Complex and magnitude Spectrogram.
+func AudioBuffer.stftParallel(nFft: int = 1024, hop: int = 256, workers: int = 4) -> Spectrogram {
+    return stftParallel(this, nFft, hop, workers)
+}
+
+## Reconstruct a time-domain AudioBuffer from a Spectrogram using multi-core parallel ISTFT.
+##
+## @param hop Optional hop override (default 0 uses spec.hopSize).
+## @param workers Worker thread count (default 4).
+## @return Reconstructed AudioBuffer.
+func Spectrogram.istftParallel(hop: int = 0, workers: int = 4) -> AudioBuffer {
+    return istftParallel(this, hop, workers)
+}
+
+## Parallel upflow worker computing Constant-Q Transform bins [bStart, bEnd) directly into raw CMem output.
+##
+## @param sigPtr Raw float64 pointer to mono input samples.
+## @param totalFrames Number of audio frames.
+## @param sr Sampling rate in Hz.
+## @param hop Frame hop stride.
+## @param fMin Lowest CQT frequency in Hz.
+## @param nBins Total CQT bins.
+## @param bpo Bins per octave.
+## @param nFrames Number of output time frames.
+## @param outMagPtr Output raw float64 magnitude matrix pointer [nFrames * nBins].
+## @param bStart Inclusive starting bin index.
+## @param bEnd Exclusive ending bin index.
+## @return Number of CQT bins computed by this worker.
+func cqtBinWorker(sigPtr: Ptr, totalFrames: int, sr: float, hop: int, fMin: float, nBins: int, bpo: int, nFrames: int, outMagPtr: Ptr, bStart: int, bEnd: int) -> int {
+    # Copy mono signal once into thread-local native List<float> for zero-overhead inner MAC loop
+    sig = listFill(totalFrames, 0.0)
+    for i in range(totalFrames) { sig[i] = sigPtr.readF64(i * 8) }
+    q = 1.0 / (math.pow(2.0, 1.0 / float(bpo)) - 1.0)
+    b = bStart
+    while b < bEnd {
+        fk = fMin * math.pow(2.0, float(b) / float(bpo))
+        if fk < sr * 0.49 {
+            nk = int(math.floor(sr * q / fk))
+            nk = max(8, min(nk, min(totalFrames, 4096)))
+            halfNk = nk / 2
+            wCos = listFill(nk, 0.0)
+            wSin = listFill(nk, 0.0)
+            invNk = 1.0 / float(nk)
+            for n in range(nk) {
+                win = 0.5 * (1.0 - math.cos(AUDIO_TAU * float(n) / float(nk - 1))) * invNk
+                ang = AUDIO_TAU * q * float(n) * invNk
+                wCos[n] = win * math.cos(ang)
+                wSin[n] = -win * math.sin(ang)
+            }
+            for fi in range(nFrames) {
+                start = fi * hop - halfNk
+                re = 0.0
+                im = 0.0
+                nLo = max(0, -start)
+                nHi = min(nk, totalFrames - start)
+                for n in range(nLo, nHi) {
+                    s = sig[start + n]
+                    re += s * wCos[n]
+                    im += s * wSin[n]
+                }
+                outMagPtr.writeF64((fi * nBins + b) * 8, math.sqrt(re * re + im * im))
+            }
+        }
+        b += 1
+    }
+    return bEnd - bStart
+}
+
+## Compute the Constant-Q Transform (CQT) in parallel across multi-core upflow threads.
+##
+## Distributes frequency bins across worker flows with zero locks and bit-exact equivalence to cqt().
+##
+## @param buf Input AudioBuffer.
+## @param hopSize Frame hop stride in samples (default 512).
+## @param fMin Lowest bin frequency in Hz (default 32.703).
+## @param nBins Total number of CQT bins (default 60).
+## @param binsPerOctave Bins per octave (default 12).
+## @param workers Number of parallel worker flows (1, 2, or 4; default 4).
+## @return Constant-Q Spectrogram.
+func cqtParallel(buf: AudioBuffer, hopSize: int = 512, fMin: float = 32.70319566, nBins: int = 60, binsPerOctave: int = 12, workers: int = 4) -> Spectrogram {
+    mono = buf
+    if buf.channels != 1 { mono = buf.toMono() }
+    hop = max(1, hopSize)
+    bpo = max(1, binsPerOctave)
+    bins = max(1, nBins)
+    nFrames = max(1, mono.frames / hop)
+    sr = float(mono.sampleRate)
+    sigMem = floatsToCmem(mono.samples)
+    outMem = c.alloc(max(8, nFrames * bins * 8))
+    sp = sigMem.ptr()
+    op = outMem.ptr()
+    for i in range(nFrames * bins) { op.writeF64(i * 8, 0.0) }
+    if bins < 4 || workers <= 1 {
+        _ = cqtBinWorker(sp, mono.frames, sr, hop, fMin, bins, bpo, nFrames, op, 0, bins)
+    } else if workers <= 2 {
+        mid = bins / 2
+        f0 = up cqtBinWorker(sp, mono.frames, sr, hop, fMin, bins, bpo, nFrames, op, 0, mid)
+        f1 = up cqtBinWorker(sp, mono.frames, sr, hop, fMin, bins, bpo, nFrames, op, mid, bins)
+        _ = (down f0) + (down f1)
+    } else {
+        # Interleave or weight-balance low-frequency heavy bins (lower bins have much larger nk)
+        # Split into 4 compute-balanced ranges: [0, bins/8), [bins/8, bins/3), [bins/3, 2*bins/3), [2*bins/3, bins)
+        q1 = max(1, bins / 8)
+        q2 = max(q1 + 1, bins / 3)
+        q3 = max(q2 + 1, (bins * 2) / 3)
+        f0 = up cqtBinWorker(sp, mono.frames, sr, hop, fMin, bins, bpo, nFrames, op, 0, q1)
+        f1 = up cqtBinWorker(sp, mono.frames, sr, hop, fMin, bins, bpo, nFrames, op, q1, q2)
+        f2 = up cqtBinWorker(sp, mono.frames, sr, hop, fMin, bins, bpo, nFrames, op, q2, q3)
+        f3 = up cqtBinWorker(sp, mono.frames, sr, hop, fMin, bins, bpo, nFrames, op, q3, bins)
+        _ = (down f0) + (down f1) + (down f2) + (down f3)
+    }
+    return Spectrogram(nFrames, bins, mono.sampleRate, hop * 2, hop, ptrToFloats(op, nFrames * bins))
+}
+
+## Compute multi-core parallel Constant-Q Transform directly on an AudioBuffer.
+##
+## @param hopSize Frame hop stride (default 512).
+## @param fMin Lowest frequency in Hz (default 32.703).
+## @param nBins Number of bins (default 60).
+## @param binsPerOctave Bins per octave (default 12).
+## @param workers Worker thread count (default 4).
+## @return Constant-Q Spectrogram.
+func AudioBuffer.cqtParallel(hopSize: int = 512, fMin: float = 32.70319566, nBins: int = 60, binsPerOctave: int = 12, workers: int = 4) -> Spectrogram {
+    return cqtParallel(this, hopSize, fMin, nBins, binsPerOctave, workers)
+}
+

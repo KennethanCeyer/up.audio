@@ -1,0 +1,110 @@
+# up.audio: Bandlimited Kaiser-windowed polyphase sinc resampler precision, SNR/THD+N, and anti-aliasing tests
+
+import math
+import {
+    AudioBuffer, PolyphaseResampler, audioNew, autocorrelate, crossCorrelate,
+    decimate, detrend, linearToDb, oscSine, resamplePoly, resamplePolyphase,
+    sinadDb, snrDb, thdPercent
+} from mod
+
+test "PolyphaseResampler VHQ stopband rejection (> 120 dB) and 44.1k->48k->44.1k roundtrip SNR/SINAD (> 95 dB)" {
+    # 1. Prototype filter stopband rejection for 96k -> 44.1k VHQ must exceed 120 dB
+    rsDown = PolyphaseResampler(96000, 44100, "vhq")
+    pbDb = rsDown.prototypeResponseDb(0.05)
+    sbDb1 = rsDown.prototypeResponseDb(0.32)
+    sbDb2 = rsDown.prototypeResponseDb(0.42)
+    assert(abs(pbDb) < 0.05) # VHQ passband gain flat within 0.05 dB
+    assert(sbDb1 < -120.0) # VHQ stopband rejection > 120 dB at 0.32*fs
+    assert(sbDb2 < -120.0) # VHQ stopband rejection > 120 dB at 0.42*fs
+
+    # 2. 44.1 kHz -> 48 kHz -> 44.1 kHz roundtrip on 1 kHz pure sine wave
+    orig44 = oscSine(1000.0, 0.25, 44100, 0.9)
+    up48 = resamplePolyphase(orig44, 48000, "vhq")
+    assert(up48.sampleRate == 48000) # upsampled rate is 48000
+    assert(abs(up48.frames - 12000) <= 2) # upsampled frame count matches ratio
+    assert(sinadDb(up48, 1000.0, 128) > 100.0) # 44.1k->48k single hop SINAD > 100 dB
+
+    rt44 = up48.resamplePolyphase(44100, "vhq")
+    assert(rt44.sampleRate == 44100) # roundtrip rate is 44100
+    assert(abs(rt44.frames - orig44.frames) <= 2) # roundtrip frame count preserved
+
+    # Trim edge filter transients (96 samples each side) and measure strict SINAD, SNR, and THD
+    trimOrig = orig44.slice(128, min(orig44.frames, rt44.frames) - 128)
+    trimRt = rt44.slice(128, min(orig44.frames, rt44.frames) - 128)
+    rtSnr = snrDb(trimOrig, trimRt)
+    rtSinad = sinadDb(rt44, 1000.0, 128)
+    rtThd = thdPercent(trimRt, 1000.0, 7)
+    assert(rtSnr > 95.0) # 44.1k->48k->44.1k roundtrip SNR > 95 dB
+    assert(rtSinad > 95.0) # 44.1k->48k->44.1k roundtrip SINAD/THD+N > 95 dB
+    assert(rtThd < 0.01) # 44.1k->48k->44.1k THD < 0.01%
+
+    # 3. 48 kHz -> 96 kHz -> 48 kHz roundtrip on 3 kHz tone
+    orig48 = oscSine(3000.0, 0.2, 48000, 0.8)
+    up96 = resamplePolyphase(orig48, 96000, "vhq")
+    rt48 = resamplePolyphase(up96, 48000, "vhq")
+    assert(up96.sampleRate == 96000 && rt48.sampleRate == 48000) # 48k<->96k rates exact
+    assert(sinadDb(rt48, 3000.0, 128) > 100.0) # 48k->96k->48k roundtrip SINAD > 100 dB
+    t48a = orig48.slice(128, min(orig48.frames, rt48.frames) - 128)
+    t48b = rt48.slice(128, min(orig48.frames, rt48.frames) - 128)
+    assert(snrDb(t48a, t48b) > 100.0) # 48k->96k->48k roundtrip SNR > 100 dB
+}
+
+test "PolyphaseResampler anti-aliasing suppression, quality presets, stereo, and extreme sample rates" {
+    # 1. Anti-aliasing: 32 kHz sine at 96 kHz downsampled to 44.1 kHz (Nyquist 22.05 kHz) must be suppressed > 100 dB
+    hf96 = oscSine(32000.0, 0.15, 96000, 1.0)
+    down44 = resamplePolyphase(hf96, 44100, "vhq")
+    midDown = down44.slice(128, down44.frames - 128)
+    aliasDb = linearToDb(midDown.rms())
+    assert(aliasDb < -100.0) # 32kHz out-of-band tone aliased energy suppressed > 100 dB
+
+    # 2. Passband + stopband mixture: 1 kHz preserved while 35 kHz eliminated
+    mix96 = oscSine(1000.0, 0.15, 96000, 0.5).mixAt(oscSine(35000.0, 0.15, 96000, 0.5), 0, 1.0)
+    mix44 = resamplePolyphase(mix96, 44100, "vhq")
+    assert(sinadDb(mix44, 1000.0, 128) > 95.0) # in-band 1kHz clean while 35kHz alias rejected > 95 dB
+
+    # 3. Quality presets ordering: vhq >= hq >= fast SINAD
+    src = oscSine(2000.0, 0.15, 44100, 0.8)
+    sFast = sinadDb(resamplePolyphase(src, 48000, "fast"), 2000.0, 64)
+    sHq = sinadDb(resamplePolyphase(src, 48000, "hq"), 2000.0, 64)
+    sVhq = sinadDb(resamplePolyphase(src, 48000, "vhq"), 2000.0, 96)
+    assert(sFast > 55.0) # fast preset SINAD > 55 dB
+    assert(sHq > 85.0) # hq preset SINAD > 85 dB
+    assert(sVhq > 105.0) # vhq preset SINAD > 105 dB
+    assert(sVhq > sHq && sHq > sFast) # VHQ > HQ > fast quality hierarchy
+
+    # 4. Stereo channel independence preserved across polyphase resampling
+    chL = oscSine(440.0, 0.12, 44100, 0.8)
+    chR = oscSine(1760.0, 0.12, 44100, 0.6)
+    stS = listFill(chL.frames * 2, 0.0)
+    for i in range(chL.frames) {
+        stS[i * 2] = chL.samples[i]
+        stS[i * 2 + 1] = chR.samples[i]
+    }
+    stBuf = AudioBuffer(chL.frames, 2, 44100, stS)
+    st48 = resamplePolyphase(stBuf, 48000, "hq")
+    assert(st48.channels == 2 && st48.sampleRate == 48000) # stereo geometry preserved
+    lOut = listFill(st48.frames, 0.0)
+    rOut = listFill(st48.frames, 0.0)
+    for i in range(st48.frames) { lOut[i] = st48.samples[i * 2]; rOut[i] = st48.samples[i * 2 + 1] }
+    assert(sinadDb(AudioBuffer(st48.frames, 1, 48000, lOut), 440.0, 64) > 85.0) # stereo L channel clean
+    assert(sinadDb(AudioBuffer(st48.frames, 1, 48000, rOut), 1760.0, 64) > 85.0) # stereo R channel clean
+
+    # 5. Extreme sample rates: 8 kHz -> 192 kHz and decimate / resamplePoly / detrend / correlation
+    s8k = oscSine(500.0, 0.05, 8000, 0.7)
+    s192k = resamplePolyphase(s8k, 192000, "fast")
+    assert(s192k.sampleRate == 192000 && abs(s192k.frames - 9600) <= 4) # 8kHz->192kHz upsampling exact
+    dec = decimate(oscSine(440.0, 0.1, 48000, 0.8), 2)
+    assert(dec.sampleRate == 24000 && sinadDb(dec, 440.0, 64) > 85.0) # decimate clean
+    rp = resamplePoly(oscSine(440.0, 0.1, 44100, 0.8), 160, 147)
+    assert(rp.sampleRate == 48000 && sinadDb(rp, 440.0, 64) > 85.0) # resamplePoly 160/147 clean
+
+    # 6. Detrend & correlation sanity
+    ramp = listFill(256, 0.0)
+    for i in range(256) { ramp[i] = 0.25 + 0.002 * float(i) }
+    dt = detrend(AudioBuffer(256, 1, 48000, ramp), "linear")
+    assert(dt.peak() < 1e-10) # linear detrend eliminates ramp
+    ac = autocorrelate(oscSine(1000.0, 0.05, 48000, 1.0), 64)
+    assert(len(ac) == 64 && ac[0] > 0.45 && ac[48] > 0.45) # autocorrelate detects 48-sample period at 1kHz/48kHz
+    xc = crossCorrelate(oscSine(1000.0, 0.05, 48000, 1.0), oscSine(1000.0, 0.05, 48000, 1.0), 32)
+    assert(len(xc) == 32 && xc[0] > 0.45) # crossCorrelate self peak positive
+}
