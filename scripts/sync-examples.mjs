@@ -76,7 +76,7 @@ const EXAMPLES = [
     id: "06_codecs_and_mixer",
     category: "Codecs & Mixer",
     name: "WAV, Float32, AU, and .upaud",
-    summary: "Bounce a 3 track AudioMixer stem to 4 native audio formats and chart sizes with up.plot.",
+    summary: "Bounce a 3 track AudioMixer stem to 4 audio formats and chart sizes with up.plot.",
     platforms: ["WAV", "AU", ".upaud", "up.plot"],
     thumbBase: "codecs",
     audioFile: "mix_pcm16.wav",
