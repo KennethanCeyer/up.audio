@@ -91,7 +91,6 @@ export func DocsPage({ slug, navigate, theme }) {
         if widgetName === "termrec-quickstart" {
             return <TermrecCastPlayer
                 src="/demos/audio_cli.cast"
-                theme={theme}
                 title="up.audio Quick Start"
             />
         }

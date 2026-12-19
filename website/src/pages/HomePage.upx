@@ -87,7 +87,7 @@ export func HomePage({ onNavigate, navigate, theme }) {
                 </div>
 
                 <div className="eco-hero-media">
-                    <TermrecCastPlayer src="/demos/audio_cli.cast" theme={theme} title="up.audio" />
+                    <TermrecCastPlayer src="/demos/audio_cli.cast" title="up.audio" />
                 </div>
             </div>
         </section>
