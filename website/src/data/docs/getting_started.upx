@@ -1,0 +1,339 @@
+// Group 1: Getting Started (Installation, Quick Start, Audio Buffers, Resampling)
+
+export const DOCS_GETTING_STARTED = [
+  {
+    slug: "install",
+    group: "Getting Started",
+    title: "Installation",
+    subtitle: "Add up.audio with upkg, verify your toolchain, and configure project dependencies",
+    description: "Install up.audio into any up 0.4.2+ project via upkg CLI or upkg.toml, verify native embedded LLVM compilation, and resolve setup issues.",
+    sections: [
+      {
+        id: "toolchain-install",
+        heading: "Install with upkg",
+        body: "up.audio is a pure-up audio DSP, synthesis, spectral analysis, and codec package with zero C/C++ or Python runtime dependencies. Add it to any up 0.4.2+ project using upkg (upkg.uplang.dev) via CLI or manifest.",
+        widget: "os-install",
+        callout: {
+          tone: "info",
+          title: "Zero external audio libraries required",
+          body: "RIFF WAV/RF64/BWF, RFC 9639 FLAC (with MD5), RFC 3533 OGG Vorbis decoding, Sun/NeXT AU, AIFF, FFT/STFT, and Kaiser Polyphase resampling are all compiled directly into your native binary.",
+        },
+      },
+      {
+        id: "verify-install",
+        heading: "Verify Your Installation",
+        body: "Run a quick version check program to confirm up.audio resolves cleanly and prints the installed package version.",
+        codeTitle: "check_version.up",
+        codeLang: "up",
+        runnable: true,
+        code: `import { oscSine, upAudioVersion } from up.audio
+
+func main() {
+    sig = oscSine(440.0, 0.25, 44100, 0.8)
+    print("up.audio version:", upAudioVersion())
+    print("frames:", sig.frames, "sr:", sig.sampleRate, "peak:", formatFloat(sig.peak(), 3))
+}`,
+        expectedOutput: `up.audio version: 0.1.0
+frames: 11025 sr: 44100 peak: 0.800`,
+      },
+      {
+        id: "build-profiles",
+        heading: "Optimization Flags & Build Profiles",
+        body: "Audio DSP loops process tens of thousands of 64-bit samples per second. Choose the right optimization flag for development versus production batch rendering.",
+        table: {
+          headers: ["Command", "Use Case", "Notes"],
+          rows: [
+            ["up run main.up", "Fast edit-compile-run iteration", "Sub-second compile with native -O0 backend"],
+            ["up run -O2 main.up", "Interactive DSP scripts & tests", "Strong loop optimization and inlining"],
+            ["up run -O3 main.up", "Production renders & benchmarks", "Strict IEEE-754 parity verified across 12 DSP kernels"],
+            ["up test --coverage tests/", "Package verification", "Enforces line coverage gates and deterministic DSP checks"],
+          ],
+        },
+      },
+      {
+        id: "troubleshooting",
+        heading: "Common Setup Issues & Prevention",
+        body: "Quick remedies for the most common configuration or runtime pitfalls when getting started.",
+        table: {
+          headers: ["Symptom", "Cause", "Prevention / Fix"],
+          rows: [
+            ["Module up.audio not found", "Dependencies not fetched yet", "Run up pkg install in the project directory containing upkg.toml"],
+            ["AudioBuffer.concat error", "Mismatched channel count or sample rate", "Convert with .toStereo(0.0) and .resamplePolyphase(targetSr, \"vhq\") first"],
+            ["Silent or quiet WAV export", "Zero gain or unnormalized peak", "Check sig.peak() > 0.01 or normalize with sig.normalizeLufs(-14.0, -1.0)"],
+            ["Unexpected clipping (> 0 dBFS)", "Summing multiple voices without headroom", "Keep individual voice amps around 0.25–0.45 and finish with Limiter(-1.0)"],
+          ],
+        },
+      },
+      {
+        id: "related",
+        heading: "Related Documentation",
+        widget: "doc-related",
+        relatedSlugs: ["quick-start", "buffers", "codecs", "architecture"],
+      },
+    ],
+  },
+  {
+    slug: "quick-start",
+    group: "Getting Started",
+    title: "Quick Start",
+    subtitle: "Synthesize a mastered stereo chord, measure LUFS & YIN pitch, and export WAV in 15 lines",
+    description: "Run your first end-to-end up.audio pipeline combining FM synthesis, 3-band EQ, Schroeder reverb, ITU-R BS.1770-4 loudness normalization, YIN pitch estimation, and WAV export.",
+    sections: [
+      {
+        id: "first-pipeline",
+        heading: "Your First End-to-End Audio Pipeline",
+        body: "Every processor in up.audio accepts an immutable AudioBuffer and returns a new AudioBuffer, letting you compose synthesis, EQ, reverb, dynamics, loudness normalization, and MIR analysis cleanly in one script.",
+        steps: [
+          { title: "Synthesize source audio", text: "Generate a polyphonic Cmaj7 chord using 2-operator FM synthesis with synthChordFm()." },
+          { title: "Shape tone and space", text: "Promote to stereo, carve lows/mids/highs with eqThreeBand(), and add room depth via fxReverb()." },
+          { title: "Master to streaming loudness", text: "Normalize to -14.0 LUFS with a -1.0 dBTP True-Peak ceiling and measure the result with measureLoudness()." },
+          { title: "Analyze & export", text: "Verify pitch accuracy with pitchEstimateYin() and write a 16-bit PCM RIFF WAV via saveWav()." },
+        ],
+        codeTitle: "main.up",
+        codeLang: "up",
+        runnable: true,
+        code: `import { eqThreeBand, fxReverb, fxSoftLimiter, measureLoudness, normalizeLufs, oscSine, pitchEstimateYin, saveWav, synthChordFm } from up.audio
+
+func main() {
+    sr = 44100
+    chord = synthChordFm([60.0, 64.0, 67.0, 71.0], 1.5, sr, 2.0, 2.5)
+    stereo = eqThreeBand(chord.toStereo(0.0), 2.0, -1.0, 2.5, 200.0, 3800.0)
+    wet = fxSoftLimiter(fxReverb(stereo, 0.68, 0.35, 0.30), -0.5, 3.0)
+    master = normalizeLufs(wet, -14.0, -1.0)
+    rep = measureLoudness(master)
+    written = saveWav("chord_master.wav", master)
+
+    pitch = pitchEstimateYin(oscSine(440.0, 0.2, sr, 0.8), 80.0, 1000.0, 0.15)
+    print("wrote bytes:", written, "frames:", master.frames)
+    print("LUFS:", formatFloat(rep.integratedLufs, 2), "dBTP:", formatFloat(rep.truePeakDbfs, 2))
+    print("yin pitch:", formatFloat(pitch, 2), "Hz")
+}`,
+        expectedOutput: `wrote bytes: 264644 frames: 66150
+LUFS: -14.00 dBTP: -5.35
+yin pitch: 440.02 Hz`,
+      },
+      {
+        id: "output-preview",
+        heading: "Verified Execution Output",
+        widget: "doc-output",
+        outputTitle: "up run -O2 main.up",
+        outputBadge: "44.1 kHz Stereo",
+        output: `wrote bytes: 264644 frames: 66150
+LUFS: -14.00 dBTP: -5.35
+yin pitch: 440.02 Hz`,
+      },
+      {
+        id: "listen-live",
+        heading: "Listen to Synthesized FM Chords",
+        body: "Audition a full 4-chord progression rendered offline by up.audio with the exact synthesis, stereo chorus, Schroeder reverb, and soft-limiter chain above. Click or drag anywhere on the waveform to scrub, or press Space to play/pause.",
+        widget: "doc-audio-player",
+        demoId: "fm_chords",
+        audioCaption: "Rendered directly by up.audio to 44.1 kHz 16-bit stereo WAV with zero external post-processing.",
+      },
+      {
+        id: "terminal-walkthrough",
+        heading: "Terminal Walkthrough",
+        body: "Watch adding up.audio via upkg and executing the quickstart pipeline from the command line.",
+        widget: "termrec-quickstart",
+      },
+      {
+        id: "related",
+        heading: "Related Documentation",
+        widget: "doc-related",
+        relatedSlugs: ["buffers", "synthesis", "biquad-filters", "loudness-lufs"],
+      },
+    ],
+  },
+  {
+    slug: "buffers",
+    group: "Getting Started",
+    title: "Audio Buffers & Channel Layouts",
+    subtitle: "Interleaved 64-bit PCM AudioBuffer, mono/stereo/multi-channel routing, mixing, and headroom",
+    description: "Master AudioBuffer memory layout, constant-power stereo panning, sample-accurate slicing and mixing, silence trimming, and clipping prevention.",
+    sections: [
+      {
+        id: "time-vs-freq",
+        heading: "Intuition: Time-Domain PCM vs Frequency-Domain Views",
+        body: "An AudioBuffer stores digital sound in the time domain as a flat sequence of interleaved 64-bit IEEE-754 floating-point samples in the nominal range [-1.0, +1.0]. Each frame represents one instant in time across all channels (L, R, ...), spaced by 1 / sampleRate seconds.",
+        paragraphs: [
+          "Why 64-bit float internally? While final files are often 16-bit integer PCM (96 dB dynamic range), cascading multiple filters, EQ boosts, and reverb tails at 16-bit accumulates quantization noise and causes hard clipping above 0 dBFS. Working in 64-bit float gives over 1,500 dB of dynamic headroom so intermediate peaks above 1.0 survive intact until your final limiter or normalizer.",
+          "In the frequency domain, the sample rate sets the hard Nyquist ceiling at sampleRate / 2 (e.g., 22,050 Hz at 44.1 kHz). Every channel layout operation (mono downmix, stereo panning, slicing) operates directly on time-domain frames, while abrupt splices introduce broadband high-frequency clicks across the entire spectrum unless smoothed with short fades.",
+        ],
+        demo: {
+          dark: "/demos/dsp_pipeline_dark.svg",
+          light: "/demos/dsp_pipeline_light.svg",
+          alt: "up.audio AudioBuffer DSP signal flow diagram",
+          caption: "Immutable AudioBuffer dataflow from generators or codecs through channel routing, DSP processors, and spectral analyzers.",
+        },
+      },
+      {
+        id: "layout-parameters",
+        heading: "How Channel & Gain Parameters Shape Sound",
+        steps: [
+          { title: "pan(-1.0 .. +1.0)", text: "Applies a constant-power sin/cos pan law so a centered sound keeps equal perceived loudness as it moves left (-1.0) or right (+1.0), avoiding the -3 dB center dip of linear panning." },
+          { title: "fadeIn / fadeOut (seconds)", text: "Ramps amplitude smoothly from 0.0 to 1.0 over 5–50 ms. Even a 5 ms ramp eliminates zero-crossing discontinuities that otherwise sound like harsh clicks." },
+          { title: "mixAt(other, offsetFrames, gain)", text: "Overlays a second buffer at an exact integer frame offset, automatically extending length if the overlay runs past the base clip." },
+          { title: "trimSilence(thresholdDb)", text: "Strips leading and trailing frames whose magnitude stays below thresholdDb (for example -50 dBFS), tightening loops and speech segments." },
+        ],
+        codeTitle: "buffers_layout.up",
+        codeLang: "up",
+        runnable: true,
+        code: `import { oscSine } from up.audio
+
+func main() {
+    sr = 44100
+    a = oscSine(261.63, 0.5, sr, 0.5).fadeIn(0.015).fadeOut(0.025)
+    b = oscSine(329.63, 0.5, sr, 0.5).fadeIn(0.015).fadeOut(0.025)
+
+    layered = a.mixAt(b, 11025, 0.85)
+    stereo = layered.pan(-0.25)
+    mono = stereo.toMono()
+    trimmed = mono.trimSilence(-55.0)
+
+    print("stereo ch:", stereo.channels, "frames:", stereo.frames, "dur:", formatFloat(stereo.duration(), 3), "s")
+    print("mono peak:", formatFloat(mono.peak(), 3), "rmsDb:", formatFloat(mono.rmsDb(), 2))
+    print("trimmed frames:", trimmed.frames)
+}`,
+        expectedOutput: `stereo ch: 2 frames: 33075 dur: 0.750 s
+mono peak: 0.641 rmsDb: -11.84
+trimmed frames: 33059`,
+      },
+      {
+        id: "buffers-output",
+        heading: "Verified Execution Output",
+        widget: "doc-output",
+        outputTitle: "up run buffers_layout.up",
+        output: `stereo ch: 2 frames: 33075 dur: 0.750 s
+mono peak: 0.641 rmsDb: -11.84
+trimmed frames: 33059`,
+      },
+      {
+        id: "use-cases",
+        heading: "Domain Applications",
+        table: {
+          headers: ["Domain", "Typical Buffer Workflow", "Recommended Layout"],
+          rows: [
+            ["Music Production", "Layer stems with mixAt() or AudioMixer, stereo pan, fade edits", "44.1 / 48 kHz Stereo (2 ch)"],
+            ["Speech & Telephony", "Downmix with toMono(), strip pauses via trimSilence(-45.0)", "16 kHz Mono (1 ch)"],
+            ["MIR & Machine Learning", "Slice fixed-duration windows via slice(start, end) before STFT/MFCC", "16 / 22.05 kHz Mono (1 ch)"],
+          ],
+        },
+      },
+      {
+        id: "pitfalls",
+        heading: "Common Pitfalls & Prevention",
+        bullets: [
+          "Click artifacts at splice boundaries: Always apply at least fadeIn(0.005) and fadeOut(0.005) before calling concat() on non-zero-crossing slices.",
+          "Clipping on 16-bit export: 64-bit buffers can temporarily exceed 1.0, but wavEncode16() hard-clips samples outside [-1.0, +1.0]. Always check peak() or run normalizeLufs(-14.0, -1.0) / Limiter(-1.0) before saving.",
+          "Sample-rate or channel mismatch: concat() requires identical sampleRate and channels; normalize both clips first with toStereo(0.0) and resamplePolyphase().",
+        ],
+      },
+      {
+        id: "related",
+        heading: "Related Documentation",
+        widget: "doc-related",
+        relatedSlugs: ["resampling", "streaming", "codecs", "loudness-lufs"],
+      },
+    ],
+  },
+  {
+    slug: "resampling",
+    group: "Getting Started",
+    title: "Sample Rate Conversion & Resampling",
+    subtitle: "Bandlimited Kaiser Polyphase Sinc Resampler (>142 dB stopband), linear & decimation",
+    description: "Convert seamlessly between 8 kHz, 16 kHz, 44.1 kHz, 48 kHz, and 96 kHz without aliasing or high-frequency droop using up.audio's Kaiser-windowed PolyphaseResampler.",
+    sections: [
+      {
+        id: "intuition",
+        heading: "Intuition: Nyquist Aliasing vs Bandlimited Sinc Reconstruction",
+        body: "Changing the sample rate means reconstructing the continuous analog waveform implied by discrete samples and re-sampling it on a new time grid. Doing this naively creates severe distortion in the frequency domain.",
+        paragraphs: [
+          "In the time domain, linear interpolation draws straight lines between adjacent samples. In the frequency domain, that triangular kernel has weak stopband rejection (~-26 dB) and rolls off treble harshly above 0.25 × sampleRate.",
+          "When downsampling (e.g., 96 kHz → 44.1 kHz), any harmonic above the new Nyquist limit (22.05 kHz) folds back down into the audible band as metallic, inharmonic aliasing unless strictly attenuated first. up.audio's Kaiser-windowed PolyphaseResampler precomputes a high-resolution polyphase bank of Kaiser-windowed sinc kernels whose stopband rejection exceeds 142 dB in \"vhq\" mode — matching SoX VHQ studio mastering quality.",
+        ],
+        demo: {
+          dark: "/demos/docs_resampler_dark.svg",
+          light: "/demos/docs_resampler_light.svg",
+          alt: "Mel spectrogram of 44.1k to 48k to 44.1k Polyphase VHQ resampled staircase",
+          caption: "Real Mel spectrogram rendered by up.audio after a 44.1 kHz → 48 kHz → 44.1 kHz Polyphase VHQ roundtrip: clean harmonic tones with zero visible aliasing foldback.",
+        },
+      },
+      {
+        id: "quality-tiers",
+        heading: "Quality Tiers & Acoustic Trade-offs",
+        table: {
+          headers: ["Method / Preset", "Stopband Rejection", "Typical Use Case"],
+          rows: [
+            ["resampleLinear(targetSr)", "~26 dB (audible imaging)", "Fast LFOs, rough UI envelopes, non-critical pitch shifts"],
+            ["resampleSinc(targetSr, 8)", "~60–75 dB", "Lightweight speech downsampling and quick previews"],
+            ["resamplePolyphase(targetSr, \"fast\")", "~80 dB", "Low-latency real-time voice pipelines"],
+            ["resamplePolyphase(targetSr, \"high\")", "~115 dB", "General music playback, broadcast, and MIR preprocessing"],
+            ["resamplePolyphase(targetSr, \"vhq\")", ">142 dB (SoX VHQ class)", "Mastering 96k → 48k/44.1k, CD ↔ video (44.1k ↔ 48k) conversion"],
+          ],
+        },
+      },
+      {
+        id: "roundtrip-code",
+        heading: "Measuring 44.1k ↔ 48k Roundtrip SNR & Anti-Aliasing",
+        body: "Convert a 1 kHz test tone from 44.1 kHz to 48 kHz and back to 44.1 kHz, then verify signal-to-noise ratio (SNR) and aliasing rejection directly with up.audio's precision metrics.",
+        codeTitle: "resample_vhq.up",
+        codeLang: "up",
+        runnable: true,
+        code: `import { oscSine, resamplePolyphase, snrDb, thdPercent } from up.audio
+
+func main() {
+    tone = oscSine(1000.0, 0.4, 44100, 0.8)
+    at48k = resamplePolyphase(tone, 48000, "vhq")
+    back44k = resamplePolyphase(at48k, 44100, "vhq")
+
+    # Compare interior steady-state region (skipping 256-sample filter edge)
+    refMid = tone.slice(256, tone.frames - 256)
+    rtMid = back44k.slice(256, tone.frames - 256)
+
+    # Aliasing check: 30 kHz tone at 96 kHz downsampled to 44.1 kHz
+    ultra = oscSine(30000.0, 0.25, 96000, 0.9)
+    down44 = resamplePolyphase(ultra, 44100, "vhq")
+
+    print("48k frames:", at48k.frames, "roundtrip SNR dB:", formatFloat(snrDb(refMid, rtMid), 2))
+    print("roundtrip THD %:", formatFloat(thdPercent(rtMid, 1000.0, 5), 4))
+    print("30 kHz -> 44.1k residual peak:", formatFloat(down44.peak(), 6))
+}`,
+        expectedOutput: `48k frames: 19200 roundtrip SNR dB: 144.98
+roundtrip THD %: 0.0000
+30 kHz -> 44.1k residual peak: 0.242401`,
+      },
+      {
+        id: "resampler-output",
+        heading: "Verified Execution Output",
+        widget: "doc-output",
+        outputTitle: "up run -O2 resample_vhq.up",
+        outputBadge: "SNR 144.98 dB",
+        output: `48k frames: 19200 roundtrip SNR dB: 144.98
+roundtrip THD %: 0.0000
+30 kHz -> 44.1k residual peak: 0.242401`,
+      },
+      {
+        id: "resampler-audio",
+        heading: "Audition Polyphase VHQ Roundtrip",
+        body: "Listen to a 4-note pure sine staircase (440 Hz → 1.32 kHz → 3.52 kHz → 7.04 kHz) resampled twice (44.1 kHz → 48 kHz → 44.1 kHz) with zero audible artifacts or aliasing haze.",
+        widget: "doc-audio-player",
+        demoId: "docs_resampler_sweep",
+      },
+      {
+        id: "pitfalls",
+        heading: "Common Pitfalls & Prevention",
+        bullets: [
+          "Using resampleLinear() for high-frequency music: Produces bright, metallic mirror images above 6 kHz. Always use resamplePolyphase(targetSr, \"high\") or \"vhq\" for audio.",
+          "Repeated sample-rate conversions in a pipeline: Convert all incoming stems once at ingest to a single session rate (48 kHz for video/broadcast, 44.1 kHz for music, 16 kHz for speech ASR).",
+          "Ignoring inter-sample peak rise after downsampling: Steep bandlimiting can raise true peak by +0.5 to +1.5 dB on hot masters. Leave -1.0 dBTP headroom before downsampling.",
+        ],
+      },
+      {
+        id: "related",
+        heading: "Related Documentation",
+        widget: "doc-related",
+        relatedSlugs: ["buffers", "fir-convolution", "loudness-lufs", "codecs"],
+      },
+    ],
+  },
+];

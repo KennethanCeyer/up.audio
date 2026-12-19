@@ -37,6 +37,10 @@ const VIEWPORTS = [
 const ROUTES = [
   "/",
   "/docs/",
+  "/docs/quick-start/",
+  "/docs/synthesis/",
+  "/docs/biquad-filters/",
+  "/docs/equalization/",
   "/docs/architecture/",
   "/benchmarks/",
   "/playground/",

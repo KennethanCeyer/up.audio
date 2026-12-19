@@ -530,6 +530,50 @@ async function runBrowserChecks(chromeBin, baseUrl) {
     await testPlayersOnRoute("/", 4);
     await testPlayersOnRoute("/examples", 5);
     await testPlayersOnRoute("/playground", 4);
+    await testPlayersOnRoute("/docs/quick-start", 1);
+    await testPlayersOnRoute("/docs/biquad-filters", 1);
+
+    // Verify Docs v2 inline Live Run button, Related Docs navigation, and live Synth preview on /docs/synthesis
+    await navigateAndWait("/docs/synthesis");
+    const docsV2Report = await evalAsync(`(async () => {
+      const runBtn = document.querySelector(".code-run-btn");
+      let runOutputText = "";
+      if (runBtn) {
+        runBtn.click();
+        await new Promise(r => setTimeout(r, 150));
+        runOutputText = document.querySelector(".code-output-pre")?.textContent?.trim() || "";
+      }
+      const synthWidget = document.querySelector(".doc-live-widget[data-synth-state]");
+      const synthPlayBtn = synthWidget?.querySelector(".audio-primary-btn");
+      let synthPlayed = false;
+      let synthStopped = false;
+      if (synthPlayBtn) {
+        synthPlayBtn.click();
+        await new Promise(r => setTimeout(r, 200));
+        synthPlayed = synthWidget.getAttribute("data-synth-state") === "playing";
+        synthPlayBtn.click();
+        await new Promise(r => setTimeout(r, 120));
+        synthStopped = synthWidget.getAttribute("data-synth-state") === "idle";
+      }
+      const relatedCards = document.querySelectorAll(".doc-related-card").length;
+      const tocLinks = document.querySelectorAll(".docs-toc-link").length;
+      const sidebarBtns = document.querySelectorAll(".docs-sidebar .docs-nav-btn").length;
+      return { runOutputText, synthPlayed, synthStopped, relatedCards, tocLinks, sidebarBtns };
+    })()`);
+
+    if (!docsV2Report.runOutputText || !docsV2Report.runOutputText.includes("saw rmsDb:")) {
+      throw new Error(`/docs/synthesis inline CodeBlock Run failed: ${JSON.stringify(docsV2Report)}`);
+    }
+    if (!docsV2Report.synthPlayed || !docsV2Report.synthStopped) {
+      throw new Error(`/docs/synthesis InlineSynthPreview play/stop failed: ${JSON.stringify(docsV2Report)}`);
+    }
+    if (docsV2Report.relatedCards < 2 || docsV2Report.tocLinks < 3 || docsV2Report.sidebarBtns < 20) {
+      throw new Error(`/docs/synthesis navigation/related check failed: ${JSON.stringify(docsV2Report)}`);
+    }
+    console.log(`[verify-audio] /docs/synthesis PASS: inline Live Run, Live Web Audio Synth preview, ${docsV2Report.relatedCards} related docs, ${docsV2Report.tocLinks} ToC links, ${docsV2Report.sidebarBtns} sidebar links verified.`);
+
+    // Re-navigate to /playground to verify Live Biquad Filter Explorer
+    await navigateAndWait("/playground");
 
     // Also verify Live Biquad Filter Explorer on /playground
     const biquadReport = await evalAsync(`(async () => {

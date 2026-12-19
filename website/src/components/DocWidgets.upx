@@ -1,0 +1,122 @@
+import { useState } from 'react'
+import { CopyButton } from 'wrapup'
+import { AUDIO_DEMOS } from '../data/demos.upx'
+import { WaveformAudioPlayer } from './WaveformAudioPlayer.upx'
+
+const EXTRA_DOC_CLIPS = {
+    docs_resampler_sweep: {
+        id: "docs_resampler_sweep",
+        title: "Polyphase VHQ Roundtrip (44.1k → 48k → 44.1k)",
+        subtitle: "4-tone harmonic staircase resampled twice with Kaiser VHQ (>142 dB stopband)",
+        wavPath: "/demos/docs_resampler_sweep.wav",
+        sampleRate: 44100,
+        channels: 2,
+        bits: 16,
+        durationSec: 1.8,
+        sizeKb: 310.1,
+    },
+    docs_dynamics_comp: {
+        id: "docs_dynamics_comp",
+        title: "Dynamics A/B: Uncompressed vs Compressor + Limiter",
+        subtitle: "First half: raw high-crest sawtooth hits. Second half: 5:1 Compressor + -1 dBFS Limiter.",
+        wavPath: "/demos/docs_dynamics_comp.wav",
+        sampleRate: 44100,
+        channels: 2,
+        bits: 16,
+        durationSec: 2.95,
+        sizeKb: 508.2,
+    },
+    docs_denoise_compare: {
+        id: "docs_denoise_compare",
+        title: "Spectral Denoiser A/B: Noisy vs Wiener Cleaned (+13.9 dB SNR)",
+        subtitle: "First half: melody buried in white noise (14.8 dB SNR). Second half: Wiener SpectralDenoiser (28.6 dB SNR).",
+        wavPath: "/demos/docs_denoise_compare.wav",
+        sampleRate: 44100,
+        channels: 2,
+        bits: 16,
+        durationSec: 2.55,
+        sizeKb: 439.3,
+    },
+    mix_pcm16: {
+        id: "mix_pcm16",
+        title: "3-Track AudioMixer Bounce (16-bit PCM WAV)",
+        subtitle: "Stereo bounce encoded with saveWav() and compared against WAV Float32, Sun AU, FLAC, and .upaud",
+        wavPath: "/examples/06_codecs_and_mixer/mix_pcm16.wav",
+        sampleRate: 44100,
+        channels: 2,
+        bits: 16,
+        durationSec: 1.1,
+        sizeKb: 189.5,
+    },
+}
+
+export func DocAudioPreview({ demoId, caption }) {
+    const [activeId, setActiveId] = useState(null)
+    let clip = EXTRA_DOC_CLIPS[demoId] || null
+    if !clip {
+        for i in range(len(AUDIO_DEMOS)) {
+            if AUDIO_DEMOS[i].id === demoId {
+                clip = AUDIO_DEMOS[i]
+                break
+            }
+        }
+    }
+    if !clip {
+        clip = AUDIO_DEMOS[0]
+    }
+    return <div className="doc-audio-preview">
+        <WaveformAudioPlayer demo={clip} activeId={activeId} onActivate={setActiveId} compact={false} />
+        {caption && <p className="doc-audio-caption">{caption}</p>}
+    </div>
+}
+
+export func DocOutputPanel({ title, output, badge }) {
+    const text = String(output || "").trim()
+    if !text { return null }
+    return <div className="doc-output-panel" role="region" aria-label={title || "Verified execution output"}>
+        <div className="doc-output-bar">
+            <span className="doc-output-label">
+                <i className="ri-terminal-box-line" aria-hidden="true" />
+                <span>{title || "Verified up.audio Output (stdout)"}</span>
+            </span>
+            <div className="doc-output-actions">
+                {badge && <span className="doc-output-badge">{badge}</span>}
+                <CopyButton text={text} className="code-action-btn" showText={true} label="Copy" copiedLabel="Copied" />
+            </div>
+        </div>
+        <pre className="doc-output-pre"><code>{text}</code></pre>
+    </div>
+}
+
+export func DocRelatedLinks({ slugs, chapters, navigate }) {
+    if !slugs || slugs.length === 0 { return null }
+    const items = []
+    for i in range(len(slugs)) {
+        const target = slugs[i]
+        for j in range(len(chapters)) {
+            if chapters[j].slug === target {
+                items.push(chapters[j])
+                break
+            }
+        }
+    }
+    if items.length === 0 { return null }
+    return <nav className="doc-related-grid" aria-label="Related documentation chapters">
+        {items.map((ch) => (
+            <button
+                key={ch.slug}
+                type="button"
+                className="doc-related-card"
+                onClick={() => navigate && navigate("/docs/" + ch.slug)}
+            >
+                <span className="doc-related-group">{ch.group}</span>
+                <span className="doc-related-title">{ch.title}</span>
+                <span className="doc-related-sub">{ch.subtitle}</span>
+                <span className="doc-related-go">
+                    <span>Read guide</span>
+                    <i className="ri-arrow-right-line" aria-hidden="true" />
+                </span>
+            </button>
+        ))}
+    </nav>
+}

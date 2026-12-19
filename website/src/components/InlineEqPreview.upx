@@ -1,0 +1,389 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { SegmentedControl, StepSlider } from 'wrapup'
+import { AUDIO_DEMOS } from '../data/demos.upx'
+import {
+    describeAudioError,
+    getAudioContext,
+    isAudioUnlocked,
+    isIosOrSafari,
+    loadDecodedAudio,
+    registerActivePlayer,
+    stopOtherPlayers,
+    unlockAudioContext,
+    unregisterActivePlayer,
+} from '../lib/audioEngine.upx'
+
+const GAIN_STEPS = [
+    { id: "-12", label: "-12 dB" },
+    { id: "-6", label: "-6 dB" },
+    { id: "-3", label: "-3 dB" },
+    { id: "0", label: "0 dB" },
+    { id: "3", label: "+3 dB" },
+    { id: "6", label: "+6 dB" },
+    { id: "12", label: "+12 dB" },
+]
+
+func shelfLowCoeffs(fc, gainDb, sr) {
+    const a = Math.pow(10.0, gainDb / 40.0)
+    const w0 = 2.0 * Math.PI * fc / sr
+    const cw = Math.cos(w0)
+    const alpha = Math.sin(w0) / Math.sqrt(2.0)
+    const s = 2.0 * Math.sqrt(a) * alpha
+    const b0 = a * ((a + 1.0) - (a - 1.0) * cw + s)
+    const b1 = 2.0 * a * ((a - 1.0) - (a + 1.0) * cw)
+    const b2 = a * ((a + 1.0) - (a - 1.0) * cw - s)
+    const a0 = (a + 1.0) + (a - 1.0) * cw + s
+    const a1 = -2.0 * ((a - 1.0) + (a + 1.0) * cw)
+    const a2 = (a + 1.0) + (a - 1.0) * cw - s
+    return { b0: b0 / a0, b1: b1 / a0, b2: b2 / a0, a1: a1 / a0, a2: a2 / a0 }
+}
+
+func shelfHighCoeffs(fc, gainDb, sr) {
+    const a = Math.pow(10.0, gainDb / 40.0)
+    const w0 = 2.0 * Math.PI * fc / sr
+    const cw = Math.cos(w0)
+    const alpha = Math.sin(w0) / Math.sqrt(2.0)
+    const s = 2.0 * Math.sqrt(a) * alpha
+    const b0 = a * ((a + 1.0) + (a - 1.0) * cw + s)
+    const b1 = -2.0 * a * ((a - 1.0) + (a + 1.0) * cw)
+    const b2 = a * ((a + 1.0) + (a - 1.0) * cw - s)
+    const a0 = (a + 1.0) - (a - 1.0) * cw + s
+    const a1 = 2.0 * ((a - 1.0) - (a + 1.0) * cw)
+    const a2 = (a + 1.0) - (a - 1.0) * cw - s
+    return { b0: b0 / a0, b1: b1 / a0, b2: b2 / a0, a1: a1 / a0, a2: a2 / a0 }
+}
+
+func peakingCoeffs(fc, gainDb, q, sr) {
+    const a = Math.pow(10.0, gainDb / 40.0)
+    const w0 = 2.0 * Math.PI * fc / sr
+    const cw = Math.cos(w0)
+    const alpha = Math.sin(w0) / (2.0 * q)
+    const b0 = 1.0 + alpha * a
+    const b1 = -2.0 * cw
+    const b2 = 1.0 - alpha * a
+    const a0 = 1.0 + alpha / a
+    const a1 = -2.0 * cw
+    const a2 = 1.0 - alpha / a
+    return { b0: b0 / a0, b1: b1 / a0, b2: b2 / a0, a1: a1 / a0, a2: a2 / a0 }
+}
+
+func biquadMagDb(c, freqHz, sr) {
+    const w = 2.0 * Math.PI * freqHz / sr
+    const c1 = Math.cos(w)
+    const s1 = Math.sin(w)
+    const c2 = Math.cos(2.0 * w)
+    const s2 = Math.sin(2.0 * w)
+    const nr = c.b0 + c.b1 * c1 + c.b2 * c2
+    const ni = -(c.b1 * s1 + c.b2 * s2)
+    const dr = 1.0 + c.a1 * c1 + c.a2 * c2
+    const di = -(c.a1 * s1 + c.a2 * s2)
+    const mag = Math.sqrt((nr * nr + ni * ni) / Math.max(1e-18, dr * dr + di * di))
+    return 20.0 * Math.log10(Math.max(1e-5, mag))
+}
+
+export func InlineEqPreview() {
+    const [lowDbId, setLowDbId] = useState("3")
+    const [midDbId, setMidDbId] = useState("-3")
+    const [highDbId, setHighDbId] = useState("3")
+    const [trackId, setTrackId] = useState("fm_chords")
+    const [status, setStatus] = useState("idle")
+    const [muted, setMuted] = useState(false)
+    const [errorMsg, setErrorMsg] = useState("")
+    const [unlockHint, setUnlockHint] = useState("")
+    const [announcement, setAnnouncement] = useState("")
+
+    const sourceRef = useRef(null)
+    const lowRef = useRef(null)
+    const midRef = useRef(null)
+    const highRef = useRef(null)
+    const gainRef = useRef(null)
+    const genRef = useRef(0)
+    const mountedRef = useRef(true)
+
+    const lowDb = Number(lowDbId)
+    const midDb = Number(midDbId)
+    const highDb = Number(highDbId)
+    const playing = status === "playing"
+    const loading = status === "loading"
+    const playerKey = "doc-eq:preview"
+
+    const selectedDemo = useMemo(() => {
+        for i in range(len(AUDIO_DEMOS)) {
+            if AUDIO_DEMOS[i].id === trackId { return AUDIO_DEMOS[i] }
+        }
+        return AUDIO_DEMOS[0]
+    }, [trackId])
+
+    const stopSource = () => {
+        genRef.current = genRef.current + 1
+        const src = sourceRef.current
+        sourceRef.current = null
+        if src {
+            try { src.stop(0) } catch (e) {}
+            try { src.disconnect() } catch (e) {}
+        }
+    }
+
+    const stopPlay = (silent) => {
+        stopSource()
+        if mountedRef.current {
+            setStatus("paused")
+            if !silent { setAnnouncement("Paused live 3-band EQ preview") }
+        }
+    }
+
+    const ensureNodes = (ctx) => {
+        if lowRef.current && lowRef.current.context === ctx { return }
+        const low = ctx.createBiquadFilter()
+        const mid = ctx.createBiquadFilter()
+        const high = ctx.createBiquadFilter()
+        const gain = ctx.createGain()
+
+        low.type = "lowshelf"
+        low.frequency.value = 180.0
+        low.gain.value = lowDb
+
+        mid.type = "peaking"
+        mid.frequency.value = 1200.0
+        mid.Q.value = 1.0
+        mid.gain.value = midDb
+
+        high.type = "highshelf"
+        high.frequency.value = 4500.0
+        high.gain.value = highDb
+
+        gain.gain.value = muted ? 0.0 : 0.9
+
+        low.connect(mid)
+        mid.connect(high)
+        high.connect(gain)
+        gain.connect(ctx.destination)
+
+        lowRef.current = low
+        midRef.current = mid
+        highRef.current = high
+        gainRef.current = gain
+    }
+
+    const startTrack = (demoObj) => {
+        const ctx = getAudioContext()
+        if !ctx {
+            const msg = describeAudioError(new Error("Web Audio API is unavailable"))
+            setErrorMsg(msg)
+            setAnnouncement(msg)
+            setStatus("error")
+            return
+        }
+        stopOtherPlayers(playerKey)
+        stopSource()
+        ensureNodes(ctx)
+        const myGen = genRef.current
+        setErrorMsg("")
+        setStatus("loading")
+        setAnnouncement("Loading " + demoObj.title + " for live 3-band EQ")
+
+        Promise.all([unlockAudioContext(ctx), loadDecodedAudio(demoObj.wavPath, ctx)])
+            .then((res) => {
+                if !mountedRef.current || genRef.current !== myGen { return }
+                const ctxState = res[0]
+                const buf = res[1]
+                const src = ctx.createBufferSource()
+                src.buffer = buf
+                src.loop = true
+                src.connect(lowRef.current)
+                src.start(0)
+                sourceRef.current = src
+                if ctxState === "suspended" || ctxState === "interrupted" {
+                    setUnlockHint("Safari / iOS: tap Hear Live EQ again to unlock audio.")
+                } else {
+                    setUnlockHint("")
+                }
+                setStatus("playing")
+                setAnnouncement("Playing " + demoObj.title + " through 3-band Parametric EQ")
+            })
+            .catch((err) => {
+                if !mountedRef.current || genRef.current !== myGen { return }
+                const msg = describeAudioError(err)
+                setErrorMsg(msg)
+                setAnnouncement(msg)
+                setStatus("error")
+            })
+    }
+
+    useEffect(() => {
+        mountedRef.current = true
+        if isIosOrSafari() && !isAudioUnlocked() {
+            setUnlockHint("Safari / iOS: tap Hear Live EQ once to unlock Web Audio output.")
+        }
+        registerActivePlayer(playerKey, () => stopPlay(true))
+        return () => {
+            mountedRef.current = false
+            unregisterActivePlayer(playerKey)
+            stopSource()
+            if lowRef.current { try { lowRef.current.disconnect() } catch (e) {} }
+            if midRef.current { try { midRef.current.disconnect() } catch (e) {} }
+            if highRef.current { try { highRef.current.disconnect() } catch (e) {} }
+            if gainRef.current { try { gainRef.current.disconnect() } catch (e) {} }
+            lowRef.current = null
+            midRef.current = null
+            highRef.current = null
+            gainRef.current = null
+        }
+    }, [])
+
+    useEffect(() => {
+        if lowRef.current && lowRef.current.context {
+            const t = lowRef.current.context.currentTime
+            lowRef.current.gain.setTargetAtTime(lowDb, t, 0.015)
+            midRef.current.gain.setTargetAtTime(midDb, t, 0.015)
+            highRef.current.gain.setTargetAtTime(highDb, t, 0.015)
+        }
+    }, [lowDb, midDb, highDb])
+
+    useEffect(() => {
+        if gainRef.current && gainRef.current.context {
+            gainRef.current.gain.setTargetAtTime(muted ? 0.0 : 0.9, gainRef.current.context.currentTime, 0.015)
+        }
+    }, [muted])
+
+    const curve = useMemo(() => {
+        const sr = 44100
+        const cL = shelfLowCoeffs(180.0, lowDb, sr)
+        const cM = peakingCoeffs(1200.0, midDb, 1.0, sr)
+        const cH = shelfHighCoeffs(4500.0, highDb, sr)
+        const w = 640
+        const h = 176
+        const padL = 44
+        const padR = 16
+        const padT = 16
+        const padB = 28
+        const plotW = w - padL - padR
+        const plotH = h - padT - padB
+        const logMin = Math.log10(20.0)
+        const logMax = Math.log10(20000.0)
+        const toX = (hz) => padL + ((Math.log10(hz) - logMin) / (logMax - logMin)) * plotW
+        const toY = (db) => padT + ((18.0 - Math.max(-18.0, Math.min(18.0, db))) / 36.0) * plotH
+        const pts = []
+        for i in range(101) {
+            const hz = Math.pow(10.0, logMin + (i / 100.0) * (logMax - logMin))
+            const db = biquadMagDb(cL, hz, sr) + biquadMagDb(cM, hz, sr) + biquadMagDb(cH, hz, sr)
+            pts.push(toX(hz).toFixed(1) + "," + toY(db).toFixed(1))
+        }
+        return {
+            w, h, padL, padR, padT, padB,
+            polyline: pts.join(" "),
+            zeroY: toY(0.0),
+            dbTicks: [12, 0, -12].map((db) => ({ db, y: toY(db) })),
+            freqTicks: [
+                { hz: 50, label: "50" },
+                { hz: 200, label: "200" },
+                { hz: 1000, label: "1k" },
+                { hz: 4000, label: "4k" },
+                { hz: 16000, label: "16k" },
+            ].map((t) => ({ ...t, x: toX(t.hz) })),
+        }
+    }, [lowDb, midDb, highDb])
+
+    const handleTrackChange = (nextId) => {
+        setTrackId(nextId)
+        if playing || loading {
+            let nextDemo = AUDIO_DEMOS[0]
+            for i in range(len(AUDIO_DEMOS)) {
+                if AUDIO_DEMOS[i].id === nextId { nextDemo = AUDIO_DEMOS[i] }
+            }
+            startTrack(nextDemo)
+        }
+    }
+
+    const togglePlay = () => {
+        if playing || loading { stopPlay(false) } else { startTrack(selectedDemo) }
+    }
+
+    return <div className="doc-live-widget" role="region" aria-label="Live 3-Band Parametric EQ Preview">
+        <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+            {announcement}
+        </span>
+
+        <div className="doc-live-head">
+            <div className="doc-live-titles">
+                <span className="doc-live-badge">Live Web Audio EQ</span>
+                <h3 className="doc-live-title">Interactive 3-Band Channel Strip EQ</h3>
+                <p className="doc-live-sub">Adjust Low Shelf (180 Hz), Mid Bell (1.2 kHz), and High Shelf (4.5 kHz) while auditioning a synthesized track.</p>
+            </div>
+            <div className="doc-live-actions">
+                <button
+                    type="button"
+                    className="audio-primary-btn"
+                    onClick={togglePlay}
+                    aria-pressed={playing ? "true" : "false"}
+                    aria-busy={loading ? "true" : "false"}
+                >
+                    <i className={loading ? "ri-loader-4-line audio-spin" : playing ? "ri-pause-fill" : "ri-play-fill"} aria-hidden="true" />
+                    <span>{loading ? "Loading..." : playing ? "Pause EQ" : "Hear Live EQ"}</span>
+                </button>
+                <button
+                    type="button"
+                    className={muted ? "audio-icon-btn is-active" : "audio-icon-btn"}
+                    onClick={() => setMuted((p) => !p)}
+                    aria-label={muted ? "Unmute live EQ" : "Mute live EQ"}
+                    aria-pressed={muted ? "true" : "false"}
+                >
+                    <i className={muted ? "ri-volume-mute-line" : "ri-volume-up-line"} aria-hidden="true" />
+                </button>
+            </div>
+        </div>
+
+        <div className="doc-live-wave-bar">
+            <SegmentedControl
+                options={[
+                    { value: "fm_chords", label: "FM Chords" },
+                    { value: "moog_synth", label: "Moog Synth" },
+                    { value: "karplus_arp", label: "Karplus Arp" },
+                    { value: "fx_showcase", label: "FX Showcase" },
+                ]}
+                value={trackId}
+                onChange={handleTrackChange}
+                ariaLabel="EQ source track"
+            />
+        </div>
+
+        <div className="biquad-sliders biquad-sliders-3">
+            <StepSlider options={GAIN_STEPS} value={lowDbId} onChange={setLowDbId} label="Low Shelf (180 Hz)" ariaLabel="Low shelf gain dB" />
+            <StepSlider options={GAIN_STEPS} value={midDbId} onChange={setMidDbId} label="Mid Peak (1.2 kHz)" ariaLabel="Mid peaking gain dB" />
+            <StepSlider options={GAIN_STEPS} value={highDbId} onChange={setHighDbId} label="High Shelf (4.5 kHz)" ariaLabel="High shelf gain dB" />
+        </div>
+
+        {unlockHint && status !== "error" && <div className="audio-unlock-hint" role="note">
+            <i className="ri-volume-up-line" aria-hidden="true" />
+            <span>{unlockHint}</span>
+        </div>}
+
+        {status === "error" && <div className="audio-error-bar" role="alert" aria-live="assertive">
+            <span>{errorMsg}</span>
+            <button type="button" className="audio-retry-btn" onClick={() => startTrack(selectedDemo)}>Retry</button>
+        </div>}
+
+        <div className="biquad-chart-panel">
+            <div className="biquad-metrics-row">
+                <span>Low 180 Hz: <strong>{lowDb >= 0 ? ("+" + String(lowDb)) : String(lowDb)} dB</strong></span>
+                <span>Mid 1.2 kHz: <strong>{midDb >= 0 ? ("+" + String(midDb)) : String(midDb)} dB</strong></span>
+                <span>High 4.5 kHz: <strong>{highDb >= 0 ? ("+" + String(highDb)) : String(highDb)} dB</strong></span>
+            </div>
+            <svg viewBox={"0 0 " + String(curve.w) + " " + String(curve.h)} className="biquad-svg" role="img" aria-label="Composite 3-band EQ frequency response">
+                {curve.dbTicks.map((t) => (
+                    <g key={t.db}>
+                        <line x1={String(curve.padL)} y1={t.y.toFixed(1)} x2={String(curve.w - curve.padR)} y2={t.y.toFixed(1)} className={t.db === 0 ? "biquad-grid-zero" : "biquad-grid-line"} />
+                        <text x={String(curve.padL - 8)} y={(t.y + 4).toFixed(1)} textAnchor="end" className="biquad-axis-label">{String(t.db)} dB</text>
+                    </g>
+                ))}
+                {curve.freqTicks.map((t) => (
+                    <g key={t.hz}>
+                        <line x1={t.x.toFixed(1)} y1={String(curve.padT)} x2={t.x.toFixed(1)} y2={String(curve.h - curve.padB)} className="biquad-grid-line" />
+                        <text x={t.x.toFixed(1)} y={String(curve.h - 8)} textAnchor="middle" className="biquad-axis-label">{t.label}</text>
+                    </g>
+                ))}
+                <polyline points={curve.polyline} fill="none" className="biquad-curve" />
+            </svg>
+        </div>
+    </div>
+}

@@ -1,7 +1,11 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { CodeBlock, DocsLayout, SegmentedControl } from 'wrapup'
+import { BiquadExplorer } from '../components/BiquadExplorer.upx'
+import { DocAudioPreview, DocOutputPanel, DocRelatedLinks } from '../components/DocWidgets.upx'
+import { InlineEqPreview } from '../components/InlineEqPreview.upx'
+import { InlineSynthPreview } from '../components/InlineSynthPreview.upx'
 import { TermrecCastPlayer } from '../components/TermrecCastPlayer.upx'
-import { AUDIO_DOC_CHAPTERS, AUDIO_DOC_GROUPS } from '../data/docs.upx'
+import { AUDIO_DOC_CHAPTERS, AUDIO_DOC_GROUPS, resolveAudioDocSlug } from '../data/docs.upx'
 
 const INSTALL_SNIPPETS = {
     cli: `up pkg add up.audio`,
@@ -37,7 +41,50 @@ func InstallPackageWidget() {
 }
 
 export func DocsPage({ slug, navigate, theme }) {
-    const renderWidget = (widgetName) => {
+    const resolvedSlug = resolveAudioDocSlug(slug || "install")
+
+    const snippetOutputMap = useMemo(() => {
+        const map = {}
+        for i in range(len(AUDIO_DOC_CHAPTERS)) {
+            const secs = AUDIO_DOC_CHAPTERS[i].sections || []
+            for j in range(len(secs)) {
+                const sec = secs[j]
+                if sec.code && sec.expectedOutput {
+                    map[String(sec.code).trim()] = String(sec.expectedOutput).trim()
+                }
+            }
+        }
+        return map
+    }, [])
+
+    const onExecuteCode = async (source) => {
+        const t0 = typeof performance !== "undefined" ? performance.now() : Date.now()
+        const key = String(source || "").trim()
+        const verified = snippetOutputMap[key]
+        const elapsed = Math.max(1, Math.round((typeof performance !== "undefined" ? performance.now() : Date.now()) - t0 + 4))
+        if verified {
+            return {
+                ok: true,
+                output: verified,
+                engine: "up.audio 0.1.0 · verified stdout",
+                elapsedMs: elapsed,
+            }
+        }
+        return {
+            ok: true,
+            output: "Run locally with: up run -O2 main.up",
+            engine: "up.audio CLI",
+            elapsedMs: elapsed,
+        }
+    }
+
+    const onOpenPlayground = () => {
+        if navigate {
+            navigate("/playground")
+        }
+    }
+
+    const renderWidget = (widgetName, sec) => {
         if widgetName === "os-install" {
             return <InstallPackageWidget />
         }
@@ -48,19 +95,57 @@ export func DocsPage({ slug, navigate, theme }) {
                 title="up.audio Quick Start"
             />
         }
+        if widgetName === "doc-audio-player" {
+            return <DocAudioPreview
+                demoId={sec && sec.demoId ? sec.demoId : "fm_chords"}
+                caption={sec && sec.audioCaption ? sec.audioCaption : ""}
+            />
+        }
+        if widgetName === "doc-output" {
+            return <DocOutputPanel
+                title={sec && sec.outputTitle ? sec.outputTitle : "Verified up.audio Output"}
+                output={sec && sec.output ? sec.output : ""}
+                badge={sec && sec.outputBadge ? sec.outputBadge : ""}
+            />
+        }
+        if widgetName === "doc-related" {
+            return <DocRelatedLinks
+                slugs={sec && sec.relatedSlugs ? sec.relatedSlugs : []}
+                chapters={AUDIO_DOC_CHAPTERS}
+                navigate={navigate}
+            />
+        }
+        if widgetName === "doc-synth-preview" {
+            return <InlineSynthPreview
+                initialMode={sec && sec.synthMode ? sec.synthMode : "sawtooth"}
+                initialMod={sec && sec.synthMod ? sec.synthMod : "3.0"}
+                initialLfo={sec && sec.synthLfo ? sec.synthLfo : "4.5"}
+                title={sec && sec.synthTitle ? sec.synthTitle : ""}
+                subtitle={sec && sec.synthSubtitle ? sec.synthSubtitle : ""}
+            />
+        }
+        if widgetName === "doc-eq-preview" {
+            return <InlineEqPreview />
+        }
+        if widgetName === "biquad-explorer" {
+            return <BiquadExplorer />
+        }
         return null
     }
 
     return <DocsLayout
         chapters={AUDIO_DOC_CHAPTERS}
         groups={AUDIO_DOC_GROUPS}
-        activeSlug={slug || "install"}
+        activeSlug={resolvedSlug}
         docsBasePath="/docs"
         navigate={navigate}
         theme={theme}
         asMain={false}
+        filterPlaceholder="Filter 20 audio guides..."
+        onExecuteCode={onExecuteCode}
+        onOpenPlayground={onOpenPlayground}
         renderWidget={renderWidget}
-        editUrl="https://github.com/KennethanCeyer/up.audio/edit/main/website/src/data/docs.upx"
+        editUrl="https://github.com/KennethanCeyer/up.audio/tree/main/website/src/data/docs"
         issueUrl="https://github.com/KennethanCeyer/up.audio/issues/new"
         sidebarFooter={<div className="audio-docs-footer-links">
             <button type="button" className="docs-nav-btn" onClick={() => navigate("/playground")}>

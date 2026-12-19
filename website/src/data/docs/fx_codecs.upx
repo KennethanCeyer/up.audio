@@ -1,0 +1,370 @@
+// Group 5: Dynamics, Effects & Codecs (Dynamics, Time-Based Effects, Codecs & Metadata, Streaming & Ring Buffers)
+
+export const DOCS_FX_CODECS = [
+  {
+    slug: "dynamics",
+    group: "Dynamics, Effects & Codecs",
+    title: "Dynamics (Compressor, Limiter, Noise Gate)",
+    subtitle: "Lookahead & sidechain Compressor, 3-band MultibandCompressor, True-Peak Limiter, NoiseGate, and DeEsser",
+    description: "Control dynamic range, tame harsh transients, duck music under voiceover with sidechain compression, silence room floor with NoiseGate, and prevent digital clipping with lookahead limiting.",
+    sections: [
+      {
+        id: "time-vs-freq",
+        heading: "Intuition: Dynamic Envelope Shaping vs Spectral Side-Effects",
+        body: "Unlike static EQ, dynamics processors continuously adjust gain over time in response to the signal's instantaneous peak or RMS envelope. A compressor turns down loud peaks above thresholdDb; a limiter enforces a hard ceiling; a noise gate attenuates quiet passages below thresholdDb.",
+        paragraphs: [
+          "In the time domain, attackMs determines how much initial transient punch passes through before gain reduction engages (1–5 ms catches snare peaks tightly; 15–30 ms lets drum snap breathe), while releaseMs controls how smoothly gain recovers between notes.",
+          "In the frequency domain, ultra-fast attack/release times (< 2 ms) can follow individual low-frequency waveform cycles and add harmonic distortion — which is why Compressor and Limiter support smooth kneeDb, lookaheadMs, and optional RMS detection.",
+        ],
+        demo: {
+          dark: "/demos/docs_dynamics_wave_dark.svg",
+          light: "/demos/docs_dynamics_wave_light.svg",
+          alt: "Waveform comparing dry high-crest hits against 5:1 Compressor + -1 dBFS Limiter",
+          caption: "Left half: raw dynamic sawtooth hits with high crest factor. Right half: evened out by Compressor(-18 dB, 5:1) + Limiter(-1.0 dBFS).",
+        },
+      },
+      {
+        id: "dynamics-audio-ab",
+        heading: "Audition Dry vs Compressed & Limited A/B",
+        body: "Hear the exact A/B waveform shown above: notice how the quiet second hit rises forward in level while loud peaks remain tightly controlled below -1 dBFS.",
+        widget: "doc-audio-player",
+        demoId: "docs_dynamics_comp",
+      },
+      {
+        id: "dynamics-parameters",
+        heading: "Studio Dynamics Processors & Safe Operating Ranges",
+        table: {
+          headers: ["Processor", "Key Controls", "Music / Speech / Broadcast Use"],
+          rows: [
+            ["Compressor", "thresholdDb, ratio, kneeDb, attackMs, releaseMs, makeupDb, lookaheadMs", "Vocal leveling (3:1–4:1), mix bus glue (2:1, 15 ms attack), podcast voiceover ducking via processSidechain()"],
+            ["MultibandCompressor", "lowFreq, highFreq, low/mid/high thresholds, ratio", "Independent bass punch, vocal mid stability, and cymbal control without full-mix pumping"],
+            ["Limiter / fxSoftLimiter", "ceilingDb (-1.0 to -0.3), lookaheadMs, releaseMs / kneeDb", "Final mastering brickwall ceiling or warm tanh soft clipping"],
+            ["NoiseGate", "thresholdDb (-45..-30), rangeDb, attackMs, holdMs, releaseMs", "Silences mic bleed, guitar amp hum, and breath noise between speech phrases"],
+            ["DeEsser", "freqHz (5500..8000), q, thresholdDb, ratio", "Tames harsh 's'/'t'/'sh' vocal sibilance without dulling the entire treble band"],
+          ],
+        },
+        codeTitle: "dynamics_chain.up",
+        codeLang: "up",
+        runnable: true,
+        code: `import { AdsrEnvelope, Compressor, DeEsser, Limiter, MultibandCompressor, NoiseGate, oscSaw } from up.audio
+
+func main() {
+    sr = 44100
+    env = AdsrEnvelope(0.005, 0.12, 0.25, 0.08)
+    loud = env.apply(oscSaw(146.83, 0.35, sr, 0.92))
+    quiet = env.apply(oscSaw(220.0, 0.35, sr, 0.35))
+    raw = loud.concat(quiet).toStereo(0.0)
+
+    gated = NoiseGate(-50.0, -40.0, 2.0, 25.0, 80.0).process(raw)
+    comp = Compressor(-18.0, 4.0, 6.0, 6.0, 100.0, 4.0, 2.0, false).process(gated)
+    deEss = DeEsser(6500.0, 2.0, -22.0, 4.0).process(comp)
+    mb = MultibandCompressor(200.0, 3000.0, -20.0, -18.0, -16.0, 3.0).process(deEss)
+    master = Limiter(-1.0, 3.0, 60.0).process(mb)
+
+    print("raw peak:", formatFloat(raw.peak(), 3), "rmsDb:", formatFloat(raw.rmsDb(), 2))
+    print("master peak:", formatFloat(master.peak(), 3), "rmsDb:", formatFloat(master.rmsDb(), 2))
+}`,
+        expectedOutput: `raw peak: 0.638 rmsDb: -18.29
+master peak: 0.507 rmsDb: -25.05`,
+      },
+      {
+        id: "dynamics-output",
+        heading: "Verified Execution Output",
+        widget: "doc-output",
+        outputTitle: "up run dynamics_chain.up",
+        output: `raw peak: 0.638 rmsDb: -18.29
+master peak: 0.507 rmsDb: -25.05`,
+      },
+      {
+        id: "pitfalls",
+        heading: "Common Pitfalls & Prevention",
+        bullets: [
+          "Over-compression ('pumping' & ear fatigue): High ratios (> 8:1) combined with deep thresholds and fast release suck background noise up loudly between syllables. Start gentle (3:1, 3–6 dB gain reduction) and verify with loudness metrics.",
+          "Chattering NoiseGate: Setting threshold too close to speech level chops off soft word endings. Use at least holdMs = 30–60 ms and releaseMs = 80–150 ms with rangeDb = -24 to -40 dB instead of hard -inf silence.",
+          "Forgetting makeup gain or final limiting: Always place Limiter(-1.0) or normalizeLufs(-14.0, -1.0) last in the chain after makeup gain.",
+        ],
+      },
+      {
+        id: "related",
+        heading: "Related Documentation",
+        widget: "doc-related",
+        relatedSlugs: ["loudness-lufs", "equalization", "time-effects", "spectral-restoration"],
+      },
+    ],
+  },
+  {
+    slug: "time-effects",
+    group: "Dynamics, Effects & Codecs",
+    title: "Time-Based Effects (Delay, Reverb, Chorus)",
+    subtitle: "Echo & tape delay, quadrature chorus, flanger, phaser, Schroeder & FDN reverb, convolution reverb, and AudioMixer",
+    description: "Add acoustic space, rhythmic echo, and lush stereo width using delay lines, modulated chorus/flanger/phaser, Schroeder & FDN algorithmic reverbs, ConvolutionReverb, and multi-track AudioMixer.",
+    sections: [
+      {
+        id: "time-vs-freq",
+        heading: "Intuition: Delay Time Regimes (Comb → Chorus → Echo → Reverb)",
+        body: "Almost every time-based studio effect is built from the exact same primitive — a fractional delay line with feedback — whose perceptual effect changes completely across three millisecond regimes.",
+        paragraphs: [
+          "From 0.5 to 8 ms (Flanger / Phaser): Mixing a very short delayed copy creates sweeping notches and peaks in the frequency domain (a comb filter), producing metallic jet-plane sweeps. From 8 to 30 ms (Chorus / Doubling): Slight LFO delay modulation creates subtle pitch detuning (Doppler shift) that sounds like multiple instruments playing in unison.",
+          "Above 40 ms (Delay / Echo): The ear perceives distinct rhythmic repeats (fxDelay, fxTapeDelay). Combining dense networks of mutually prime delay lines with all-pass diffusion and high-frequency damping creates natural room decay — implemented in up.audio via Schroeder fxReverb(), 8-line Feedback Delay Network FdnReverb, and real room-IR ConvolutionReverb.",
+        ],
+        demo: {
+          dark: "/examples/04_studio_fx_chain/waveform_dark.svg",
+          light: "/examples/04_studio_fx_chain/waveform_light.svg",
+          alt: "Dry PolyBLEP pad vs EQ + Flanger + Reverb + Soft Limiter wet chain waveform",
+          caption: "First half: dry sawtooth chord pad. Second half: 3-band EQ, stereo flanger, Schroeder reverb tail, and soft limiter.",
+        },
+      },
+      {
+        id: "fx-audio-ab",
+        heading: "Audition Dry vs Wet Studio FX Chain",
+        body: "Listen to the exact Dry vs Wet showcase rendered by up.audio — hear the dry PolyBLEP chord followed by the stereo-widened flanger and lush reverb tail.",
+        widget: "doc-audio-player",
+        demoId: "fx_showcase",
+      },
+      {
+        id: "fx-code",
+        heading: "Chaining Modulation, Delay, FDN Reverb & Multi-Track AudioMixer",
+        body: "Route stems into AudioMixer with per-track gain, stereo pan, and start time, then apply stereo chorus, warm tape delay, FdnReverb, M/S stereo widening, and soft limiting.",
+        codeTitle: "time_fx_mixer.up",
+        codeLang: "up",
+        runnable: true,
+        code: `import { AudioMixer, FdnReverb, fxChorus, fxSoftLimiter, fxStereoWidener, fxTapeDelay, karplusStrong } from up.audio
+
+func main() {
+    sr = 44100
+    mix = AudioMixer(sr)
+    mix.addTrack(karplusStrong(220.0, 0.9, sr, 0.996, 11), 0.75, -0.45, 0.0)
+    mix.addTrack(karplusStrong(277.18, 0.9, sr, 0.996, 22), 0.75, 0.0, 0.18)
+    mix.addTrack(karplusStrong(329.63, 0.9, sr, 0.996, 33), 0.75, 0.45, 0.36)
+
+    dry = mix.render()
+    chor = fxChorus(dry, 1.1, 3.0, 0.30)
+    echo = fxTapeDelay(chor, 240.0, 0.38, 3200.0, 1.3, 0.28)
+    verb = FdnReverb(0.76, 0.35, 0.30).process(echo)
+    wide = fxSoftLimiter(fxStereoWidener(verb, 1.25), -0.5, 3.0)
+
+    print("channels:", wide.channels, "duration:", formatFloat(wide.duration(), 2), "s")
+    print("dry rmsDb:", formatFloat(dry.rmsDb(), 2), "wet peak:", formatFloat(wide.peak(), 3))
+}`,
+        expectedOutput: `channels: 2 duration: 1.26 s
+dry rmsDb: -20.03 wet peak: 0.324`,
+      },
+      {
+        id: "fx-output",
+        heading: "Verified Execution Output",
+        widget: "doc-output",
+        outputTitle: "up run time_fx_mixer.up",
+        output: `channels: 2 duration: 1.26 s
+dry rmsDb: -20.03 wet peak: 0.324`,
+      },
+      {
+        id: "pitfalls",
+        heading: "Common Pitfalls & Prevention",
+        bullets: [
+          "Runaway feedback explosion: Delay or flanger feedback >= 1.0 grows exponentially to infinity. up.audio clamps feedback safely (e.g., <= 0.92), and musical echoes typically sit between 0.25 and 0.65.",
+          "Muddy reverb low-end: Sending sub-bass (< 120 Hz) into long reverbs clouds the entire mix. Highpass the signal or EQ out sub-bass before heavy reverb.",
+          "Mono collapse from excessive stereo widening: Pushing fxStereoWidener(width > 1.8) creates severe phase cancellation when played on phone speakers. Always check .toMono().rmsDb() after widening.",
+        ],
+      },
+      {
+        id: "related",
+        heading: "Related Documentation",
+        widget: "doc-related",
+        relatedSlugs: ["dynamics", "fir-convolution", "synthesis", "streaming"],
+      },
+    ],
+  },
+  {
+    slug: "codecs",
+    group: "Dynamics, Effects & Codecs",
+    title: "Audio Codecs & Metadata (WAV, FLAC, OGG, MP3)",
+    subtitle: "RIFF WAV/RF64/BWF, RFC 9639 FLAC (MD5, 24-bit, Mid-Side, LPC), OGG Vorbis, AIFF/AU, .upaud, ID3v2 & VorbisComment",
+    description: "Encode, decode, and tag audio natively in pure up across WAV (8/16/24/F32/RF64/BWF), RFC 9639 FLAC with verified MD5 checksums, RFC 3533 OGG Vorbis, AIFF, Sun/NeXT AU, lossless .upaud, and ID3v2/VorbisComment metadata.",
+    sections: [
+      {
+        id: "codec-matrix",
+        heading: "Supported Formats, Bit Depths & Metadata Matrix",
+        body: "All codecs are implemented natively in pure up with zero external shared libraries (no libsndfile, libFLAC, or libvorbis required) and hardened against malformed/truncated chunk headers.",
+        table: {
+          headers: ["Format / Container", "Direction & Precision", "Metadata & Integrity Features"],
+          rows: [
+            ["RIFF WAV / RF64 / BWF", "Encode & Decode (8/16/24-bit PCM, 32-bit float, mu-Law, A-Law, 4GB+ RF64)", "BWF bext broadcast chunk + LIST-INFO tags via wavEncodeBwf / wavReadMetadata"],
+            ["FLAC (RFC 9639)", "Encode & Decode (16-bit & 24-bit lossless, Mid-Side/Left-Side/Right-Side + LPC)", "Full pure-up RFC 1321 MD5 write + verify, CRC-8/16 frame checks, VorbisComment block"],
+            ["OGG Vorbis (RFC 3533)", "Decode (Floor 1, Residue 0/1/2, polar stereo coupling, FFT IMDCT)", "OggS page CRC-32 verification + VorbisComment extraction via oggReadMetadata()"],
+            ["AIFF & Sun/NeXT AU", "Encode & Decode (16/24-bit big-endian PCM)", "Strict IEEE-80 sample rate validation and chunk bounds checking"],
+            ["Lossless .upaud", "Encode & Decode (16-bit delta + zlib level 6)", "Compact pure-up archival format with fast decodeAudio() auto-detection"],
+            ["MP3 / ID3v2 Interop", "ID3v2.3/v2.4 tag encode/decode + automatic leading ID3 skip in decodeAudio()", "For lossy MPEG-1 Layer III audio frames, decode to WAV/FLAC/OGG via FFmpeg at ingest or write OGG/FLAC natively"],
+          ],
+        },
+        demo: {
+          dark: "/examples/06_codecs_and_mixer/codecs_dark.svg",
+          light: "/examples/06_codecs_and_mixer/codecs_light.svg",
+          alt: "Serialized size comparison across .upaud, Sun AU, WAV PCM16, and WAV Float32",
+          caption: "Real serialized byte-size comparison generated by examples/06_codecs_and_mixer for a 44.1 kHz stereo 3-track bounce.",
+        },
+      },
+      {
+        id: "codec-audio",
+        heading: "Audition the 3-Track Stereo WAV Bounce",
+        widget: "doc-audio-player",
+        demoId: "mix_pcm16",
+      },
+      {
+        id: "flac-wav-meta-code",
+        heading: "RFC 9639 FLAC (24-bit + MD5 + VorbisComment), BWF & ID3v2",
+        body: "Encode a 24-bit stereo FLAC with embedded VorbisComment tags, inspect its verified MD5 checksum with flacInspect(), encode a Broadcast WAV (BWF) with bext metadata, and test ID3v2 roundtrip.",
+        codeTitle: "codecs_flac_meta.up",
+        codeLang: "up",
+        runnable: true,
+        code: `import { AudioMetadata, BwfMetadata, decodeAudio, flacEncodeWithMeta, flacInspect, flacReadMetadata, id3v2Decode, id3v2Encode, oscFm, wavEncode16, wavEncodeBwf, wavReadBwf } from up.audio
+
+func main() {
+    sr = 44100
+    sig = oscFm(261.63, 2.0, 2.0, 0.35, sr, 0.7).toStereo(0.0)
+    meta = AudioMetadata("Studio Take", "up.audio", "Docs v2", "2026", "1", "DSP")
+
+    # 1. RFC 9639 24-bit Stereo FLAC with MD5 + VorbisComment
+    flacBytes = flacEncodeWithMeta(sig, meta, 1024, 24)
+    info = flacInspect(flacBytes)
+    readMeta = flacReadMetadata(flacBytes)
+    restored = decodeAudio(flacBytes)
+
+    # 2. WAV PCM16 vs Broadcast WAV (BWF bext) & ID3v2
+    wav16 = wavEncode16(sig)
+    bwf = BwfMetadata("Master Stem", "up.audio studio", "REF-001", "2026-12-19", "12:00:00", 0)
+    bwfBytes = wavEncodeBwf(sig, bwf, meta, 16)
+    readBwf = wavReadBwf(bwfBytes)
+    id3Back = id3v2Decode(id3v2Encode(meta))
+
+    print("wav16 bytes:", wav16.len(), "flac24 bytes:", flacBytes.len(), "frames:", restored.frames)
+    print("flac bps:", info.bitsPerSample, "md5:", info.md5Hex)
+    print("flac title:", readMeta.title, "bwf origin:", readBwf.originator, "id3 artist:", id3Back.artist)
+}`,
+        expectedOutput: `wav16 bytes: 61784 flac24 bytes: 18731 frames: 15435
+flac bps: 24 md5: c9da05191a4b60d4d47efc7184544dfa
+flac title: Studio Take bwf origin: up.audio studio id3 artist: up.audio`,
+      },
+      {
+        id: "codecs-output",
+        heading: "Verified Execution Output",
+        widget: "doc-output",
+        outputTitle: "up run codecs_flac_meta.up",
+        outputBadge: "RFC 9639 MD5",
+        output: `wav16 bytes: 61784 flac24 bytes: 18731 frames: 15435
+flac bps: 24 md5: c9da05191a4b60d4d47efc7184544dfa
+flac title: Studio Take bwf origin: up.audio studio id3 artist: up.audio`,
+      },
+      {
+        id: "pitfalls",
+        heading: "Common Pitfalls & Security Hardening",
+        bullets: [
+          "Exceeding the 4 GB RIFF WAV limit: Classic 32-bit RIFF headers wrap around at 4 GB (long multi-track concert recordings). Use wavEncodeRf64() automatically for 64-bit ds64 sizes.",
+          "Untrusted / corrupted audio files: Never assume chunk headers match file length. up.audio's decoders strictly validate RIFF/AIFF/AU/FLAC/OGG chunk bounds, CRC-8/16/32 checksums, and MD5 digests without panicking or leaking memory.",
+          "Quantization noise on 16-bit re-saves: Use 32-bit float WAV (saveWavFloat) or 24-bit FLAC (flacEncode24) for intermediate stems; reserve 16-bit PCM for final delivery.",
+        ],
+      },
+      {
+        id: "related",
+        heading: "Related Documentation",
+        widget: "doc-related",
+        relatedSlugs: ["buffers", "streaming", "loudness-lufs", "migration-guide"],
+      },
+    ],
+  },
+  {
+    slug: "streaming",
+    group: "Dynamics, Effects & Codecs",
+    title: "Real-Time Streaming, Ring Buffers & AudioGraph",
+    subtitle: "Lock-free AudioRingBuffer, StreamingOverlapAdd, AudioGraph DAG with PDC, AutomationCurve, and WatchParam",
+    description: "Process continuous audio streams and huge multi-hour files with constant memory using AudioRingBuffer, StreamingOverlapAdd, chunked AudioReader/AudioWriter, and latency-compensated AudioGraph DAGs.",
+    sections: [
+      {
+        id: "time-vs-freq",
+        heading: "Intuition: Offline Whole-File DSP vs Fixed-Block Real-Time Streaming",
+        body: "Loading a 3-hour 96 kHz stereo broadcast into RAM takes over 16 GB of 64-bit floats, and interactive audio engines must produce a fresh 128–512 sample block every few milliseconds without heap allocations or timing drift.",
+        paragraphs: [
+          "AudioRingBuffer decouples variable-size producer writes (codec reads, network packets) from fixed-size DSP callback blocks (e.g., 256 or 512 frames) with O(1) wraparound indexing. For spectral effects, StreamingOverlapAdd feeds incoming hops continuously through an FFT/IFFT overlap-add state machine across block boundaries with zero boundary clicks.",
+          "When parallel processing paths inside an AudioGraph DAG have different internal latencies (for example, a zero-latency dry path mixed with a lookahead limiter or partitioned convolver), uncompensated summing creates comb filtering. AudioGraph solves this automatically with Plugin Delay Compensation (PDC), delaying shorter paths to align every node to the exact same sample.",
+        ],
+        demo: {
+          dark: "/demos/dsp_pipeline_dark.svg",
+          light: "/demos/dsp_pipeline_light.svg",
+          alt: "up.audio block-streaming and AudioGraph signal routing diagram",
+          caption: "Block-based streaming architecture: AudioRingBuffer, AudioGraph DAG with PDC, and reactive WatchParam metering.",
+        },
+      },
+      {
+        id: "streaming-code",
+        heading: "Ring Buffer Block Processing, AudioGraph PDC & Reactive Metering",
+        body: "Stream audio through AudioRingBuffer in fixed 256-sample blocks, build a latency-compensated AudioGraph DAG with oscillators + Cytomic SVF + Limiter, and subscribe to live K-weighted AudioMeter alerts.",
+        codeTitle: "streaming_graph.up",
+        codeLang: "up",
+        runnable: true,
+        code: `import { AudioMeter, AudioRingBuffer, AutomationCurve, audioGraph, oscSine, watchParam } from up.audio
+
+func main() {
+    sr = 48000
+
+    # 1. Fixed-block Ring Buffer streaming
+    rb = AudioRingBuffer(2048)
+    src = oscSine(440.0, 0.05, sr, 0.7)
+    wrote = rb.pushBlock(src.samples, 0, 1024)
+    blockOut: List<float> = []
+    for i in range(256) { blockOut.push(0.0) }
+    popped = rb.popBlock(blockOut, 0, 256)
+
+    # 2. Sample-accurate AutomationCurve + AudioGraph DAG with PDC
+    curve = AutomationCurve(0.0).addPoint(0, 0.0, "linear").addPoint(2400, 1.0, "linear").addPoint(9600, 0.25, "exp")
+    g = audioGraph(sr, 2, (gr: AudioGraph) => {
+        osc1 = gr.addOscillator("saw", 110.0, 0.35)
+        osc2 = gr.addOscillator("square", 165.0, 0.20)
+        svf = gr.addSvf("lowpass", 1600.0, 0.9)
+        lim = gr.addLimiter(-1.0)
+        gr.connect(osc1, svf).connect(osc2, svf).connect(svf, lim)
+        gr.setOutput(lim)
+    })
+    out = g.render(0.20)
+
+    # 3. Reactive WatchParam + K-weighted AudioMeter stream
+    cutoff = watchParam("cutoffHz", 1200.0, 40.0, 18000.0)
+    cutoff.set(2800.0)
+    meter = AudioMeter(sr, 0.05)
+    peaks = meter.peakStream().collect()
+    _ = meter.analyzeBuffer(out, 512)
+
+    print("ring wrote:", wrote, "popped:", popped, "avail:", rb.available())
+    print("curve@2400:", formatFloat(curve.valueAt(2400), 2), "graph frames:", out.frames, "pdc:", g.totalLatency())
+    print("cutoff:", formatFloat(cutoff.get(), 1), "meter blocks:", len(peaks))
+}`,
+        expectedOutput: `ring wrote: 1024 popped: 256 avail: 768
+curve@2400: 1.00 graph frames: 9600 pdc: 0
+cutoff: 2800.0 meter blocks: 19`,
+      },
+      {
+        id: "streaming-output",
+        heading: "Verified Execution Output",
+        widget: "doc-output",
+        outputTitle: "up run streaming_graph.up",
+        outputBadge: "PDC + RingBuffer",
+        output: `ring wrote: 1024 popped: 256 avail: 768
+curve@2400: 1.00 graph frames: 9600 pdc: 0
+cutoff: 2800.0 meter blocks: 19`,
+      },
+      {
+        id: "pitfalls",
+        heading: "Real-Time Safety & Common Pitfalls",
+        bullets: [
+          "Ring buffer underruns/overruns: Size AudioRingBuffer capacity to at least 4× your DSP block size (e.g., 2048–4096 frames for 256-frame blocks) and check available() / freeSpace() before reads/writes.",
+          "Graph cycles in AudioGraph: Feedback cycles between arbitrary DAG nodes are rejected during topological sort; use dedicated feedback processors (fxDelay, FdnReverb) for controlled delay feedback.",
+          "Parameter stepping across blocks: Use AutomationCurve or ParamSmoother for smooth sample-by-sample gain and cutoff ramps instead of jumping values once per 512-frame block.",
+        ],
+      },
+      {
+        id: "related",
+        heading: "Related Documentation",
+        widget: "doc-related",
+        relatedSlugs: ["architecture", "performance-simd", "buffers", "loudness-lufs"],
+      },
+    ],
+  },
+];

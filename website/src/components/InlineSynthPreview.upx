@@ -1,0 +1,399 @@
+import { useEffect, useRef, useState } from 'react'
+import { SegmentedControl, StepSlider } from 'wrapup'
+import {
+    describeAudioError,
+    getAudioContext,
+    isAudioUnlocked,
+    isIosOrSafari,
+    prefersReducedMotion,
+    registerActivePlayer,
+    stopOtherPlayers,
+    unlockAudioContext,
+    unregisterActivePlayer,
+} from '../lib/audioEngine.upx'
+
+const WAVE_OPTIONS = [
+    { value: "sine", label: "Sine" },
+    { value: "triangle", label: "Triangle" },
+    { value: "sawtooth", label: "Saw" },
+    { value: "square", label: "Square" },
+    { value: "fm", label: "FM 2-Op" },
+]
+
+const FREQ_STEPS = [
+    { id: "110", label: "110 Hz" },
+    { id: "220", label: "220 Hz" },
+    { id: "261.63", label: "C4 (262)" },
+    { id: "329.63", label: "E4 (330)" },
+    { id: "440", label: "A4 (440)" },
+    { id: "659.25", label: "E5 (659)" },
+]
+
+const MOD_STEPS = [
+    { id: "0", label: "Off" },
+    { id: "1.5", label: "Subtle" },
+    { id: "3.0", label: "Medium" },
+    { id: "5.5", label: "Rich" },
+    { id: "8.0", label: "Heavy" },
+]
+
+const LFO_STEPS = [
+    { id: "0", label: "Off" },
+    { id: "2", label: "2 Hz" },
+    { id: "4.5", label: "4.5 Hz" },
+    { id: "7", label: "7 Hz" },
+    { id: "11", label: "11 Hz" },
+]
+
+export func InlineSynthPreview({ initialMode, initialMod, initialLfo, title, subtitle }) {
+    const [waveMode, setWaveMode] = useState(initialMode || "sawtooth")
+    const [freqId, setFreqId] = useState("220")
+    const [modId, setModId] = useState(initialMod || "3.0")
+    const [lfoId, setLfoId] = useState(initialLfo || "4.5")
+    const [status, setStatus] = useState("idle")
+    const [muted, setMuted] = useState(false)
+    const [errorMsg, setErrorMsg] = useState("")
+    const [unlockHint, setUnlockHint] = useState("")
+    const [announcement, setAnnouncement] = useState("")
+
+    const canvasRef = useRef(null)
+    const nodesRef = useRef(null)
+    const masterGainRef = useRef(null)
+    const analyserRef = useRef(null)
+    const rafRef = useRef(0)
+    const mountedRef = useRef(true)
+
+    const freqHz = Number(freqId)
+    const modIndex = Number(modId)
+    const lfoRate = Number(lfoId)
+    const playing = status === "playing"
+    const playerKey = "doc-synth:" + String(initialMode || "default")
+
+    const teardownVoice = () => {
+        const n = nodesRef.current
+        nodesRef.current = null
+        if n {
+            const list = [n.carrier, n.modOsc, n.modGain, n.lfoOsc, n.lfoGain, n.envGain]
+            for i in range(len(list)) {
+                const node = list[i]
+                if node {
+                    if typeof node.stop === "function" {
+                        try { node.stop(0) } catch (e) {}
+                    }
+                    try { node.disconnect() } catch (e) {}
+                }
+            }
+        }
+    }
+
+    const stopVoice = (silentAnnounce) => {
+        teardownVoice()
+        if mountedRef.current {
+            setStatus("idle")
+            if !silentAnnounce {
+                setAnnouncement("Stopped live synthesizer preview")
+            }
+        }
+    }
+
+    const startVoice = (modeVal, hzVal, modVal, lfoVal) => {
+        const ctx = getAudioContext()
+        if !ctx {
+            const msg = describeAudioError(new Error("Web Audio API is unavailable"))
+            setErrorMsg(msg)
+            setAnnouncement(msg)
+            setStatus("error")
+            return
+        }
+
+        stopOtherPlayers(playerKey)
+        teardownVoice()
+
+        unlockAudioContext(ctx).then((ctxState) => {
+            if !mountedRef.current { return }
+            if !masterGainRef.current || masterGainRef.current.context !== ctx {
+                const mg = ctx.createGain()
+                const analyser = ctx.createAnalyser()
+                mg.gain.value = muted ? 0.0 : 0.28
+                analyser.fftSize = 256
+                analyser.smoothingTimeConstant = 0.75
+                mg.connect(analyser)
+                analyser.connect(ctx.destination)
+                masterGainRef.current = mg
+                analyserRef.current = analyser
+            }
+
+            const now = ctx.currentTime
+            const envGain = ctx.createGain()
+            envGain.gain.setValueAtTime(0.001, now)
+            envGain.gain.linearRampToValueAtTime(0.85, now + 0.03)
+            envGain.gain.exponentialRampToValueAtTime(0.55, now + 0.25)
+            envGain.connect(masterGainRef.current)
+
+            const carrier = ctx.createOscillator()
+            carrier.type = modeVal === "fm" ? "sine" : modeVal
+            carrier.frequency.setValueAtTime(hzVal, now)
+            carrier.connect(envGain)
+
+            let modOsc = null
+            let modGain = null
+            if modeVal === "fm" && modVal > 0 {
+                modOsc = ctx.createOscillator()
+                modGain = ctx.createGain()
+                modOsc.type = "sine"
+                modOsc.frequency.setValueAtTime(hzVal * 2.0, now)
+                modGain.gain.setValueAtTime(hzVal * modVal * 0.45, now)
+                modOsc.connect(modGain)
+                modGain.connect(carrier.frequency)
+                modOsc.start(now)
+            }
+
+            let lfoOsc = null
+            let lfoGain = null
+            if lfoVal > 0 {
+                lfoOsc = ctx.createOscillator()
+                lfoGain = ctx.createGain()
+                lfoOsc.type = "sine"
+                lfoOsc.frequency.setValueAtTime(lfoVal, now)
+                if modeVal === "fm" {
+                    lfoGain.gain.setValueAtTime(hzVal * 0.015, now)
+                    lfoOsc.connect(lfoGain)
+                    lfoGain.connect(carrier.frequency)
+                } else {
+                    lfoGain.gain.setValueAtTime(0.18, now)
+                    lfoOsc.connect(lfoGain)
+                    lfoGain.connect(envGain.gain)
+                }
+                lfoOsc.start(now)
+            }
+
+            carrier.start(now)
+            nodesRef.current = { carrier, modOsc, modGain, lfoOsc, lfoGain, envGain }
+
+            if ctxState === "suspended" || ctxState === "interrupted" {
+                setUnlockHint("Safari / iOS: tap Play Live Tone again to unlock browser audio.")
+            } else {
+                setUnlockHint("")
+            }
+            setErrorMsg("")
+            setStatus("playing")
+            setAnnouncement("Synthesizing live " + modeVal + " tone at " + String(Math.round(hzVal)) + " Hz")
+        })
+    }
+
+    useEffect(() => {
+        mountedRef.current = true
+        if isIosOrSafari() && !isAudioUnlocked() {
+            setUnlockHint("Safari / iOS: tap Play Live Tone once to unlock Web Audio output.")
+        }
+        registerActivePlayer(playerKey, () => stopVoice(true))
+        return () => {
+            mountedRef.current = false
+            unregisterActivePlayer(playerKey)
+            teardownVoice()
+            if rafRef.current { cancelAnimationFrame(rafRef.current) }
+            if masterGainRef.current { try { masterGainRef.current.disconnect() } catch (e) {} }
+            if analyserRef.current { try { analyserRef.current.disconnect() } catch (e) {} }
+            masterGainRef.current = null
+            analyserRef.current = null
+        }
+    }, [playerKey])
+
+    useEffect(() => {
+        const mg = masterGainRef.current
+        if mg {
+            const ctx = mg.context
+            if ctx {
+                mg.gain.setTargetAtTime(muted ? 0.0 : 0.28, ctx.currentTime, 0.015)
+            } else {
+                mg.gain.value = muted ? 0.0 : 0.28
+            }
+        }
+    }, [muted])
+
+    useEffect(() => {
+        if playing {
+            startVoice(waveMode, freqHz, modIndex, lfoRate)
+        }
+    }, [waveMode, freqHz, modIndex, lfoRate])
+
+    useEffect(() => {
+        const canvas = canvasRef.current
+        const reduced = prefersReducedMotion()
+        const drawIdle = () => {
+            if !canvas { return }
+            const g = canvas.getContext("2d")
+            if !g { return }
+            const w = canvas.width
+            const h = canvas.height
+            g.clearRect(0, 0, w, h)
+            const cs = getComputedStyle(document.documentElement)
+            const stroke = (cs.getPropertyValue("--border-strong") || "").trim() || "currentColor"
+            g.strokeStyle = stroke
+            g.lineWidth = 1.5
+            g.beginPath()
+            g.moveTo(0, h / 2)
+            g.lineTo(w, h / 2)
+            g.stroke()
+        }
+
+        if !playing {
+            if rafRef.current { cancelAnimationFrame(rafRef.current) }
+            drawIdle()
+            return
+        }
+
+        const timeData = new Uint8Array(256)
+        const tick = () => {
+            if canvas && !reduced {
+                const g = canvas.getContext("2d")
+                const analyser = analyserRef.current
+                if g && analyser {
+                    analyser.getByteTimeDomainData(timeData)
+                    const w = canvas.width
+                    const h = canvas.height
+                    g.clearRect(0, 0, w, h)
+                    const cs = getComputedStyle(document.documentElement)
+                    g.strokeStyle = (cs.getPropertyValue("--text-primary") || "").trim() || "currentColor"
+                    g.lineWidth = 2
+                    g.beginPath()
+                    const slice = w / timeData.length
+                    for i in range(timeData.length) {
+                        const v = (timeData[i] - 128) / 128.0
+                        const y = (h * 0.5) + v * (h * 0.42)
+                        const x = i * slice
+                        if i === 0 { g.moveTo(x, y) } else { g.lineTo(x, y) }
+                    }
+                    g.stroke()
+                }
+            }
+            rafRef.current = requestAnimationFrame(tick)
+        }
+        rafRef.current = requestAnimationFrame(tick)
+        return () => {
+            if rafRef.current { cancelAnimationFrame(rafRef.current) }
+        }
+    }, [playing])
+
+    const togglePlay = () => {
+        if playing {
+            stopVoice(false)
+        } else {
+            startVoice(waveMode, freqHz, modIndex, lfoRate)
+        }
+    }
+
+    const toggleMute = () => {
+        setMuted((prev) => {
+            const next = !prev
+            setAnnouncement(next ? "Muted live synthesizer preview" : "Unmuted live synthesizer preview")
+            return next
+        })
+    }
+
+    const handleKeyDown = (e) => {
+        if e.metaKey || e.ctrlKey || e.altKey { return }
+        const tag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : ""
+        if tag === "input" || tag === "textarea" || tag === "select" { return }
+        if e.key === "m" || e.key === "M" {
+            e.preventDefault()
+            toggleMute()
+        } else if (e.key === " " || e.key === "Spacebar") && tag !== "button" && tag !== "a" {
+            e.preventDefault()
+            togglePlay()
+        }
+    }
+
+    return <div
+        className="doc-live-widget"
+        role="region"
+        aria-label={title || "Live Web Audio Synth Preview"}
+        onKeyDown={handleKeyDown}
+        data-synth-state={status}
+    >
+        <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+            {announcement}
+        </span>
+
+        <div className="doc-live-head">
+            <div className="doc-live-titles">
+                <span className="doc-live-badge">Live Web Audio DSP</span>
+                <h3 className="doc-live-title">{title || "Interactive Oscillator and Modulation Preview"}</h3>
+                {subtitle && <p className="doc-live-sub">{subtitle}</p>}
+            </div>
+            <div className="doc-live-actions">
+                <button
+                    type="button"
+                    className="audio-primary-btn"
+                    onClick={togglePlay}
+                    aria-pressed={playing ? "true" : "false"}
+                >
+                    <i className={playing ? "ri-stop-fill" : "ri-play-fill"} aria-hidden="true" />
+                    <span>{playing ? "Stop Tone" : "Play Live Tone"}</span>
+                </button>
+                <button
+                    type="button"
+                    className={muted ? "audio-icon-btn is-active" : "audio-icon-btn"}
+                    onClick={toggleMute}
+                    aria-label={muted ? "Unmute synthesizer" : "Mute synthesizer"}
+                    aria-pressed={muted ? "true" : "false"}
+                    title={muted ? "Unmute (M)" : "Mute (M)"}
+                >
+                    <i className={muted ? "ri-volume-mute-line" : "ri-volume-up-line"} aria-hidden="true" />
+                </button>
+            </div>
+        </div>
+
+        <div className="doc-live-wave-bar">
+            <SegmentedControl
+                options={WAVE_OPTIONS}
+                value={waveMode}
+                onChange={setWaveMode}
+                ariaLabel="Oscillator waveform mode"
+            />
+        </div>
+
+        <div className="biquad-sliders biquad-sliders-3">
+            <StepSlider
+                options={FREQ_STEPS}
+                value={freqId}
+                onChange={setFreqId}
+                label="Carrier Pitch"
+                ariaLabel="Carrier frequency in Hz"
+            />
+            <StepSlider
+                options={MOD_STEPS}
+                value={modId}
+                onChange={setModId}
+                label="FM Mod Index"
+                ariaLabel="FM modulation index"
+            />
+            <StepSlider
+                options={LFO_STEPS}
+                value={lfoId}
+                onChange={setLfoId}
+                label="LFO Rate"
+                ariaLabel="LFO modulation rate in Hz"
+            />
+        </div>
+
+        {unlockHint && status !== "error" && <div className="audio-unlock-hint" role="note">
+            <i className="ri-volume-up-line" aria-hidden="true" />
+            <span>{unlockHint}</span>
+        </div>}
+
+        {status === "error" && <div className="audio-error-bar" role="alert" aria-live="assertive">
+            <span>{errorMsg}</span>
+        </div>}
+
+        <div className="audio-fft-strip">
+            <div className="audio-fft-meta">
+                <span className="audio-fft-label">{playing ? "LIVE OSCILLOSCOPE" : "OSCILLOSCOPE READY"}</span>
+                <span className="audio-shortcuts-hint" aria-hidden="true">
+                    {waveMode.toUpperCase()} · {String(Math.round(freqHz))} Hz · LFO {String(lfoRate)} Hz
+                </span>
+            </div>
+            <canvas ref={canvasRef} width={480} height={44} className="audio-fft-canvas" aria-hidden="true" />
+        </div>
+    </div>
+}

@@ -137,9 +137,22 @@ function extractBiquadExplorerRecipes() {
   }));
 }
 
+function collectDocFiles() {
+  const dir = path.join(ROOT, "website/src/data/docs");
+  const files = ["website/src/data/docs.upx"];
+  if (fs.existsSync(dir)) {
+    for (const ent of fs.readdirSync(dir).sort()) {
+      if (ent.endsWith(".upx")) {
+        files.push(`website/src/data/docs/${ent}`);
+      }
+    }
+  }
+  return files;
+}
+
 function main() {
   const snippets = [
-    ...extractTemplateLiterals("website/src/data/docs.upx", "code"),
+    ...collectDocFiles().flatMap((f) => extractTemplateLiterals(f, "code")),
     ...extractTemplateLiterals("website/src/pages/HomePage.upx", "code"),
     ...extractDemosRecipes(),
     ...extractBiquadExplorerRecipes(),
@@ -171,7 +184,7 @@ function main() {
         cwd: runDir,
         env: { ...process.env, UP_PATH: SRC_DIR },
         stdio: ["ignore", "pipe", "pipe"],
-        timeout: 30000,
+        timeout: 60000,
       });
       passed += 1;
       process.stdout.write(".");

@@ -1,0 +1,292 @@
+// Group 3: Filtering & EQ (Biquad IIR Filters, Parametric & Graphic EQ, FIR & Convolution)
+
+export const DOCS_FILTERS = [
+  {
+    slug: "biquad-filters",
+    group: "Filtering & EQ",
+    title: "Biquad IIR Filters",
+    subtitle: "RBJ Biquad sections, Cytomic TPT SVF, 4-pole Moog ladder, Q resonance, and numerical safety",
+    description: "Sculpt harmonics with RBJ Biquad filters, time-varying Cytomic TPT State-Variable Filters, and resonant 4-pole Moog ladder lowpass filters with built-in NaN/denormal suppression.",
+    sections: [
+      {
+        id: "time-vs-freq",
+        heading: "Intuition: Recursive Feedback vs Poles, Zeros & Phase",
+        body: "An Infinite Impulse Response (IIR) biquad computes each output sample from just 3 input samples (x[n], x[n-1], x[n-2]) and 2 prior output samples (y[n-1], y[n-2]) — delivering steep 12 dB/octave filtering in 5 multiply-adds per sample.",
+        paragraphs: [
+          "In the time domain, recursive feedback causes the filter to ring briefly after a sharp transient; increasing resonance (Q) prolongs that damped oscillation around the cutoff frequency. In the frequency domain, poles near the unit circle boost a narrow resonant peak at fc while attenuating stopband frequencies at 12 dB/octave per 2-pole section (or 24 dB/octave for the 4-pole Moog ladder).",
+          "Because IIR filters are minimum-phase, they introduce non-uniform phase shift (group delay) near cutoff — usually inaudible or musically pleasing in synths, though linear-phase FIR or zero-phase sosfiltfilt() is preferred when waveform alignment must stay exact.",
+        ],
+      },
+      {
+        id: "live-biquad-studio",
+        heading: "Live Interactive Web Audio Biquad Explorer",
+        body: "Audition real up.audio tracks through a live Web Audio BiquadFilterNode right inside the docs. Switch between Lowpass, Highpass, Bandpass, Notch, and Peaking, sweep Cutoff and Q, and compare the live frequency response curve and post-filter FFT.",
+        widget: "biquad-explorer",
+      },
+      {
+        id: "topology-guide",
+        heading: "Filter Topologies & Parameter Impact",
+        table: {
+          headers: ["Constructor", "Slope / Behavior", "Sound & Parameter Guidance"],
+          rows: [
+            ["biquadLowpass(fc, q, sr)", "12 dB/oct lowpass", "q = 0.707 is flat Butterworth; q = 2–8 adds acid synth bite at fc"],
+            ["biquadHighpass(fc, q, sr)", "12 dB/oct highpass", "Cut 40–100 Hz to clear vocal plosives, mic rumble, and muddy bass"],
+            ["biquadBandpass(fc, q, sr)", "6 dB/oct skirts", "Isolates vocal formants or telephone/radio FX (higher Q = narrower band)"],
+            ["biquadNotch(fc, q, sr)", "Deep narrow reject", "Surgically removes 50/60 Hz mains hum or feedback rings (q = 6–15)"],
+            ["SvfFilter(mode, fc, q, sr)", "Cytomic TPT 2-pole", "Modulation-safe state-variable filter for smooth real-time cutoff sweeps"],
+            ["moogLadderLowpass(buf, fc, res)", "24 dB/oct 4-pole", "Classic warm bass/lead lowpass with tanh soft-clipped resonant feedback"],
+          ],
+        },
+        codeTitle: "biquad_svf_moog.up",
+        codeLang: "up",
+        runnable: true,
+        code: `import { SvfFilter, biquadHighpass, biquadLowpass, moogLadderLowpass, oscSaw, spectralCentroid } from up.audio
+
+func main() {
+    sr = 44100
+    raw = oscSaw(110.0, 0.5, sr, 0.7)
+    lp = biquadLowpass(1400.0, 0.707, sr).process(raw)
+    hp = biquadHighpass(600.0, 0.707, sr).process(raw)
+    svf = SvfFilter("lowpass", 1400.0, 1.8, sr).processBuffer(raw)
+    moog = moogLadderLowpass(raw, 900.0, 0.55)
+
+    print("raw centroid Hz:", formatFloat(spectralCentroid(raw, 1024), 1))
+    print("lp centroid Hz:", formatFloat(spectralCentroid(lp, 1024), 1))
+    print("hp centroid Hz:", formatFloat(spectralCentroid(hp, 1024), 1))
+    print("svf peak:", formatFloat(svf.peak(), 3), "moog centroid Hz:", formatFloat(spectralCentroid(moog, 1024), 1))
+}`,
+        expectedOutput: `raw centroid Hz: 2887.7
+lp centroid Hz: 655.5
+hp centroid Hz: 4367.9
+svf peak: 1.215 moog centroid Hz: 131.4`,
+      },
+      {
+        id: "biquad-output",
+        heading: "Verified Execution Output",
+        widget: "doc-output",
+        outputTitle: "up run biquad_svf_moog.up",
+        output: `raw centroid Hz: 2887.7
+lp centroid Hz: 655.5
+hp centroid Hz: 4367.9
+svf peak: 1.215 moog centroid Hz: 131.4`,
+      },
+      {
+        id: "moog-preview",
+        heading: "Moog Ladder Bassline Waveform & Audio",
+        body: "Hear a detuned PolyBLEP sawtooth bassline swept through up.audio's 4-pole resonant moogLadderLowpass().",
+        demo: {
+          dark: "/examples/03_moog_synth/waveform_dark.svg",
+          light: "/examples/03_moog_synth/waveform_light.svg",
+          alt: "Moog ladder subtractive synth waveform",
+          caption: "4-pole Moog ladder filtered sawtooth bassline rendered by up.audio.",
+        },
+        widget: "doc-audio-player",
+        demoId: "moog_synth",
+      },
+      {
+        id: "pitfalls",
+        heading: "Common Pitfalls & Built-in Safety",
+        bullets: [
+          "Cutoff at or above Nyquist (sr / 2): Causes unstable IIR poles in raw formulas. up.audio automatically clamps cutoff safely below 0.495 × sr and guards against sr <= 0.",
+          "Denormal CPU slowdowns & NaN blowups: Trailing near-zero feedback states can stall x86 FPUs by 10x, and high resonance can diverge. up.audio flushes denormals (< 1e-24), resets non-finite states, and soft-clips Moog feedback with smooth rational tanh.",
+          "Rapid parameter modulation on Direct-Form Biquad: Jumping cutoff rapidly on a standard BiquadFilter can click; use SvfFilter (Cytomic TPT) whenever modulating cutoff per sample or per block.",
+        ],
+      },
+      {
+        id: "related",
+        heading: "Related Documentation",
+        widget: "doc-related",
+        relatedSlugs: ["equalization", "fir-convolution", "synthesis", "dynamics"],
+      },
+    ],
+  },
+  {
+    slug: "equalization",
+    group: "Filtering & EQ",
+    title: "Parametric & Graphic EQ",
+    subtitle: "3-band channel strip, multi-band ParametricEq (up to 10+ bands), and exact response curves",
+    description: "Shape tonal balance across music mixes and speech pipelines with eqThreeBand and multi-band ParametricEq, plus inspect exact magnitude (dB) and phase (rad) curves.",
+    sections: [
+      {
+        id: "time-vs-freq",
+        heading: "Intuition: Cascaded Shelving & Peaking Bells",
+        body: "An equalizer cascades independent shelving, peaking bell, highpass, and lowpass biquad sections in series. Because linear time-invariant filters multiply in frequency, their decibel responses add cleanly.",
+        paragraphs: [
+          "Low-shelf and high-shelf bands lift or attenuate everything below or above a transition frequency — ideal for adding sub weight (< 120 Hz) or vocal air (> 8 kHz). Peaking (bell) filters sculpt a focused band centered at freqHz whose width is governed by Q (low Q = 0.6–1.0 for musical broad tone shaping; high Q = 3.0–8.0 for surgical mud or sibilance cuts).",
+          "In the time domain, heavy narrow boosts (+10 dB at high Q) ring noticeably around their center frequency and eat into peak headroom. Subtractive EQ — cutting problem frequencies slightly before applying broad gentle boosts — keeps mixes cleaner and leaves more headroom for mastering.",
+        ],
+        demo: {
+          dark: "/demos/docs_eq_response_dark.svg",
+          light: "/demos/docs_eq_response_light.svg",
+          alt: "5-band ParametricEq frequency response curve evaluated by up.audio",
+          caption: "Exact composite dB transfer curve evaluated by ParametricEq.frequencyResponse() across 20 Hz – 20 kHz (45 Hz HPF, +3.5 dB Low Shelf, -3 dB 420 Hz cut, +2.8 dB 2.6 kHz presence, +4 dB High Shelf).",
+        },
+      },
+      {
+        id: "live-eq-widget",
+        heading: "Live 3-Band Web Audio EQ Preview",
+        body: "Audition a synthesized track through 3 cascaded Web Audio Biquad filters (Low Shelf 180 Hz, Mid Peak 1.2 kHz, High Shelf 4.5 kHz) and watch the composite response curve update live.",
+        widget: "doc-eq-preview",
+      },
+      {
+        id: "parametric-eq-code",
+        heading: "Building a 10-Band Mastering ParametricEq & Graphic EQ",
+        body: "ParametricEq supports arbitrary chains of peaking, shelf, highpass, and lowpass bands (from 3-band channel strips to 10-band octave graphic EQs), dynamic setBand() edits, and exact frequencyResponse() / phaseResponse() evaluation.",
+        codeTitle: "parametric_eq.up",
+        codeLang: "up",
+        runnable: true,
+        code: `import { ParametricEq, oscSaw } from up.audio
+
+func main() {
+    sr = 48000
+    eq = ParametricEq(sr)
+        .addHighpass(45.0, 0.707)
+        .addLowShelf(140.0, 3.5)
+        .addPeaking(420.0, -3.0, 1.8)
+        .addPeaking(2600.0, 2.8, 1.2)
+        .addHighShelf(8500.0, 4.0)
+
+    probeHz = [50.0, 140.0, 420.0, 1000.0, 2600.0, 10000.0]
+    magDb = eq.frequencyResponse(probeHz)
+    phaseRad = eq.phaseResponse(probeHz)
+
+    sig = oscSaw(110.0, 0.4, sr, 0.5)
+    shaped = eq.process(sig)
+
+    print("bands:", eq.bandCount(), "out rmsDb:", formatFloat(shaped.rmsDb(), 2))
+    print("dB @ [50, 140, 420, 1k, 2.6k, 10k]:",
+        formatFloat(magDb[0], 1), formatFloat(magDb[1], 1), formatFloat(magDb[2], 1),
+        formatFloat(magDb[3], 1), formatFloat(magDb[4], 1), formatFloat(magDb[5], 1))
+    print("phase @ 1 kHz (rad):", formatFloat(phaseRad[3], 3))
+}`,
+        expectedOutput: `bands: 5 out rmsDb: -9.34
+dB @ [50, 140, 420, 1k, 2.6k, 10k]: 1.2 1.6 -2.9 0.1 2.8 2.9
+phase @ 1 kHz (rad): 0.254`,
+      },
+      {
+        id: "eq-output",
+        heading: "Verified Execution Output",
+        widget: "doc-output",
+        outputTitle: "up run parametric_eq.up",
+        output: `bands: 5 out rmsDb: -9.34
+dB @ [50, 140, 420, 1k, 2.6k, 10k]: 1.2 1.6 -2.9 0.1 2.8 2.9
+phase @ 1 kHz (rad): 0.254`,
+      },
+      {
+        id: "use-cases",
+        heading: "Domain Recipes & Pitfalls",
+        table: {
+          headers: ["Domain", "Starting Curve", "Watch Out For"],
+          rows: [
+            ["Music Mastering", "HPF 30 Hz, +1.5 dB low shelf 100 Hz, -1.5 dB mud cut 350 Hz, +1.5 dB air 10 kHz", "Boosting bass > +6 dB without checking true peak headroom"],
+            ["Podcast / Speech", "HPF 85 Hz, -2.5 dB boxy cut 280 Hz, +2.5 dB clarity 3 kHz, gentle de-ess 6.5 kHz", "Excessive 3–6 kHz boost exacerbates sibilance ('s'/'sh' harshness)"],
+            ["Graphic EQ (10-band)", "ISO octave centers: 31, 63, 125, 250, 500, 1k, 2k, 4k, 8k, 16k Hz at Q = 1.41", "Adjacent peaking boosts sum; compensate output gain if boosting many bands"],
+          ],
+        },
+      },
+      {
+        id: "related",
+        heading: "Related Documentation",
+        widget: "doc-related",
+        relatedSlugs: ["biquad-filters", "fir-convolution", "dynamics", "loudness-lufs"],
+      },
+    ],
+  },
+  {
+    slug: "fir-convolution",
+    group: "Filtering & EQ",
+    title: "FIR Filter Design & Convolution",
+    subtitle: "Windowed-sinc firwin, Butterworth/Chebyshev/Bessel/Elliptic SOS, sosfiltfilt, and PartitionedConvolver",
+    description: "Design linear-phase FIR kernels with firwin, high-order scientific IIR SOS filters with zero-phase sosfiltfilt, and convolve long impulse responses in real time using PartitionedConvolver.",
+    sections: [
+      {
+        id: "time-vs-freq",
+        heading: "Intuition: Linear-Phase FIR vs Recursive IIR vs Partitioned FFT Convolution",
+        body: "A Finite Impulse Response (FIR) filter computes a weighted moving average (convolution) of the last N input samples without feedback. When the kernel is symmetric, every frequency experiences the exact same constant delay (N-1)/2 samples — zero phase distortion.",
+        paragraphs: [
+          "In the frequency domain, the transition sharpness and stopband attenuation of firwin() depend on tap count and window function (Hann, Hamming, Blackman, or tunable Kaiser beta). More taps yield steeper brick-wall roll-off at the cost of higher group delay and compute.",
+          "For long impulse responses such as concert hall reverbs or guitar cabinet IRs (10,000–200,000 samples), direct time-domain convolution is O(N × M) and far too slow. up.audio's PartitionedConvolver splits the impulse response into uniform FFT blocks (Uniformly Partitioned Overlap-Add, UPOLA), achieving exact linear convolution (< 1e-10 error) in O(N log B) with fixed low latency.",
+        ],
+        demo: {
+          dark: "/demos/docs_fir_impulse_dark.svg",
+          light: "/demos/docs_fir_impulse_light.svg",
+          alt: "Broadband sawtooth before and after 65-tap Kaiser FIR lowpass at 1.6 kHz",
+          caption: "Left half: raw 110 Hz PolyBLEP sawtooth spectrum. Right half: exact same signal filtered by a 65-tap Kaiser firwin() linear-phase lowpass at 1,600 Hz.",
+        },
+      },
+      {
+        id: "design-options",
+        heading: "Scientific Filter Design & Conditioning Options",
+        table: {
+          headers: ["API", "Phase / Characteristics", "Best For"],
+          rows: [
+            ["firwin(taps, fc, sr, \"kaiser\", ...)", "Exact linear phase, always stable", "Crossovers, decimation, phase-critical mastering EQ"],
+            ["butterworth(order, fc, sr, mode)", "Maximally flat passband (SOS)", "Smooth general-purpose 4th–8th order lowpass/highpass/bandpass"],
+            ["chebyshev1 / chebyshev2 / elliptic", "Steeper transition with controlled ripple", "Tight stopband separation with minimal order"],
+            ["bessel(order, fc, sr, mode)", "Maximally flat group delay", "Transient-preserving step/pulse instrumentation"],
+            ["buf.sosfiltfilt(sos)", "Zero-phase forward-backward IIR", "Offline scientific & MIR filtering with zero time shift"],
+            ["PartitionedConvolver / fftConvolve", "Exact UPOLA FFT convolution", "Real-time room IR reverb, speaker cabinet & binaural HRTF"],
+          ],
+        },
+      },
+      {
+        id: "fir-conv-code",
+        heading: "FIR Design, Zero-Phase SOS & Partitioned FFT Convolution",
+        body: "Design a 65-tap Kaiser FIR filter, compare it with zero-phase 4th-order Butterworth sosfiltfilt(), and run PartitionedConvolver against a synthetic decaying room impulse response.",
+        codeTitle: "fir_and_convolve.up",
+        codeLang: "up",
+        runnable: true,
+        code: `import { PartitionedConvolver, applyFir, butterworth, dcBlock, firwin, noiseWhite, oscSaw, preEmphasis } from up.audio
+
+func main() {
+    sr = 16000
+    sig = oscSaw(220.0, 0.3, sr, 0.6)
+
+    # 1. Linear-phase Kaiser FIR + speech conditioning
+    kernel = firwin(65, 1600.0, sr, "kaiser", true, 0.0, 6.0)
+    firOut = preEmphasis(dcBlock(applyFir(sig, kernel)), 0.97)
+
+    # 2. Zero-phase 4th-order Butterworth SOS
+    sos = butterworth(4, 1600.0, sr, "lowpass")
+    zeroPhase = sig.sosfiltfilt(sos)
+
+    # 3. Partitioned FFT Convolution with decaying room IR
+    ir = noiseWhite(0.25, sr, 0.4, 42).fadeOut(0.24)
+    conv = PartitionedConvolver(ir, 512)
+    wet = conv.process(sig)
+
+    print("fir taps:", len(kernel), "fir rmsDb:", formatFloat(firOut.rmsDb(), 2))
+    print("sosfiltfilt frames:", zeroPhase.frames, "peak:", formatFloat(zeroPhase.peak(), 3))
+    print("convolver partitions:", conv.numParts, "wet peak:", formatFloat(wet.peak(), 3))
+}`,
+        expectedOutput: `fir taps: 65 fir rmsDb: -24.80
+sosfiltfilt frames: 4800 peak: 0.602
+convolver partitions: 8 wet peak: 6.585`,
+      },
+      {
+        id: "fir-output",
+        heading: "Verified Execution Output",
+        widget: "doc-output",
+        outputTitle: "up run fir_and_convolve.up",
+        output: `fir taps: 65 fir rmsDb: -24.80
+sosfiltfilt frames: 4800 peak: 0.602
+convolver partitions: 8 wet peak: 6.585`,
+      },
+      {
+        id: "pitfalls",
+        heading: "Common Pitfalls & Prevention",
+        bullets: [
+          "Unnormalized impulse responses: Convolving with a raw unnormalized noise IR multiplies gain by sqrt(ir.frames) (notice wet peak: 6.585 above!). Normalize your IR by energy or use ConvolutionReverb(ir, wetMix, blockSize, true) which auto-normalizes energy.",
+          "Even tap count for highpass/bandstop FIR: A symmetric even-length FIR kernel has an inherent zero at Nyquist. Always choose an odd tap count (e.g., 63, 65, 127) for highpass/bandstop designs.",
+          "Pre-ringing on linear-phase FIR: Very steep low-frequency FIR cuts (< 100 Hz) smear transient energy slightly *before* drum attacks. Prefer minimum-phase Biquad/Butterworth for kick/bass shaping.",
+        ],
+      },
+      {
+        id: "related",
+        heading: "Related Documentation",
+        widget: "doc-related",
+        relatedSlugs: ["biquad-filters", "equalization", "resampling", "time-effects"],
+      },
+    ],
+  },
+];

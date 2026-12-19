@@ -1,0 +1,190 @@
+// Group 2: Synthesis & Modulation (Oscillators & Synthesis, Modulation LFO/AM/FM/ADSR)
+
+export const DOCS_SYNTHESIS = [
+  {
+    slug: "synthesis",
+    group: "Synthesis & Modulation",
+    title: "Oscillators & Additive/Subtractive Synthesis",
+    subtitle: "PolyBLEP sawtooth & square, wavetable, additive harmonics, granular, Karplus-Strong, and noise",
+    description: "Generate alias-free periodic waveforms with PolyBLEP, build rich timbres with additive, wavetable, and granular synthesis, model plucked strings via Karplus-Strong, and synthesize white/pink noise.",
+    sections: [
+      {
+        id: "time-vs-freq",
+        heading: "Intuition: Waveform Shape vs Harmonic Spectrum",
+        body: "Every periodic waveform is completely defined either by its time-domain cycle shape or by the amplitudes and phases of its integer harmonics in the frequency domain.",
+        paragraphs: [
+          "A sine wave has a single spectral line at f0. A triangle wave adds only odd harmonics decaying rapidly as 1/n^2 (hollow, flute-like). A square wave has odd harmonics decaying slowly as 1/n (woody, clarinet-like), while a sawtooth wave contains every integer harmonic (even and odd) decaying as 1/n — making it the richest raw source for subtractive filtering.",
+          "Why PolyBLEP matters: A naive mathematical sawtooth or square wave jumps instantaneously in the time domain, which theoretically requires infinite harmonic bandwidth. At 44.1 kHz, harmonics above 22.05 kHz reflect downward as out-of-tune aliasing buzz. up.audio's oscSaw() and oscSquare() apply Polynomial Band-Limited Step (PolyBLEP) residual correction around every discontinuity, suppressing harsh aliasing without wavetable memory overhead.",
+        ],
+      },
+      {
+        id: "live-synth-widget",
+        heading: "Live Web Audio Oscillator Preview",
+        body: "Audition Sine, Triangle, Sawtooth, Square, and 2-Operator FM oscillators directly in your browser. Sweep the carrier pitch and observe the live oscilloscope trace.",
+        widget: "doc-synth-preview",
+        synthMode: "sawtooth",
+        synthMod: "0",
+        synthLfo: "0",
+        synthTitle: "Interactive Oscillator Waveform Lab",
+        synthSubtitle: "Compare pure sine, hollow triangle, bright sawtooth, and woody square spectra live.",
+      },
+      {
+        id: "parameter-guide",
+        heading: "Synthesis Engines & Parameter Impact",
+        steps: [
+          { title: "oscSine / oscTriangle / oscSaw / oscSquare", text: "Control pitch (freq in Hz), clip length (duration in s), sample rate (sr), and peak amplitude (amp). Detune two oscSaw() voices by 0.5% (e.g., 110.0 Hz + 110.55 Hz) for classic analog chorus thickness." },
+          { title: "AdditiveSynth & oscWavetable", text: "AdditiveSynth sums explicit partial amplitudes and ratios for organ drawbars or bell spectra; oscWavetable() scans any single-cycle float table with linear interpolation." },
+          { title: "Karplus-Strong Physical Modeling", text: "karplusStrong(freq, duration, sr, decay, seed) excites a pitch-length delay line with white noise and filters each loop pass. Higher decay (0.996–0.999) sustains like a steel guitar string; lower decay (0.985) sounds like a muted harp or pizzicato." },
+          { title: "noiseWhite & noisePink", text: "White noise has flat energy per Hz (bright snare/hi-hat transients); pink noise drops -3 dB/octave via Paul Kellet's 7-stage filter (natural rain, room tone, and EQ calibration)." },
+        ],
+        codeTitle: "synth_palette.up",
+        codeLang: "up",
+        runnable: true,
+        code: `import { AdditiveSynth, karplusStrong, noisePink, oscSaw, oscWavetable } from up.audio
+
+func main() {
+    sr = 44100
+    saw = oscSaw(110.0, 0.5, sr, 0.6)
+    wt = oscWavetable([0.0, 0.65, 1.0, 0.35, 0.0, -0.35, -1.0, -0.65], 220.0, 0.5, sr, 0.5)
+    organ = AdditiveSynth([1.0, 0.6, 0.4, 0.25, 0.15], sr).render(261.63, 0.5, 0.7)
+    pluck = karplusStrong(329.63, 0.8, sr, 0.996, 42)
+    pink = noisePink(0.5, sr, 0.25, 7)
+
+    print("saw rmsDb:", formatFloat(saw.rmsDb(), 2), "wt rms:", formatFloat(wt.rms(), 3))
+    print("organ peak:", formatFloat(organ.peak(), 3), "pluck rmsDb:", formatFloat(pluck.rmsDb(), 2))
+    print("pink rmsDb:", formatFloat(pink.rmsDb(), 2))
+}`,
+        expectedOutput: `saw rmsDb: -9.24 wt rms: 0.292
+organ peak: 0.499 pluck rmsDb: -18.74
+pink rmsDb: -26.16`,
+      },
+      {
+        id: "synth-output",
+        heading: "Verified Execution Output",
+        widget: "doc-output",
+        outputTitle: "up run synth_palette.up",
+        output: `saw rmsDb: -9.24 wt rms: 0.292
+organ peak: 0.499 pluck rmsDb: -18.74
+pink rmsDb: -26.16`,
+      },
+      {
+        id: "karplus-visual-audio",
+        heading: "Karplus-Strong Waveform & Playable Arpeggio",
+        body: "Physical waveguide pluck decay naturally damps high harmonics faster than the fundamental — visible in the sharp attack and smooth exponential tail below.",
+        demo: {
+          dark: "/examples/02_karplus_pluck/waveform_dark.svg",
+          light: "/examples/02_karplus_pluck/waveform_light.svg",
+          alt: "Karplus-Strong plucked string arpeggio waveform",
+          caption: "Karplus-Strong 12-note stereo arpeggio waveform rendered natively by up.audio renderWaveformSvg().",
+        },
+        widget: "doc-audio-player",
+        demoId: "karplus_arp",
+      },
+      {
+        id: "use-cases",
+        heading: "Domain Applications & Pitfalls",
+        table: {
+          headers: ["Domain", "Application", "Common Pitfall & Fix"],
+          rows: [
+            ["Music Production", "Detuned PolyBLEP basses, FM electric pianos, Karplus plucks", "Polyphonic clipping: scale per-voice amp by 1 / sqrt(voices) and add soft limiter"],
+            ["Speech & Acoustics", "White/pink noise test beds, glottal pulse sources", "DC offset in custom wavetables: center table mean at 0.0 or run dcBlock()"],
+            ["MIR Evaluation", "Ground-truth synthetic pitch, onset, and harmonic benchmarks", "High-note aliasing above 4 kHz: always prefer PolyBLEP oscSaw/oscSquare over naive ramps"],
+          ],
+        },
+      },
+      {
+        id: "related",
+        heading: "Related Documentation",
+        widget: "doc-related",
+        relatedSlugs: ["modulation", "biquad-filters", "time-effects", "quick-start"],
+      },
+    ],
+  },
+  {
+    slug: "modulation",
+    group: "Synthesis & Modulation",
+    title: "Modulation (LFO, AM, FM, Envelope ADSR)",
+    subtitle: "ADSR/AHDSR envelopes, LFO tremolo & vibrato, ring/amplitude modulation, and 2-op FM sidebands",
+    description: "Bring static waveforms to life using ADSR/AHDSR envelopes, LFO amplitude and pitch modulation, FM synthesis sideband theory, and sample-accurate AutomationCurve ramps.",
+    sections: [
+      {
+        id: "time-vs-freq",
+        heading: "Intuition: Sub-Audio Movement vs Audio-Rate Sidebands",
+        body: "Modulation varies one signal parameter (amplitude, frequency, phase, or filter cutoff) using another signal. The acoustic result changes dramatically once the modulator crosses ~20 Hz into the audio range.",
+        paragraphs: [
+          "Below ~15 Hz (LFO range), the human ear tracks modulation in the time domain: modulating amplitude produces rhythmic tremolo, and modulating pitch produces expressive vibrato. Envelopes (ADSR / AHDSR) act as one-shot modulators that sculpt note attack, sustain body, and natural release.",
+          "Above ~20 Hz (audio-rate AM and FM), perception shifts to the frequency domain. Amplitude/Ring Modulation (fxRingMod) splits a carrier fc into sum and difference sidebands (fc + fm and |fc - fm|). Frequency/Phase Modulation (oscFm) creates an infinite Bessel-weighted series of sidebands at fc ± k·fm whose brightness expands directly with the modulation index — enabling glassy electric pianos, brass swells, and metallic bells from just two sine oscillators.",
+        ],
+        demo: {
+          dark: "/demos/docs_adsr_fm_dark.svg",
+          light: "/demos/docs_adsr_fm_light.svg",
+          alt: "ADSR shaped FM voice with LFO vibrato waveform",
+          caption: "Real up.audio waveform showing 60 ms attack, 200 ms decay to 62% sustain, 300 ms release, and 5.2 Hz vibrato on a 2-operator FM voice.",
+        },
+      },
+      {
+        id: "live-fm-widget",
+        heading: "Live FM & LFO Modulation Sandbox",
+        body: "Switch to FM 2-Op mode and raise the FM Mod Index from Off to Heavy to hear harmonic sidebands bloom in real time, then sweep the LFO rate for vibrato motion.",
+        widget: "doc-synth-preview",
+        synthMode: "fm",
+        synthMod: "3.0",
+        synthLfo: "4.5",
+        synthTitle: "Interactive FM 2-Operator & LFO Lab",
+        synthSubtitle: "Carrier-to-modulator ratio 1:2 with real-time FM index and LFO vibrato depth.",
+      },
+      {
+        id: "parameter-steps",
+        heading: "Step-by-Step Parameter Impact",
+        steps: [
+          { title: "ADSR Attack & Release (seconds)", text: "Fast attack (0.003–0.015 s) yields percussive plucks; slow attack (0.08–0.4 s) creates lush pads. Always keep release >= 0.01 s to prevent end-of-note clicks." },
+          { title: "FM Modulator Ratio (modRatio)", text: "Integer ratios (1.0, 2.0, 3.0) produce harmonic musical timbres (e-piano, clavinet, organ). Non-integer ratios (1.414, 2.73) produce inharmonic bells, gongs, and sci-fi percussion." },
+          { title: "FM Modulation Index (modIndex)", text: "0.0 is a pure sine wave; 1.5–3.0 produces warm Rhodes/DX tones; 5.0–10.0 generates dense, bright brassy or metallic spectra. Decay the index over time for authentic acoustic brightness decay." },
+          { title: "LFO Rate & Depth (Tremolo / Vibrato)", text: "applyLfoTremolo(buf, rateHz, depth) pulses volume (depth 0.2–0.6); applyLfoVibrato(buf, rateHz, depthMs) modulates fractional delay (4.5–6.0 Hz at 1–2.5 ms feels vocal and natural)." },
+        ],
+        codeTitle: "modulation_lab.up",
+        codeLang: "up",
+        runnable: true,
+        code: `import { AdsrEnvelope, applyLfoTremolo, applyLfoVibrato, fxRingMod, oscFm, oscSine } from up.audio
+
+func main() {
+    sr = 44100
+    env = AdsrEnvelope(0.02, 0.14, 0.65, 0.20)
+    fmVoice = env.apply(oscFm(220.0, 2.0, 2.8, 0.8, sr, 0.75))
+    vib = applyLfoVibrato(fmVoice, 5.2, 1.8)
+    trem = applyLfoTremolo(vib, 3.5, 0.28)
+    ring = fxRingMod(oscSine(440.0, 0.5, sr, 0.6), 110.0, 1.0)
+
+    print("env@0.01s:", formatFloat(env.sampleAt(0.01, 0.8), 2), "env@0.30s:", formatFloat(env.sampleAt(0.30, 0.8), 2))
+    print("trem rmsDb:", formatFloat(trem.rmsDb(), 2), "ring peak:", formatFloat(ring.peak(), 3))
+}`,
+        expectedOutput: `env@0.01s: 0.50 env@0.30s: 0.65
+trem rmsDb: -9.67 ring peak: 0.557`,
+      },
+      {
+        id: "mod-output",
+        heading: "Verified Execution Output",
+        widget: "doc-output",
+        outputTitle: "up run modulation_lab.up",
+        output: `env@0.01s: 0.50 env@0.30s: 0.65
+trem rmsDb: -9.67 ring peak: 0.557`,
+      },
+      {
+        id: "pitfalls",
+        heading: "Domain Uses & Common Pitfalls",
+        bullets: [
+          "Music production: Combine slow LFO vibrato (5 Hz) + decaying FM index for realistic electric pianos and expressive synth leads.",
+          "Speech & sound design: Use fxRingMod() with 30–120 Hz carriers for robotic vocoder textures, or AhdsrEnvelope for gated drum hits.",
+          "FM aliasing trap: Extremely high modIndex (> 8) on high notes (above C6) pushes upper Bessel sidebands past Nyquist. Keep modIndex scaled down with pitch or render at 88.2/96 kHz and downsample via resamplePolyphase().",
+          "Zipper noise on parameter changes: When automating gain or cutoff across blocks, smooth control transitions with ParamSmoother or AutomationCurve instead of abrupt step jumps.",
+        ],
+      },
+      {
+        id: "related",
+        heading: "Related Documentation",
+        widget: "doc-related",
+        relatedSlugs: ["synthesis", "biquad-filters", "streaming", "time-effects"],
+      },
+    ],
+  },
+];

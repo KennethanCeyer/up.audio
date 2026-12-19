@@ -1,0 +1,382 @@
+// Group 4: Spectral Analysis & MIR (FFT & STFT, MIR Features, Loudness LUFS, Spectral Restoration)
+
+export const DOCS_SPECTRAL = [
+  {
+    slug: "fft-stft",
+    group: "Spectral Analysis & MIR",
+    title: "FFT & STFT Spectrograms",
+    subtitle: "Radix-2 RfftPlan, Hann/Blackman/Kaiser windows, COLA-exact ISTFT, CQT, and native SVG spectrograms",
+    description: "Transform audio between time and frequency with RfftPlan, STFT/ISTFT perfect overlap-add reconstruction, Constant-Q Transform, Fast Griffin-Lim, and built-in monochrome SVG spectrograms.",
+    sections: [
+      {
+        id: "time-vs-freq",
+        heading: "Intuition: The Time-Frequency Uncertainty Trade-off",
+        body: "An FFT reveals every frequency present across an entire clip, but discards *when* each note happened. The Short-Time Fourier Transform (STFT) solves this by sliding a tapered window (Hann, Hamming, Blackman, or Kaiser) across the waveform in overlapping hops.",
+        paragraphs: [
+          "Every STFT configuration balances time resolution against frequency resolution: a larger window (nFft = 2048 or 4096 at 44.1 kHz → 46–93 ms) resolves closely spaced bass notes (~10–20 Hz per bin) but smears sharp drum transients; a smaller window (nFft = 256 or 512 → 6–12 ms) pinpoints exact transient onsets at the expense of coarser low-frequency bins.",
+          "To invert an STFT back to audio cleanly via istft(), the overlapping windows must satisfy the Constant Overlap-Add (COLA) condition (for example, Hann window with hop = nFft / 4 or nFft / 2). up.audio's complex STFT → ISTFT achieves interior reconstruction error below 1e-10.",
+        ],
+        demo: {
+          dark: "/demos/spectrogram_dark.svg",
+          light: "/demos/spectrogram_light.svg",
+          alt: "40-band Mel spectrogram rendered natively by up.audio",
+          caption: "40-band Mel spectrogram of FM polyphonic chords rendered natively to SVG by renderSpectrogramSvg() with zero external plotting dependencies.",
+        },
+      },
+      {
+        id: "stft-parameters",
+        heading: "Choosing nFft, hopSize & Window Type",
+        table: {
+          headers: ["Application", "Recommended nFft / hop", "Why"],
+          rows: [
+            ["Speech / ASR (16 kHz)", "nFft = 512 (32 ms), hop = 128 (8 ms)", "Matches vocal tract stationarity while tracking fast consonants"],
+            ["Music Pitch & Chords (44.1 kHz)", "nFft = 2048 or 4096, hop = 512", "Fine frequency spacing (10–21 Hz) separates low bass semitones"],
+            ["Percussion & Onset Tracking", "nFft = 512–1024, hop = 128–256", "Crisp 3–6 ms temporal attack resolution"],
+            ["Phase Vocoder / Denoising", "nFft = 1024 or 2048, hop = nFft / 4", "75% overlap guarantees smooth COLA reconstruction after spectral edits"],
+          ],
+        },
+      },
+      {
+        id: "stft-code",
+        heading: "Complex STFT ↔ ISTFT Perfect Reconstruction & CQT",
+        body: "Compute a full complex STFT, verify near-machine-precision COLA overlap-add reconstruction with istft(), project to dB Mel spectrogram, and run a musically spaced Constant-Q Transform.",
+        codeTitle: "stft_roundtrip.up",
+        codeLang: "up",
+        runnable: true,
+        code: `import { RfftPlan, oscFm, oscSine, snrDb } from up.audio
+
+func main() {
+    sr = 16000
+    sig = oscSine(440.0, 0.35, sr, 0.7).mixAt(oscFm(220.0, 2.0, 2.0, 0.35, sr, 0.3), 0, 1.0)
+    sp = sig.stft(nFft = 512, hop = 128)
+    rebuilt = sp.istft(hop = 128)
+
+    # Measure COLA reconstruction accuracy on steady-state interior
+    refMid = sig.slice(512, sig.frames - 512)
+    recMid = rebuilt.slice(512, sig.frames - 512)
+
+    melDb = sp.toMel(nMels = 40).toDb()
+    cqtSpec = sig.cqt(hopSize = 256, fMin = 65.4, nBins = 36, binsPerOctave = 12)
+    plan = RfftPlan(1024)
+
+    print("stft frames:", sp.frames, "bins:", sp.bins)
+    print("istft interior SNR dB:", formatFloat(snrDb(refMid, recMid), 1))
+    print("mel bins:", melDb.bins, "cqt bins:", cqtSpec.bins, "rfft plan size:", plan.nFft)
+}`,
+        expectedOutput: `stft frames: 40 bins: 257
+istft interior SNR dB: 240.0
+mel bins: 40 cqt bins: 36 rfft plan size: 1024`,
+      },
+      {
+        id: "stft-output",
+        heading: "Verified Execution Output",
+        widget: "doc-output",
+        outputTitle: "up run stft_roundtrip.up",
+        outputBadge: "COLA Exact",
+        output: `stft frames: 40 bins: 257
+istft interior SNR dB: 240.0
+mel bins: 40 cqt bins: 36 rfft plan size: 1024`,
+      },
+      {
+        id: "pitfalls",
+        heading: "Common Pitfalls & Prevention",
+        bullets: [
+          "Spectral leakage from unwindowed blocks: Passing a raw rectangular slice into an FFT splashes energy across distant bins. Always apply a Hann or Blackman window (which stft() does automatically).",
+          "Non-power-of-2 FFT sizes: Radix-2 plans require powers of 2. RfftPlan automatically rounds up non-power-of-2 requests safely, while audioFftInPlace() validates power-of-2 length.",
+          "Modifying STFT magnitudes without phase consistency: Heavy per-bin edits can create phase smearing; use 75% overlap (hop = nFft / 4) or griffinLim() when reconstructing from magnitude-only spectrograms.",
+        ],
+      },
+      {
+        id: "related",
+        heading: "Related Documentation",
+        widget: "doc-related",
+        relatedSlugs: ["mir-features", "spectral-restoration", "fir-convolution", "performance-simd"],
+      },
+    ],
+  },
+  {
+    slug: "mir-features",
+    group: "Spectral Analysis & MIR",
+    title: "MIR Feature Extraction (Pitch, Onset, MFCC)",
+    subtitle: "YIN & pYIN pitch tracking, Mel/MFCC + deltas, spectral centroid/rolloff/flux, chroma, tempo & VAD",
+    description: "Extract Music Information Retrieval and speech features directly in up: YIN/pYIN fundamental frequency, MFCC + delta features, chroma, spectral descriptors, onset detection, beat tracking, and silence segmentation.",
+    sections: [
+      {
+        id: "time-vs-freq",
+        heading: "Intuition: Mapping Raw Waveforms to Musical & Perceptual Features",
+        body: "MIR bridges low-level DSP with human perception: pitch corresponds to periodic fundamental frequency (f0), timbre corresponds to the coarse spectral envelope (MFCCs, centroid, rolloff), rhythm corresponds to sudden broadband energy jumps (spectral flux onsets), and harmony maps energy into 12 octave-folded pitch classes (chroma).",
+        paragraphs: [
+          "In the time domain, YIN and probabilistic pYIN (pyin()) compute the cumulative mean normalized difference function across lags, finding sub-sample fundamental frequency cleanly even when the fundamental itself is weaker than upper harmonics (missing-fundamental instruments).",
+          "In the frequency domain, Mel filterbanks warp linear Hz onto the logarithmic Mel scale that matches human cochlear spacing; taking log energy + Type-II DCT yields 13 decorrelated MFCC coefficients that feed speech recognition, instrument classifiers, and audio similarity search.",
+        ],
+        demo: {
+          dark: "/examples/05_spectral_analysis/spectrogram_dark.svg",
+          light: "/examples/05_spectral_analysis/spectrogram_light.svg",
+          alt: "Mel spectrogram of FM chord change analyzed with STFT, MFCC, and YIN",
+          caption: "Mel spectrogram from examples/05_spectral_analysis showing harmonic partials shifting cleanly between two FM chords.",
+        },
+      },
+      {
+        id: "feature-matrix",
+        heading: "MIR Feature Reference & Domain Uses",
+        table: {
+          headers: ["Feature / Function", "Domain", "What It Measures & Typical Range"],
+          rows: [
+            ["pitchEstimateYin / buf.pyin()", "Time / Auto-diff", "Fundamental pitch f0 in Hz (speech: 75–400 Hz; vocals/melody: 80–1200 Hz)"],
+            ["mfcc / mfccDelta", "Mel + DCT", "13–40 timbral cepstral coefficients + velocity/acceleration deltas for ML/ASR"],
+            ["spectralCentroid / spectralRolloff", "Frequency", "Center of spectral mass & 85% energy frequency (brightness indicators in Hz)"],
+            ["detectOnsets / spectralFlux", "Time-Frequency", "Note attacks, drum transients, and syllable boundaries in seconds"],
+            ["buf.chromaStft()", "Pitch Class", "12-bin C..B harmonic profile for chord recognition and key detection"],
+            ["buf.tempo() / buf.beatTrack()", "Rhythm", "Estimated BPM and beat timestamp grid"],
+            ["buf.splitSilence(topDb)", "Energy / VAD", "Non-silent speech or phrase intervals for dataset chunking"],
+          ],
+        },
+      },
+      {
+        id: "mir-code",
+        heading: "Extracting a Complete JSON-Style MIR Feature Summary",
+        body: "Analyze a harmonic phrase for YIN pitch, spectral centroid, 85% rolloff, zero-crossing rate, 13-dim MFCCs, and 12-class chroma in a single pass.",
+        codeTitle: "mir_summary.up",
+        codeLang: "up",
+        runnable: true,
+        code: `import { mfcc, oscFm, oscSine, pitchEstimateYin, spectralCentroid, spectralRolloff, zeroCrossingRate } from up.audio
+
+func main() {
+    sr = 44100
+    tone = oscSine(440.0, 0.4, sr, 0.8)
+    rich = oscFm(220.0, 2.0, 2.5, 0.5, sr, 0.7)
+
+    f0 = pitchEstimateYin(tone, 80.0, 1000.0, 0.15)
+    centroid = spectralCentroid(rich, 1024)
+    rolloff = spectralRolloff(rich, 1024, 0.85)
+    zcr = zeroCrossingRate(tone)
+    coeffs = mfcc(rich, 1024, 512, 40, 13)
+    chroma = rich.chromaStft(2048, 512, 12)
+
+    print("{")
+    print("  \"yin_f0_hz\": " + formatFloat(f0, 2) + ",")
+    print("  \"centroid_hz\": " + formatFloat(centroid, 1) + ",")
+    print("  \"rolloff85_hz\": " + formatFloat(rolloff, 1) + ",")
+    print("  \"zcr\": " + formatFloat(zcr, 4) + ",")
+    print("  \"mfcc_frames\": " + str(len(coeffs)) + ", \"mfcc_dims\": " + str(len(coeffs[0])) + ",")
+    print("  \"chroma_bins\": " + str(chroma.bins))
+    print("}")
+}`,
+        expectedOutput: `{
+  "yin_f0_hz": 440.02,
+  "centroid_hz": 830.2,
+  "rolloff85_hz": 1119.7,
+  "zcr": 0.0199,
+  "mfcc_frames": 42, "mfcc_dims": 13,
+  "chroma_bins": 12
+}`,
+      },
+      {
+        id: "mir-output",
+        heading: "Verified JSON Feature Output",
+        widget: "doc-output",
+        outputTitle: "up run mir_summary.up",
+        outputBadge: "JSON stdout",
+        output: `{
+  "yin_f0_hz": 440.02,
+  "centroid_hz": 830.2,
+  "rolloff85_hz": 1119.7,
+  "zcr": 0.0199,
+  "mfcc_frames": 42, "mfcc_dims": 13,
+  "chroma_bins": 12
+}`,
+      },
+      {
+        id: "pitfalls",
+        heading: "Common Pitfalls & Prevention",
+        bullets: [
+          "Octave errors in pitch estimation: Narrow minHz and maxHz to the physical instrument/voice range (e.g., 75–350 Hz for adult speech) and keep YIN threshold around 0.12–0.20.",
+          "Mixing sample rates across ML datasets: MFCC filterbanks depend directly on sampleRate. Resample all inputs to a single canonical rate (e.g., 16 kHz or 22.05 kHz) with resamplePolyphase() before feature extraction.",
+          "DC offset skewing ZCR and low Mel bands: Always run dcBlock() on microphone recordings before computing zeroCrossingRate() or MFCCs.",
+        ],
+      },
+      {
+        id: "related",
+        heading: "Related Documentation",
+        widget: "doc-related",
+        relatedSlugs: ["fft-stft", "loudness-lufs", "spectral-restoration", "migration-guide"],
+      },
+    ],
+  },
+  {
+    slug: "loudness-lufs",
+    group: "Spectral Analysis & MIR",
+    title: "Loudness Metering & True Peak (LUFS)",
+    subtitle: "Full ITU-R BS.1770-4 / EBU R128 K-weighting, dual-gating LUFS, LRA, 4x True Peak (dBTP), and streaming normalization",
+    description: "Measure broadcast-accurate Integrated, Short-Term, and Momentary LUFS, Loudness Range (LRA), and 4x oversampled True Peak (dBTP), and master audio cleanly to -14 LUFS / -1 dBTP.",
+    sections: [
+      {
+        id: "time-vs-freq",
+        heading: "Intuition: Why Sample Peak ≠ Perceived Loudness",
+        body: "Two tracks peaking at -1.0 dBFS can differ by 12 dB in perceived loudness. ITU-R BS.1770-4 and EBU R128 solve this by modeling human ear frequency sensitivity (K-weighting), multi-scale temporal integration, and silence gating.",
+        paragraphs: [
+          "In the frequency domain, the 2-stage K-weighting cascade applies a +4 dB high-frequency shelf (modeling acoustic diffraction around the human head) followed by a gentle highpass RLB filter (de-emphasizing sub-bass rumble below 60 Hz).",
+          "In the time domain, K-weighted energy is integrated over sliding 400 ms Momentary blocks (75% overlap) and 3.0 s Short-Term windows. Integrated LUFS applies two-stage gating: first dropping blocks below -70 LUFS (silence), then dropping blocks more than 10 LU below the ungated average (quiet intros/pauses). Meanwhile, 48-tap 4x polyphase oversampling detects inter-sample True Peaks (dBTP) that exceed digital sample values after DAC reconstruction.",
+        ],
+        demo: {
+          dark: "/demos/docs_lufs_wave_dark.svg",
+          light: "/demos/docs_lufs_wave_light.svg",
+          alt: "Stereo FM chord master normalized to -14.0 LUFS with -1.0 dBTP True Peak protection",
+          caption: "Waveform normalized by normalizeLufs(chord, -14.0, -1.0): exact -14.00 LUFS integrated loudness with -5.66 dBTP true-peak headroom.",
+        },
+      },
+      {
+        id: "streaming-targets",
+        heading: "Broadcast & Streaming Loudness Standards",
+        table: {
+          headers: ["Platform / Standard", "Integrated Target", "True Peak Ceiling"],
+          rows: [
+            ["Spotify / YouTube / Tidal", "-14.0 LUFS", "-1.0 dBTP"],
+            ["Apple Music (Sound Check)", "-16.0 LUFS", "-1.0 dBTP"],
+            ["Podcasts (AES TD1008)", "-16.0 LUFS (stereo) / -19.0 (mono)", "-1.0 dBTP"],
+            ["EBU R128 Broadcast (EU)", "-23.0 LUFS (±0.5 LU)", "-1.0 dBTP"],
+            ["ATSC A/85 Broadcast (US)", "-24.0 LKFS", "-2.0 dBTP"],
+          ],
+        },
+      },
+      {
+        id: "lufs-code",
+        heading: "Measuring EBU Tech 3341 Compliance & Safe Normalization",
+        body: "Verify the canonical EBU Tech 3341 calibration signal (1 kHz 0 dBFS mono sine = -3.01 LUFS), then normalize a stereo mix to -14.0 LUFS while enforcing a -1.0 dBTP true-peak ceiling.",
+        codeTitle: "loudness_r128.up",
+        codeLang: "up",
+        runnable: true,
+        code: `import { measureLoudness, normalizeLufs, oscSine, synthChordFm } from up.audio
+
+func main() {
+    sr = 48000
+    # EBU Tech 3341 calibration: 1 kHz 0 dBFS sine -> -3.01 LUFS
+    cal = oscSine(1000.0, 2.0, sr, 1.0)
+    calRep = measureLoudness(cal)
+
+    mix = synthChordFm([57.0, 60.0, 64.0, 69.0], 2.0, sr, 2.0, 2.4).toStereo(0.0)
+    master = normalizeLufs(mix, -14.0, -1.0)
+    rep = measureLoudness(master)
+
+    print("1kHz 0dBFS cal LUFS:", formatFloat(calRep.integratedLufs, 2), "dBTP:", formatFloat(calRep.truePeakDbfs, 2))
+    print("master LUFS:", formatFloat(rep.integratedLufs, 2), "momentaryMax:", formatFloat(rep.momentaryMaxLufs, 2))
+    print("master shortTermMax:", formatFloat(rep.shortTermMaxLufs, 2), "LRA:", formatFloat(rep.loudnessRangeLu, 2), "dBTP:", formatFloat(rep.truePeakDbfs, 2))
+}`,
+        expectedOutput: `1kHz 0dBFS cal LUFS: -3.00 dBTP: 0.00
+master LUFS: -14.00 momentaryMax: -13.32
+master shortTermMax: -14.20 LRA: 0.00 dBTP: -5.70`,
+      },
+      {
+        id: "lufs-output",
+        heading: "Verified EBU R128 Measurement Output",
+        widget: "doc-output",
+        outputTitle: "up run loudness_r128.up",
+        outputBadge: "ITU-R BS.1770-4",
+        output: `1kHz 0dBFS cal LUFS: -3.00 dBTP: 0.00
+master LUFS: -14.00 momentaryMax: -13.32
+master shortTermMax: -14.20 LRA: 0.00 dBTP: -5.70`,
+      },
+      {
+        id: "pitfalls",
+        heading: "Common Pitfalls & Prevention",
+        bullets: [
+          "Inter-sample clipping (sample peak <= 0 dBFS but True Peak > 0 dBTP): Lossy codecs (AAC/OGG/MP3) and hardware DAC oversampling filters clip inter-sample peaks audibly. Always pass truePeakMax = -1.0 to normalizeLufs().",
+          "Measuring clips shorter than 400 ms: BS.1770-4 momentary blocks are 400 ms long; very short drum one-shots return gated fallback values. Measure full phrases (>= 1–3 s) for reliable Integrated LUFS and LRA.",
+          "Confusing RMS dB with LUFS: Unweighted RMS over-counts sub-bass and ignores pauses; use measureLoudness() or reactive AudioMeter.lufsStream() for perceptual metering.",
+        ],
+      },
+      {
+        id: "related",
+        heading: "Related Documentation",
+        widget: "doc-related",
+        relatedSlugs: ["dynamics", "mir-features", "streaming", "quick-start"],
+      },
+    ],
+  },
+  {
+    slug: "spectral-restoration",
+    group: "Spectral Analysis & MIR",
+    title: "Spectral Denoising, HPSS & Pitch Shift",
+    subtitle: "Wiener & Spectral Subtraction denoising, Harmonic-Percussive Separation, and formant-preserving pitch shift",
+    description: "Clean noisy voice/field recordings with SpectralDenoiser, separate harmonic tones from percussive hits via HPSS, and transpose vocals cleanly with cepstral formant-preserving pitchShiftFormant.",
+    sections: [
+      {
+        id: "time-vs-freq",
+        heading: "Intuition: Editing Audio Directly in the STFT Plane",
+        body: "Time-domain EQ cannot separate steady broadband hiss from speech because both occupy 300 Hz–8 kHz simultaneously. In the STFT plane, stationary noise forms a flat floor across every frame while speech and music concentrate energy into sparse harmonic peaks.",
+        paragraphs: [
+          "SpectralDenoiser learns the per-bin noise power spectrum (either from a short noise-only clip via learnNoiseProfile() or automatically from the quietest frames) and applies a smooth Wiener or spectral-subtraction gain mask with a minimum spectral floor to suppress musical-noise artifacts.",
+          "Similarly, Harmonic-Percussive Source Separation (hpss()) runs median filters along the time axis (preserving horizontal harmonic lines) and frequency axis (preserving vertical percussive transients), while pitchShiftFormant() extracts the vocal tract spectral envelope via cepstral liftering so transposing voice pitch does not produce a 'chipmunk' or 'giant' timbre.",
+        ],
+        demo: {
+          dark: "/demos/docs_denoise_spec_dark.svg",
+          light: "/demos/docs_denoise_spec_light.svg",
+          alt: "Mel spectrogram comparing noisy melody vs Wiener SpectralDenoiser cleaned output",
+          caption: "Left half: melody buried in broadband white noise (14.75 dB SNR). Right half: Wiener SpectralDenoiser removes the background haze cleanly (28.63 dB SNR, +13.9 dB gain).",
+        },
+      },
+      {
+        id: "denoise-audio-ab",
+        heading: "Hear Spectral Denoising Live (Noisy vs Cleaned A/B)",
+        body: "Listen to the exact signal plotted above: the first half contains broadband noise, followed by a brief gap and the Wiener-denoised output.",
+        widget: "doc-audio-player",
+        demoId: "docs_denoise_compare",
+      },
+      {
+        id: "restoration-code",
+        heading: "Wiener Denoising, HPSS & Formant-Preserving Pitch Shift",
+        body: "Measure real SNR improvement with SpectralDenoiser, separate harmonic vs percussive energy, and transpose a vocal/harmonic signal up +4 semitones while preserving its formant envelope.",
+        codeTitle: "spectral_restore.up",
+        codeLang: "up",
+        runnable: true,
+        code: `import { SpectralDenoiser, noiseWhite, oscSine, pitchShiftFormant, snrDb } from up.audio
+
+func main() {
+    sr = 16000
+    clean = oscSine(330.0, 0.4, sr, 0.65).concat(oscSine(440.0, 0.4, sr, 0.65))
+    hiss = noiseWhite(clean.duration(), sr, 0.14, 99)
+    noisy = clean.mixAt(hiss, 0, 1.0)
+
+    denoiser = SpectralDenoiser(1024, 256, 1.8, 0.03, 0.55, "wiener")
+        .learnNoiseProfile(noiseWhite(0.3, sr, 0.14, 77))
+    restored = denoiser.process(noisy)
+
+    hp = clean.hpss(512, 128, 9)
+    shifted = pitchShiftFormant(clean, 4.0, 1024, 256, 32)
+
+    print("SNR before dB:", formatFloat(snrDb(clean, noisy), 2), "after dB:", formatFloat(snrDb(clean, restored), 2))
+    print("HPSS harmonic rms:", formatFloat(hp.harmonic.rms(), 3), "percussive rms:", formatFloat(hp.percussive.rms(), 3))
+    print("formant-shifted frames:", shifted.frames, "rmsDb:", formatFloat(shifted.rmsDb(), 2))
+}`,
+        expectedOutput: `SNR before dB: 15.11 after dB: 24.75
+HPSS harmonic rms: 0.474 percussive rms: 0.119
+formant-shifted frames: 12800 rmsDb: 2.46`,
+      },
+      {
+        id: "restoration-output",
+        heading: "Verified Execution Output",
+        widget: "doc-output",
+        outputTitle: "up run spectral_restore.up",
+        outputBadge: "+9.6 dB SNR",
+        output: `SNR before dB: 15.11 after dB: 24.75
+HPSS harmonic rms: 0.474 percussive rms: 0.119
+formant-shifted frames: 12800 rmsDb: 2.46`,
+      },
+      {
+        id: "pitfalls",
+        heading: "Parameter Guidance & Common Pitfalls",
+        bullets: [
+          "Musical noise ('watery chirps'): Over-aggressive oversubtraction (alpha > 3.0) with floorGain = 0.0 leaves isolated random bins popping in and out. Keep floorGain around 0.03–0.08, smooth around 0.5–0.7, and prefer \"wiener\" mode for natural speech.",
+          "Extreme pitch shifts (> ±7 semitones): Phase vocoders preserve pitch accurately, but shifts beyond a fifth can soften sharp drum attacks. Run hpss() first to shift only the harmonic stem and re-mix the crisp percussive stem!",
+          "Noise profile contamination: Ensure the clip passed to learnNoiseProfile() contains only background room tone/hiss — never voice or melody — or those frequencies will be carved out.",
+        ],
+      },
+      {
+        id: "related",
+        heading: "Related Documentation",
+        widget: "doc-related",
+        relatedSlugs: ["fft-stft", "mir-features", "dynamics", "migration-guide"],
+      },
+    ],
+  },
+];
