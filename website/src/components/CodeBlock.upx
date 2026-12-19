@@ -9,6 +9,7 @@ import {
     unregisterActivePlayer,
 } from '../lib/audioEngine.upx'
 import { executeAudioSnippet, lookupVerifiedOutput } from '../lib/snippetRunner.upx'
+import { trackCodeRun } from '../lib/analytics.upx'
 import { SNIPPET_TOOLCHAIN } from '../data/snippetOutputs.upx'
 
 export { highlightCode }
@@ -98,10 +99,32 @@ export func CodeBlock({
         const seq = runSeqRef.current + 1
         runSeqRef.current = seq
         setRunning(true)
-        const res = executeAudioSnippet(source, verifiedOutput)
+        let res = null
+        try {
+            res = executeAudioSnippet(source, verifiedOutput)
+        } catch (err) {
+            res = {
+                ok: false,
+                output: "",
+                error: String(err && err.message ? err.message : err),
+                engine: "up.audio runner",
+                elapsedMs: 0
+            }
+        }
         if runSeqRef.current !== seq { return }
         setRunResult(res)
         setRunning(false)
+        trackCodeRun({
+            site: "up.audio",
+            surface: "code_block",
+            preset: title || resolvedLang || "snippet",
+            modified: false,
+            code: source,
+            ok: res.ok,
+            engine: res.engine,
+            elapsedMs: res.elapsedMs,
+            error: res.error
+        })
     }
 
     const handleAudioToggle = () => {
@@ -161,6 +184,9 @@ export func CodeBlock({
                     onClick={handleRun}
                     disabled={running}
                     aria-label={running ? "Running code snippet" : "Run code snippet"}
+                    data-ga-event="code_run"
+                    data-ga-site="up.audio"
+                    data-ga-surface="code_block"
                 >
                     <i className={running ? "ri-loader-4-line" : "ri-play-fill"} aria-hidden="true" />
                     <span>{running ? "Running..." : "Run"}</span>

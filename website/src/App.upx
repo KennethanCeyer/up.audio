@@ -20,6 +20,7 @@ import { ReferencePage } from './pages/ReferencePage.upx'
 import { BenchmarksPage } from './pages/BenchmarksPage.upx'
 import { AUDIO_DOC_CHAPTERS, AUDIO_DOC_GROUPS, findAudioDocChapter } from './data/docs.upx'
 import { REFERENCE_MODULES } from './data/reference.upx'
+import { trackPageView } from './lib/analytics.upx'
 
 const ECOSYSTEM_SITES = [
     { label: "up", href: "https://uplang.dev" },
@@ -181,7 +182,9 @@ export func App({ initialPath }) {
 
     useEffect(() => {
         if typeof document === "undefined" { return }
-        document.title = getRouteMeta(route).title
+        const meta = getRouteMeta(route)
+        document.title = meta.title
+        trackPageView(route, meta)
     }, [route])
 
     const toggleTheme = () => {
