@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { CodeBlock, CopyButton, ImageLightbox } from 'wrapup'
+import { CopyButton, ImageLightbox } from 'wrapup'
+import { CodeBlock } from '../components/CodeBlock.upx'
 import { WaveformAudioPlayer } from '../components/WaveformAudioPlayer.upx'
 import { AUDIO_DEMOS } from '../data/demos.upx'
 import { SHOWCASE_EXAMPLES } from '../data/examples.upx'
@@ -37,7 +38,7 @@ func demoForExample(ex) {
     }
 }
 
-export func ExamplesPage({ theme }) {
+export func ExamplesPage({ theme, navigate }) {
     const [activeCat, setActiveCat] = useState("all")
     const [openCodeId, setOpenCodeId] = useState(SHOWCASE_EXAMPLES[0].id)
     const [activeAudioId, setActiveAudioId] = useState(null)
@@ -141,7 +142,15 @@ export func ExamplesPage({ theme }) {
                         </button>
                     </div>
 
-                    {codeOpen && <CodeBlock title={ex.repoPath} lang="up" code={ex.code} />}
+                    {codeOpen && <CodeBlock
+                        title={ex.repoPath}
+                        lang="up"
+                        code={ex.code}
+                        output={ex.output}
+                        runnable={true}
+                        demoWav={ex.audioSrc}
+                        onRun={navigate ? () => navigate("/playground") : undefined}
+                    />}
                 </article>
             })}
         </div>

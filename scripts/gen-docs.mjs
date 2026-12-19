@@ -429,7 +429,7 @@ function renderMarkdown(modules, stats) {
     for (const sym of mod.symbols) {
       out.push(`### \`${sym.name}\``);
       out.push("");
-      out.push("```up");
+      out.push("```text");
       out.push(sym.signature);
       out.push("```");
       out.push("");

@@ -49,7 +49,7 @@ Package metadata and unified re-exports for all up.audio submodules. Source file
 
 ### `upAudioVersion`
 
-```up
+```text
 func upAudioVersion() -> str
 ```
 
@@ -72,7 +72,7 @@ Interleaved multi-channel PCM container, channel layout conversions, AudioArray 
 
 ### `AUDIO_PI`
 
-```up
+```text
 const AUDIO_PI: float = 3.14159265358979323846
 ```
 
@@ -80,7 +80,7 @@ Ratio of a circle's circumference to its diameter (pi).
 
 ### `AUDIO_TAU`
 
-```up
+```text
 const AUDIO_TAU: float = 6.28318530717958647692
 ```
 
@@ -88,7 +88,7 @@ Full turn in radians (2 * pi).
 
 ### `clampF`
 
-```up
+```text
 func clampF(x: float, lo: float, hi: float) -> float
 ```
 
@@ -103,7 +103,7 @@ Returns: Value clamped to [lo, hi].
 
 ### `clampI`
 
-```up
+```text
 func clampI(x: int, lo: int, hi: int) -> int
 ```
 
@@ -118,7 +118,7 @@ Returns: Integer clamped to [lo, hi].
 
 ### `dbToLinear`
 
-```up
+```text
 func dbToLinear(db: float) -> float
 ```
 
@@ -139,7 +139,7 @@ func main() {
 
 ### `linearToDb`
 
-```up
+```text
 func linearToDb(lin: float) -> float
 ```
 
@@ -154,7 +154,7 @@ Returns: Level in decibels.
 
 ### `AudioArray`
 
-```up
+```text
 class AudioArray
 ```
 
@@ -164,7 +164,7 @@ Enables seamless zero-dependency interoperability between AudioBuffer, Spectrogr
 
 ### `AudioArray.init`
 
-```up
+```text
 func AudioArray.init(shape: List<int>, data: List<float>)
 ```
 
@@ -176,7 +176,7 @@ Parameters:
 
 ### `AudioArray.ndim`
 
-```up
+```text
 func AudioArray.ndim() -> int
 ```
 
@@ -186,7 +186,7 @@ Returns: Number of axes in shape.
 
 ### `AudioArray.size`
 
-```up
+```text
 func AudioArray.size() -> int
 ```
 
@@ -196,7 +196,7 @@ Returns: Element count.
 
 ### `AudioArray.at2d`
 
-```up
+```text
 func AudioArray.at2d(row: int, col: int) -> float
 ```
 
@@ -210,7 +210,7 @@ Returns: Scalar float64 value at (row, col).
 
 ### `AudioArray.reshape`
 
-```up
+```text
 func AudioArray.reshape(newShape: List<int>) -> AudioArray
 ```
 
@@ -223,7 +223,7 @@ Returns: Reshaped AudioArray.
 
 ### `AudioBuffer`
 
-```up
+```text
 class AudioBuffer
 ```
 
@@ -233,7 +233,7 @@ Samples are stored as 64 bit floats in interleaved frame order (frame * channels
 
 ### `AudioBuffer.init`
 
-```up
+```text
 func AudioBuffer.init(frames: int, channels: int, sampleRate: int, samples: List<float>)
 ```
 
@@ -247,7 +247,7 @@ Parameters:
 
 ### `AudioBuffer.duration`
 
-```up
+```text
 func AudioBuffer.duration() -> float
 ```
 
@@ -257,7 +257,7 @@ Returns: Duration in seconds, or 0.0 if sampleRate is non-positive.
 
 ### `AudioBuffer.get`
 
-```up
+```text
 func AudioBuffer.get(frame: int, ch: int) -> float
 ```
 
@@ -273,7 +273,7 @@ Returns: Sample amplitude at (frame, ch), or 0.0 if out of range.
 
 ### `AudioBuffer.set`
 
-```up
+```text
 func AudioBuffer.set(frame: int, ch: int, v: float) -> nil
 ```
 
@@ -290,7 +290,7 @@ Returns: nil
 
 ### `AudioBuffer.clone`
 
-```up
+```text
 func AudioBuffer.clone() -> AudioBuffer
 ```
 
@@ -300,7 +300,7 @@ Returns: Cloned AudioBuffer with copied sample memory.
 
 ### `AudioBuffer.toMono`
 
-```up
+```text
 func AudioBuffer.toMono() -> AudioBuffer
 ```
 
@@ -310,7 +310,7 @@ Returns: Single channel AudioBuffer with the same frame count and sample rate.
 
 ### `AudioBuffer.toStereo`
 
-```up
+```text
 func AudioBuffer.toStereo(pan: float = 0.0) -> AudioBuffer
 ```
 
@@ -323,7 +323,7 @@ Returns: Stereo AudioBuffer with equal power left and right gains.
 
 ### `AudioBuffer.toChannels`
 
-```up
+```text
 func AudioBuffer.toChannels(targetChannels: int) -> AudioBuffer
 ```
 
@@ -336,7 +336,7 @@ Returns: AudioBuffer with targetChannels interleaved channels.
 
 ### `AudioBuffer.slice`
 
-```up
+```text
 func AudioBuffer.slice(startFrame: int, endFrame: int) -> AudioBuffer
 ```
 
@@ -350,7 +350,7 @@ Returns: New AudioBuffer containing the sliced frame range.
 
 ### `AudioBuffer.concat`
 
-```up
+```text
 func AudioBuffer.concat(other: AudioBuffer) -> AudioBuffer
 ```
 
@@ -365,7 +365,7 @@ Returns: Combined AudioBuffer with length frames + other.frames.
 
 ### `AudioBuffer.mixAt`
 
-```up
+```text
 func AudioBuffer.mixAt(other: AudioBuffer, offsetFrames: int = 0, gain: float = 1.0) -> AudioBuffer
 ```
 
@@ -382,7 +382,7 @@ Returns: New mixed AudioBuffer.
 
 ### `AudioBuffer.applyGain`
 
-```up
+```text
 func AudioBuffer.applyGain(gain: float) -> AudioBuffer
 ```
 
@@ -395,7 +395,7 @@ Returns: Scaled AudioBuffer.
 
 ### `AudioBuffer.peak`
 
-```up
+```text
 func AudioBuffer.peak() -> float
 ```
 
@@ -405,7 +405,7 @@ Returns: Peak linear amplitude in [0.0, +inf).
 
 ### `AudioBuffer.rms`
 
-```up
+```text
 func AudioBuffer.rms() -> float
 ```
 
@@ -415,7 +415,7 @@ Returns: Linear RMS amplitude, or 0.0 for an empty buffer.
 
 ### `AudioBuffer.rmsDb`
 
-```up
+```text
 func AudioBuffer.rmsDb() -> float
 ```
 
@@ -425,7 +425,7 @@ Returns: RMS level in dBFS.
 
 ### `AudioBuffer.normalize`
 
-```up
+```text
 func AudioBuffer.normalize(targetPeak: float = 0.95) -> AudioBuffer
 ```
 
@@ -438,7 +438,7 @@ Returns: Normalized AudioBuffer, or a clone if the buffer is silent.
 
 ### `AudioBuffer.fadeIn`
 
-```up
+```text
 func AudioBuffer.fadeIn(seconds: float) -> AudioBuffer
 ```
 
@@ -451,7 +451,7 @@ Returns: New AudioBuffer with the fade in applied.
 
 ### `AudioBuffer.fadeOut`
 
-```up
+```text
 func AudioBuffer.fadeOut(seconds: float) -> AudioBuffer
 ```
 
@@ -464,7 +464,7 @@ Returns: New AudioBuffer with the fade out applied.
 
 ### `AudioBuffer.resampleLinear`
 
-```up
+```text
 func AudioBuffer.resampleLinear(targetSr: int) -> AudioBuffer
 ```
 
@@ -477,7 +477,7 @@ Returns: Resampled AudioBuffer at targetSr.
 
 ### `AudioBuffer.trimSilence`
 
-```up
+```text
 func AudioBuffer.trimSilence(threshDb: float = -50.0) -> AudioBuffer
 ```
 
@@ -490,7 +490,7 @@ Returns: Trimmed AudioBuffer, or an empty buffer if all frames are silent.
 
 ### `AudioBuffer.resampleSinc`
 
-```up
+```text
 func AudioBuffer.resampleSinc(targetSr: int, halfWidth: int = 8) -> AudioBuffer
 ```
 
@@ -506,7 +506,7 @@ Returns: Resampled AudioBuffer at targetSr.
 
 ### `AudioBuffer.normalizeRms`
 
-```up
+```text
 func AudioBuffer.normalizeRms(targetDb: float = -16.0) -> AudioBuffer
 ```
 
@@ -519,7 +519,7 @@ Returns: Gain adjusted AudioBuffer, or a clone if the buffer is silent.
 
 ### `AudioBuffer.reverse`
 
-```up
+```text
 func AudioBuffer.reverse() -> AudioBuffer
 ```
 
@@ -529,7 +529,7 @@ Returns: Time reversed AudioBuffer.
 
 ### `AudioBuffer.pan`
 
-```up
+```text
 func AudioBuffer.pan(position: float = 0.0) -> AudioBuffer
 ```
 
@@ -542,7 +542,7 @@ Returns: Stereo AudioBuffer with constant power pan applied.
 
 ### `audioNew`
 
-```up
+```text
 func audioNew(frames: int, channels: int, sampleRate: int) -> AudioBuffer
 ```
 
@@ -565,7 +565,7 @@ func main() {
 
 ### `audioFromMono`
 
-```up
+```text
 func audioFromMono(samples: List<float>, sampleRate: int = 48000) -> AudioBuffer
 ```
 
@@ -579,7 +579,7 @@ Returns: Single channel AudioBuffer.
 
 ### `monoToStereo`
 
-```up
+```text
 func monoToStereo(buf: AudioBuffer, panPos: float = 0.0) -> AudioBuffer
 ```
 
@@ -593,7 +593,7 @@ Returns: Stereo AudioBuffer.
 
 ### `stereoToMono`
 
-```up
+```text
 func stereoToMono(buf: AudioBuffer) -> AudioBuffer
 ```
 
@@ -606,7 +606,7 @@ Returns: Single channel AudioBuffer.
 
 ### `normalizePeak`
 
-```up
+```text
 func normalizePeak(buf: AudioBuffer, targetPeak: float = 0.95) -> AudioBuffer
 ```
 
@@ -620,7 +620,7 @@ Returns: Peak normalized AudioBuffer.
 
 ### `[float].toAudio`
 
-```up
+```text
 func [float].toAudio(sampleRate: int = 48000, channels: int = 1) -> AudioBuffer
 ```
 
@@ -642,7 +642,7 @@ func main() {
 
 ### `AudioBuffer.toNdArray`
 
-```up
+```text
 func AudioBuffer.toNdArray() -> AudioArray
 ```
 
@@ -652,7 +652,7 @@ Returns: AudioArray with shape [frames] for mono or [frames, channels] for multi
 
 ### `AudioArray.toAudio`
 
-```up
+```text
 func AudioArray.toAudio(sampleRate: int = 48000) -> AudioBuffer
 ```
 
@@ -665,7 +665,7 @@ Returns: AudioBuffer matching the array dimensions.
 
 ### `AudioBuffer.gain`
 
-```up
+```text
 func AudioBuffer.gain(factor: float) -> AudioBuffer
 ```
 
@@ -678,7 +678,7 @@ Returns: Gain-scaled AudioBuffer.
 
 ### `AudioBuffer.gainDb`
 
-```up
+```text
 func AudioBuffer.gainDb(db: float) -> AudioBuffer
 ```
 
@@ -697,7 +697,7 @@ Kaiser-windowed polyphase sinc resampler (SoX VHQ >120 dB stopband), decimation,
 
 ### `PolyphaseResampler`
 
-```up
+```text
 class PolyphaseResampler
 ```
 
@@ -705,7 +705,7 @@ Precomputed Kaiser-windowed polyphase sinc resampler supporting SoX VHQ (>120 dB
 
 ### `PolyphaseResampler.init`
 
-```up
+```text
 func PolyphaseResampler.init(srcRate: int, dstRate: int, quality: str = "vhq")
 ```
 
@@ -720,7 +720,7 @@ Parameters:
 
 ### `PolyphaseResampler.process`
 
-```up
+```text
 func PolyphaseResampler.process(buf: AudioBuffer) -> AudioBuffer
 ```
 
@@ -735,7 +735,7 @@ Returns: Bandlimited resampled AudioBuffer at dstRate.
 
 ### `PolyphaseResampler.prototypeResponseDb`
 
-```up
+```text
 func PolyphaseResampler.prototypeResponseDb(normFreq: float) -> float
 ```
 
@@ -748,7 +748,7 @@ Returns: Magnitude response in dB of phase 0 of the polyphase prototype filter.
 
 ### `resamplePolyphase`
 
-```up
+```text
 func resamplePolyphase(buf: AudioBuffer, targetSr: int, quality: str = "vhq") -> AudioBuffer
 ```
 
@@ -763,7 +763,7 @@ Returns: High-precision resampled AudioBuffer at targetSr.
 
 ### `AudioBuffer.resamplePolyphase`
 
-```up
+```text
 func AudioBuffer.resamplePolyphase(targetSr: int, quality: str = "vhq") -> AudioBuffer
 ```
 
@@ -777,7 +777,7 @@ Returns: High-precision resampled AudioBuffer at targetSr.
 
 ### `resample`
 
-```up
+```text
 func resample(buf: AudioBuffer, targetSr: int) -> AudioBuffer
 ```
 
@@ -791,7 +791,7 @@ Returns: Resampled AudioBuffer at targetSr.
 
 ### `decimate`
 
-```up
+```text
 func decimate(buf: AudioBuffer, factor: int) -> AudioBuffer
 ```
 
@@ -805,7 +805,7 @@ Returns: Decimated AudioBuffer at sampleRate / factor.
 
 ### `resamplePoly`
 
-```up
+```text
 func resamplePoly(buf: AudioBuffer, upFactor: int, downFactor: int) -> AudioBuffer
 ```
 
@@ -820,7 +820,7 @@ Returns: Resampled AudioBuffer at sampleRate * upFactor / downFactor.
 
 ### `detrend`
 
-```up
+```text
 func detrend(buf: AudioBuffer, mode: str = "linear") -> AudioBuffer
 ```
 
@@ -840,7 +840,7 @@ Fixed-capacity power-of-2 zero-allocation circular sample AudioRingBuffer for re
 
 ### `AudioRingBuffer`
 
-```up
+```text
 class AudioRingBuffer
 ```
 
@@ -850,7 +850,7 @@ Uses a power-of-2 backing array with bitmask wraparound so pushBlock, popBlock, 
 
 ### `AudioRingBuffer.init`
 
-```up
+```text
 func AudioRingBuffer.init(capacity: int)
 ```
 
@@ -861,7 +861,7 @@ Parameters:
 
 ### `AudioRingBuffer.capacity`
 
-```up
+```text
 func AudioRingBuffer.capacity() -> int
 ```
 
@@ -871,7 +871,7 @@ Returns: Capacity in samples.
 
 ### `AudioRingBuffer.available`
 
-```up
+```text
 func AudioRingBuffer.available() -> int
 ```
 
@@ -881,7 +881,7 @@ Returns: Sample count ready to read or peek.
 
 ### `AudioRingBuffer.freeSpace`
 
-```up
+```text
 func AudioRingBuffer.freeSpace() -> int
 ```
 
@@ -891,7 +891,7 @@ Returns: Free sample slots before the ring buffer fills.
 
 ### `AudioRingBuffer.clear`
 
-```up
+```text
 func AudioRingBuffer.clear() -> nil
 ```
 
@@ -901,7 +901,7 @@ Returns: nil
 
 ### `AudioRingBuffer.pushSample`
 
-```up
+```text
 func AudioRingBuffer.pushSample(sample: float) -> bool
 ```
 
@@ -914,7 +914,7 @@ Returns: true if written, false if the ring buffer is full.
 
 ### `AudioRingBuffer.popSample`
 
-```up
+```text
 func AudioRingBuffer.popSample() -> float
 ```
 
@@ -924,7 +924,7 @@ Returns: Oldest buffered sample, or 0.0 if empty.
 
 ### `AudioRingBuffer.pushBlock`
 
-```up
+```text
 func AudioRingBuffer.pushBlock(src: List<float>, srcOff: int = 0, n: int = -1) -> int
 ```
 
@@ -939,7 +939,7 @@ Returns: Number of samples actually written (clamped to freeSpace()).
 
 ### `AudioRingBuffer.peekBlock`
 
-```up
+```text
 func AudioRingBuffer.peekBlock(dst: List<float>, dstOff: int = 0, n: int = -1) -> int
 ```
 
@@ -954,7 +954,7 @@ Returns: Number of samples copied (clamped to available()).
 
 ### `AudioRingBuffer.dropSamples`
 
-```up
+```text
 func AudioRingBuffer.dropSamples(n: int) -> int
 ```
 
@@ -967,7 +967,7 @@ Returns: Number of samples actually dropped.
 
 ### `AudioRingBuffer.popBlock`
 
-```up
+```text
 func AudioRingBuffer.popBlock(dst: List<float>, dstOff: int = 0, n: int = -1) -> int
 ```
 
@@ -988,7 +988,7 @@ Reusable Stockham Radix-8/Radix-4 Real-to-Complex FFT planner (RfftPlan) for zer
 
 ### `RfftPlan`
 
-```up
+```text
 class RfftPlan
 ```
 
@@ -998,7 +998,7 @@ Computes real-input N-point FFTs via a half-size (N/2) complex FFT followed by a
 
 ### `RfftPlan.init`
 
-```up
+```text
 func RfftPlan.init(nFft: int)
 ```
 
@@ -1009,7 +1009,7 @@ Parameters:
 
 ### `RfftPlan.runGeneralHalfFft`
 
-```up
+```text
 func RfftPlan.runGeneralHalfFft(sig: List<float>, start: int, totalFrames: int) -> nil
 ```
 
@@ -1024,7 +1024,7 @@ Returns: nil
 
 ### `RfftPlan.forwardFrameInto`
 
-```up
+```text
 func RfftPlan.forwardFrameInto(sig: List<float>, start: int, totalFrames: int, outRe: List<float>, outIm: List<float>, outMag: List<float>, outOff: int) -> nil
 ```
 
@@ -1043,7 +1043,7 @@ Returns: nil
 
 ### `RfftPlan.forwardPowerInto`
 
-```up
+```text
 func RfftPlan.forwardPowerInto(sig: List<float>, start: int, totalFrames: int, outPower: List<float>) -> nil
 ```
 
@@ -1059,7 +1059,7 @@ Returns: nil
 
 ### `RfftPlan.runStockham1024`
 
-```up
+```text
 func RfftPlan.runStockham1024(sig: List<float>, st: int) -> nil
 ```
 
@@ -1073,7 +1073,7 @@ Returns: nil
 
 ### `RfftPlan.batchMagnitude`
 
-```up
+```text
 func RfftPlan.batchMagnitude(sig: List<float>, totalFrames: int, hopSize: int, nFrames: int, mag: List<float>) -> nil
 ```
 
@@ -1090,7 +1090,7 @@ Returns: nil
 
 ### `RfftPlan.batchComplex`
 
-```up
+```text
 func RfftPlan.batchComplex(sig: List<float>, totalFrames: int, hopSize: int, nFrames: int, outRe: List<float>, outIm: List<float>, mag: List<float>) -> nil
 ```
 
@@ -1115,7 +1115,7 @@ Hann, Hamming, Blackman, and Kaiser analysis windows plus modified Bessel I0 and
 
 ### `besselI0`
 
-```up
+```text
 func besselI0(x: float) -> float
 ```
 
@@ -1130,7 +1130,7 @@ Returns: Approximate value of I0(x) accurate to machine precision for typical wi
 
 ### `kaiserBetaForAtten`
 
-```up
+```text
 func kaiserBetaForAtten(attenDb: float) -> float
 ```
 
@@ -1151,7 +1151,7 @@ Radix-2 FFT/IFFT, complex Spectrogram, COLA-verified ISTFT, Fast Griffin-Lim, St
 
 ### `audioFftInPlace`
 
-```up
+```text
 func audioFftInPlace(re: List<float>, im: List<float>, inverse: bool) -> nil
 ```
 
@@ -1178,7 +1178,7 @@ func main() {
 
 ### `Spectrogram`
 
-```up
+```text
 class Spectrogram
 ```
 
@@ -1186,7 +1186,7 @@ Time frequency complex and magnitude matrix returned by STFT and Mel spectrogram
 
 ### `Spectrogram.init`
 
-```up
+```text
 func Spectrogram.init(frames: int, bins: int, sr: int, nFft: int, hop: int, mag: List<float>)
 ```
 
@@ -1202,7 +1202,7 @@ Parameters:
 
 ### `Spectrogram.at`
 
-```up
+```text
 func Spectrogram.at(frame: int, bin: int) -> float
 ```
 
@@ -1216,7 +1216,7 @@ Returns: Magnitude value at (frame, bin).
 
 ### `Spectrogram.hasComplex`
 
-```up
+```text
 func Spectrogram.hasComplex() -> bool
 ```
 
@@ -1226,7 +1226,7 @@ Returns: True if complex buffers match frames * bins.
 
 ### `Spectrogram.realAt`
 
-```up
+```text
 func Spectrogram.realAt(frame: int, bin: int) -> float
 ```
 
@@ -1240,7 +1240,7 @@ Returns: Real part value.
 
 ### `Spectrogram.imagAt`
 
-```up
+```text
 func Spectrogram.imagAt(frame: int, bin: int) -> float
 ```
 
@@ -1254,7 +1254,7 @@ Returns: Imaginary part value.
 
 ### `stft`
 
-```up
+```text
 func stft(buf: AudioBuffer, nFft: int, hopSize: int) -> Spectrogram
 ```
 
@@ -1280,7 +1280,7 @@ func main() {
 
 ### `stftMagnitude`
 
-```up
+```text
 func stftMagnitude(buf: AudioBuffer, nFft: int, hopSize: int) -> Spectrogram
 ```
 
@@ -1297,7 +1297,7 @@ Returns: Spectrogram containing linear FFT magnitudes.
 
 ### `StftProcessor`
 
-```up
+```text
 class StftProcessor
 ```
 
@@ -1307,7 +1307,7 @@ Amortizes FFT planning across repeated offline calls or zero-allocation frame-by
 
 ### `StftProcessor.init`
 
-```up
+```text
 func StftProcessor.init(nFft: int = 1024, hopSize: int = 256)
 ```
 
@@ -1319,7 +1319,7 @@ Parameters:
 
 ### `StftProcessor.process`
 
-```up
+```text
 func StftProcessor.process(buf: AudioBuffer) -> Spectrogram
 ```
 
@@ -1332,7 +1332,7 @@ Returns: Spectrogram with populated mag, re, and im arrays.
 
 ### `StftProcessor.processMagnitude`
 
-```up
+```text
 func StftProcessor.processMagnitude(buf: AudioBuffer) -> Spectrogram
 ```
 
@@ -1345,7 +1345,7 @@ Returns: Spectrogram containing linear magnitudes.
 
 ### `StftProcessor.processFrame`
 
-```up
+```text
 func StftProcessor.processFrame(samples: List<float>, offset: int, outRe: List<float>, outIm: List<float>, outMag: List<float>) -> nil
 ```
 
@@ -1362,7 +1362,7 @@ Returns: nil
 
 ### `StreamingOverlapAdd`
 
-```up
+```text
 class StreamingOverlapAdd
 ```
 
@@ -1372,7 +1372,7 @@ Feeds arbitrary-sized input audio blocks into windowed FFT frames, applies a cal
 
 ### `StreamingOverlapAdd.init`
 
-```up
+```text
 func StreamingOverlapAdd.init(nFft: int = 512, hopSize: int = 128)
 ```
 
@@ -1384,7 +1384,7 @@ Parameters:
 
 ### `StreamingOverlapAdd.pushSamples`
 
-```up
+```text
 func StreamingOverlapAdd.pushSamples(input: List<float>, spectralGain: List<float>) -> int
 ```
 
@@ -1398,7 +1398,7 @@ Returns: Number of output samples now ready in the output ring buffer.
 
 ### `StreamingOverlapAdd.popSamples`
 
-```up
+```text
 func StreamingOverlapAdd.popSamples(dst: List<float>, n: int = -1) -> int
 ```
 
@@ -1412,7 +1412,7 @@ Returns: Number of samples copied into dst.
 
 ### `StreamingOverlapAdd.available`
 
-```up
+```text
 func StreamingOverlapAdd.available() -> int
 ```
 
@@ -1422,7 +1422,7 @@ Returns: Available output sample count.
 
 ### `StreamingOverlapAdd.reset`
 
-```up
+```text
 func StreamingOverlapAdd.reset() -> nil
 ```
 
@@ -1432,7 +1432,7 @@ Returns: nil
 
 ### `AudioBuffer.stftMagnitude`
 
-```up
+```text
 func AudioBuffer.stftMagnitude(nFft: int = 1024, hop: int = 256) -> Spectrogram
 ```
 
@@ -1446,7 +1446,7 @@ Returns: Magnitude-only Spectrogram.
 
 ### `istft`
 
-```up
+```text
 func istft(spec: Spectrogram, hopSize: int = 0) -> AudioBuffer
 ```
 
@@ -1462,7 +1462,7 @@ Returns: Reconstructed mono AudioBuffer.
 
 ### `griffinLim`
 
-```up
+```text
 func griffinLim(spec: Spectrogram, nIter: int = 32, momentum: float = 0.99) -> AudioBuffer
 ```
 
@@ -1477,7 +1477,7 @@ Returns: Reconstructed mono AudioBuffer.
 
 ### `AudioBuffer.stft`
 
-```up
+```text
 func AudioBuffer.stft(nFft: int = 1024, hop: int = 256) -> Spectrogram
 ```
 
@@ -1491,7 +1491,7 @@ Returns: Spectrogram with populated magnitude and complex re/im spectra.
 
 ### `Spectrogram.istft`
 
-```up
+```text
 func Spectrogram.istft(hop: int = 0) -> AudioBuffer
 ```
 
@@ -1504,7 +1504,7 @@ Returns: Reconstructed AudioBuffer.
 
 ### `Spectrogram.griffinLim`
 
-```up
+```text
 func Spectrogram.griffinLim(nIter: int = 32, momentum: float = 0.99) -> AudioBuffer
 ```
 
@@ -1524,7 +1524,7 @@ Slaney/HTK Mel filterbanks, MelStreamProcessor, MFCC + deltas, spectral centroid
 
 ### `MelStreamProcessor`
 
-```up
+```text
 class MelStreamProcessor
 ```
 
@@ -1534,7 +1534,7 @@ Supports both high-throughput batch AudioBuffer processing and zero-allocation s
 
 ### `MelStreamProcessor.init`
 
-```up
+```text
 func MelStreamProcessor.init(sampleRate: int = 44100, nFft: int = 1024, hopSize: int = 256, nMels: int = 40)
 ```
 
@@ -1548,7 +1548,7 @@ Parameters:
 
 ### `MelStreamProcessor.process`
 
-```up
+```text
 func MelStreamProcessor.process(buf: AudioBuffer) -> Spectrogram
 ```
 
@@ -1561,7 +1561,7 @@ Returns: Spectrogram whose bins hold log Mel energies per frame.
 
 ### `MelStreamProcessor.processFrame`
 
-```up
+```text
 func MelStreamProcessor.processFrame(samples: List<float>, offset: int, outMels: List<float>) -> nil
 ```
 
@@ -1576,7 +1576,7 @@ Returns: nil
 
 ### `MelStreamProcessor.pushChunk`
 
-```up
+```text
 func MelStreamProcessor.pushChunk(chunk: List<float>, outFlat: List<float>) -> int
 ```
 
@@ -1590,7 +1590,7 @@ Returns: Number of complete Mel frames extracted into outFlat.
 
 ### `MelStreamProcessor.reset`
 
-```up
+```text
 func MelStreamProcessor.reset() -> nil
 ```
 
@@ -1600,7 +1600,7 @@ Returns: nil
 
 ### `hzToMel`
 
-```up
+```text
 func hzToMel(hz: float) -> float
 ```
 
@@ -1613,7 +1613,7 @@ Returns: Corresponding Mel scale value.
 
 ### `melToHz`
 
-```up
+```text
 func melToHz(mel: float) -> float
 ```
 
@@ -1626,7 +1626,7 @@ Returns: Corresponding frequency in Hz.
 
 ### `melSpectrogram`
 
-```up
+```text
 func melSpectrogram(buf: AudioBuffer, nFft: int, hopSize: int, nMels: int) -> Spectrogram
 ```
 
@@ -1642,7 +1642,7 @@ Returns: Spectrogram whose bins hold log Mel energies per frame.
 
 ### `zeroCrossingRate`
 
-```up
+```text
 func zeroCrossingRate(buf: AudioBuffer) -> float
 ```
 
@@ -1655,7 +1655,7 @@ Returns: Fraction of adjacent mono sample pairs that cross 0.0, in [0.0, 1.0].
 
 ### `spectralCentroid`
 
-```up
+```text
 func spectralCentroid(buf: AudioBuffer, nFft: int) -> float
 ```
 
@@ -1669,7 +1669,7 @@ Returns: Weighted mean frequency in Hz, or 0.0 for silent input.
 
 ### `detectPitchAutocorr`
 
-```up
+```text
 func detectPitchAutocorr(buf: AudioBuffer, minHz: float, maxHz: float) -> float
 ```
 
@@ -1684,7 +1684,7 @@ Returns: Estimated fundamental frequency in Hz.
 
 ### `hzToMelSlaney`
 
-```up
+```text
 func hzToMelSlaney(hz: float) -> float
 ```
 
@@ -1697,7 +1697,7 @@ Returns: Slaney Mel frequency.
 
 ### `melToHzSlaney`
 
-```up
+```text
 func melToHzSlaney(mel: float) -> float
 ```
 
@@ -1710,7 +1710,7 @@ Returns: Frequency in Hz.
 
 ### `powerToDb`
 
-```up
+```text
 func powerToDb(power: float, ref: float = 1.0, amin: float = 1e-10) -> float
 ```
 
@@ -1725,7 +1725,7 @@ Returns: Value in decibels.
 
 ### `amplitudeToDb`
 
-```up
+```text
 func amplitudeToDb(amp: float, ref: float = 1.0, amin: float = 1e-5) -> float
 ```
 
@@ -1740,7 +1740,7 @@ Returns: Value in decibels.
 
 ### `dbToPower`
 
-```up
+```text
 func dbToPower(db: float, ref: float = 1.0) -> float
 ```
 
@@ -1754,7 +1754,7 @@ Returns: Linear power value.
 
 ### `dbToAmplitude`
 
-```up
+```text
 func dbToAmplitude(db: float, ref: float = 1.0) -> float
 ```
 
@@ -1768,7 +1768,7 @@ Returns: Linear amplitude value.
 
 ### `AudioBuffer.melSpectrogram`
 
-```up
+```text
 func AudioBuffer.melSpectrogram(nFft: int = 1024, hop: int = 256, nMels: int = 64) -> Spectrogram
 ```
 
@@ -1783,7 +1783,7 @@ Returns: Mel Spectrogram.
 
 ### `Spectrogram.toMel`
 
-```up
+```text
 func Spectrogram.toMel(nMels: int = 128, fMin: float = 0.0, fMax: float = 0.0, htk: bool = false) -> Spectrogram
 ```
 
@@ -1799,7 +1799,7 @@ Returns: Mel power Spectrogram.
 
 ### `Spectrogram.toDb`
 
-```up
+```text
 func Spectrogram.toDb(ref: float = 1.0, topDb: float = 80.0) -> Spectrogram
 ```
 
@@ -1813,7 +1813,7 @@ Returns: Decibel-scaled Spectrogram.
 
 ### `Spectrogram.toPower`
 
-```up
+```text
 func Spectrogram.toPower(exponent: float = 2.0) -> Spectrogram
 ```
 
@@ -1826,7 +1826,7 @@ Returns: Transformed Spectrogram.
 
 ### `Spectrogram.fromDb`
 
-```up
+```text
 func Spectrogram.fromDb(ref: float = 1.0) -> Spectrogram
 ```
 
@@ -1839,7 +1839,7 @@ Returns: Linear power Spectrogram.
 
 ### `spectralRolloff`
 
-```up
+```text
 func spectralRolloff(buf: AudioBuffer, nFft: int, rollPercent: float) -> float
 ```
 
@@ -1854,7 +1854,7 @@ Returns: Rolloff frequency in Hz, or 0.0 for silent input.
 
 ### `pitchEstimateYin`
 
-```up
+```text
 func pitchEstimateYin(buf: AudioBuffer, minHz: float, maxHz: float, threshold: float) -> float
 ```
 
@@ -1887,7 +1887,7 @@ K-weighted dual-gating EBU R128 LUFS metering, 4x oversampled inter-sample true 
 
 ### `LoudnessReport`
 
-```up
+```text
 class LoudnessReport
 ```
 
@@ -1895,7 +1895,7 @@ ITU-R BS.1770-4 / EBU R128 loudness and true-peak measurement report.
 
 ### `LoudnessReport.init`
 
-```up
+```text
 func LoudnessReport.init(integratedLufs: float, shortTermMaxLufs: float, momentaryMaxLufs: float, truePeakDbfs: float, truePeakLinear: float, loudnessRangeLu: float)
 ```
 
@@ -1911,7 +1911,7 @@ Parameters:
 
 ### `measureTruePeakLinear`
 
-```up
+```text
 func measureTruePeakLinear(buf: AudioBuffer) -> float
 ```
 
@@ -1926,7 +1926,7 @@ Returns: Linear true-peak amplitude across all channels.
 
 ### `bs1770DualGate`
 
-```up
+```text
 func bs1770DualGate(momEnergies: List<float>) -> float
 ```
 
@@ -1939,7 +1939,7 @@ Returns: Gated integrated loudness in LUFS, or -240.0 when all blocks fall below
 
 ### `computeEbuLra`
 
-```up
+```text
 func computeEbuLra(stEnergies: List<float>) -> float
 ```
 
@@ -1954,7 +1954,7 @@ Returns: Loudness Range (LRA) in LU.
 
 ### `measureLoudness`
 
-```up
+```text
 func measureLoudness(buf: AudioBuffer) -> LoudnessReport
 ```
 
@@ -1978,7 +1978,7 @@ func main() {
 
 ### `normalizeLufs`
 
-```up
+```text
 func normalizeLufs(buf: AudioBuffer, targetLufs: float = -14.0, truePeakMax: float = -1.0) -> AudioBuffer
 ```
 
@@ -1995,7 +1995,7 @@ Returns: Loudness-normalized AudioBuffer, or a clone if silent.
 
 ### `snrDb`
 
-```up
+```text
 func snrDb(clean: AudioBuffer, noisy: AudioBuffer) -> float
 ```
 
@@ -2009,7 +2009,7 @@ Returns: SNR in dB (returns 240.0 when error energy is below 1e-18).
 
 ### `thdPercent`
 
-```up
+```text
 func thdPercent(buf: AudioBuffer, fundamentalHz: float, harmonics: int = 5) -> float
 ```
 
@@ -2026,7 +2026,7 @@ Returns: THD percentage (0.0 for a pure sine wave).
 
 ### `sinadDb`
 
-```up
+```text
 func sinadDb(buf: AudioBuffer, fundamentalHz: float, marginFrames: int = 64) -> float
 ```
 
@@ -2043,7 +2043,7 @@ Returns: Signal-to-noise-and-distortion ratio in dB (higher is cleaner; >95 dB f
 
 ### `AudioBuffer.measureLoudness`
 
-```up
+```text
 func AudioBuffer.measureLoudness() -> LoudnessReport
 ```
 
@@ -2053,7 +2053,7 @@ Returns: LoudnessReport with integrated, short-term, momentary, LRA, and true-pe
 
 ### `AudioBuffer.normalizeLufs`
 
-```up
+```text
 func AudioBuffer.normalizeLufs(targetLufs: float = -14.0, truePeakMax: float = -1.0) -> AudioBuffer
 ```
 
@@ -2067,7 +2067,7 @@ Returns: Loudness-normalized AudioBuffer.
 
 ### `AudioBuffer.lufs`
 
-```up
+```text
 func AudioBuffer.lufs() -> float
 ```
 
@@ -2077,7 +2077,7 @@ Returns: Integrated gated loudness in LUFS.
 
 ### `AudioBuffer.truePeakDb`
 
-```up
+```text
 func AudioBuffer.truePeakDb() -> float
 ```
 
@@ -2093,7 +2093,7 @@ STFT noise-profile estimation and Wiener / spectral-subtraction denoiser with te
 
 ### `SpectralDenoiser`
 
-```up
+```text
 class SpectralDenoiser
 ```
 
@@ -2101,7 +2101,7 @@ Spectral noise reducer using STFT noise-profile estimation and Wiener or spectra
 
 ### `SpectralDenoiser.init`
 
-```up
+```text
 func SpectralDenoiser.init(nFft: int = 1024, hopSize: int = 256, alpha: float = 1.5, floorGain: float = 0.05, smooth: float = 0.5, mode: str = "wiener")
 ```
 
@@ -2117,7 +2117,7 @@ Parameters:
 
 ### `SpectralDenoiser.learnNoiseProfile`
 
-```up
+```text
 func SpectralDenoiser.learnNoiseProfile(noiseBuf: AudioBuffer) -> SpectralDenoiser
 ```
 
@@ -2130,7 +2130,7 @@ Returns: This SpectralDenoiser for fluent chaining.
 
 ### `SpectralDenoiser.processMono`
 
-```up
+```text
 func SpectralDenoiser.processMono(mono: AudioBuffer) -> AudioBuffer
 ```
 
@@ -2143,7 +2143,7 @@ Returns: Denoised mono AudioBuffer trimmed to mono.frames.
 
 ### `SpectralDenoiser.process`
 
-```up
+```text
 func SpectralDenoiser.process(buf: AudioBuffer) -> AudioBuffer
 ```
 
@@ -2156,7 +2156,7 @@ Returns: Denoised AudioBuffer preserving channel count, frame count, and sample 
 
 ### `AudioBuffer.spectralDenoise`
 
-```up
+```text
 func AudioBuffer.spectralDenoise(alpha: float = 1.5, floorGain: float = 0.05, mode: str = "wiener") -> AudioBuffer
 ```
 
@@ -2177,7 +2177,7 @@ Vector SVG renderers for audio waveforms and log-magnitude spectrograms. Source 
 
 ### `renderWaveformSvg`
 
-```up
+```text
 func renderWaveformSvg(buf: AudioBuffer, width: int, height: int, strokeHex: str, bgHex: str) -> str
 ```
 
@@ -2194,7 +2194,7 @@ Returns: Complete SVG markup string.
 
 ### `renderSpectrogramSvg`
 
-```up
+```text
 func renderSpectrogramSvg(spec: Spectrogram, width: int, height: int, darkTheme: bool) -> str
 ```
 
@@ -2216,7 +2216,7 @@ Pure-up RFC 1321 MD5 checksums, ID3v2.3/v2.4, VorbisComment, WAV LIST/INFO, and 
 
 ### `AudioMetadata`
 
-```up
+```text
 class AudioMetadata
 ```
 
@@ -2224,7 +2224,7 @@ Structured audio tag metadata shared across ID3v2, VorbisComment (FLAC/OGG), and
 
 ### `AudioMetadata.setCustom`
 
-```up
+```text
 func AudioMetadata.setCustom(key: str, val: str) -> AudioMetadata
 ```
 
@@ -2238,7 +2238,7 @@ Returns: This AudioMetadata for fluent chaining.
 
 ### `AudioMetadata.getCustom`
 
-```up
+```text
 func AudioMetadata.getCustom(key: str) -> str
 ```
 
@@ -2251,7 +2251,7 @@ Returns: Stored value or empty string.
 
 ### `BwfMetadata`
 
-```up
+```text
 class BwfMetadata
 ```
 
@@ -2259,7 +2259,7 @@ Broadcast Wave Format (EBU Tech 3285 BWF) `bext` chunk metadata.
 
 ### `md5RotL`
 
-```up
+```text
 func md5RotL(x: int, s: int) -> int
 ```
 
@@ -2273,7 +2273,7 @@ Returns: Rotated 32-bit unsigned integer.
 
 ### `md5Digest`
 
-```up
+```text
 func md5Digest(data: Bytes) -> Bytes
 ```
 
@@ -2288,7 +2288,7 @@ Returns: 16-byte MD5 digest as Bytes.
 
 ### `bytesToHex`
 
-```up
+```text
 func bytesToHex(digest: Bytes) -> str
 ```
 
@@ -2301,7 +2301,7 @@ Returns: Lowercase hexadecimal string.
 
 ### `md5Hex`
 
-```up
+```text
 func md5Hex(data: Bytes) -> str
 ```
 
@@ -2314,7 +2314,7 @@ Returns: 32-character lowercase hex MD5 string.
 
 ### `pushU32Le`
 
-```up
+```text
 func pushU32Le(dst: List<int>, v: int) -> nil
 ```
 
@@ -2328,7 +2328,7 @@ Returns: nil
 
 ### `pushVorbisStr`
 
-```up
+```text
 func pushVorbisStr(dst: List<int>, s: str) -> nil
 ```
 
@@ -2342,7 +2342,7 @@ Returns: nil
 
 ### `vorbisCommentEncode`
 
-```up
+```text
 func vorbisCommentEncode(meta: AudioMetadata, vendor: str = "up.audio 0.1.0") -> Bytes
 ```
 
@@ -2356,7 +2356,7 @@ Returns: Encoded VorbisComment Bytes.
 
 ### `asciiUpper`
 
-```up
+```text
 func asciiUpper(s: str) -> str
 ```
 
@@ -2369,7 +2369,7 @@ Returns: Uppercased ASCII string.
 
 ### `bytesSliceStr`
 
-```up
+```text
 func bytesSliceStr(data: Bytes, start: int, end: int) -> str
 ```
 
@@ -2384,7 +2384,7 @@ Returns: Decoded string slice.
 
 ### `strSub`
 
-```up
+```text
 func strSub(s: str, start: int, end: int) -> str
 ```
 
@@ -2399,7 +2399,7 @@ Returns: Substring slice.
 
 ### `vorbisCommentDecode`
 
-```up
+```text
 func vorbisCommentDecode(data: Bytes) -> AudioMetadata
 ```
 
@@ -2412,7 +2412,7 @@ Returns: Parsed AudioMetadata.
 
 ### `pushId3TextFrame`
 
-```up
+```text
 func pushId3TextFrame(dst: List<int>, frameId: str, text: str) -> nil
 ```
 
@@ -2427,7 +2427,7 @@ Returns: nil
 
 ### `id3v2Encode`
 
-```up
+```text
 func id3v2Encode(meta: AudioMetadata) -> Bytes
 ```
 
@@ -2440,7 +2440,7 @@ Returns: Complete ID3v2.4 Bytes block starting with "ID3".
 
 ### `id3v2SkipOffset`
 
-```up
+```text
 func id3v2SkipOffset(data: Bytes) -> int
 ```
 
@@ -2453,7 +2453,7 @@ Returns: Total byte size of leading ID3v2 header + body, or 0 if no ID3v2 header
 
 ### `trimNulSlice`
 
-```up
+```text
 func trimNulSlice(data: Bytes, start: int, end: int) -> str
 ```
 
@@ -2468,7 +2468,7 @@ Returns: Decoded string with trailing NUL padding removed.
 
 ### `id3v2Decode`
 
-```up
+```text
 func id3v2Decode(data: Bytes) -> AudioMetadata
 ```
 
@@ -2481,7 +2481,7 @@ Returns: Parsed AudioMetadata record.
 
 ### `wavBextEncode`
 
-```up
+```text
 func wavBextEncode(bwf: BwfMetadata) -> Bytes
 ```
 
@@ -2494,7 +2494,7 @@ Returns: 602-byte `bext` chunk payload (without the 8-byte chunk header).
 
 ### `wavBextDecode`
 
-```up
+```text
 func wavBextDecode(body: Bytes) -> BwfMetadata
 ```
 
@@ -2507,7 +2507,7 @@ Returns: Parsed BwfMetadata record.
 
 ### `wavListInfoEncode`
 
-```up
+```text
 func wavListInfoEncode(meta: AudioMetadata) -> Bytes
 ```
 
@@ -2520,7 +2520,7 @@ Returns: `LIST` chunk body bytes (without the outer 8-byte `LIST` + size header)
 
 ### `wavListInfoDecode`
 
-```up
+```text
 func wavListInfoDecode(body: Bytes) -> AudioMetadata
 ```
 
@@ -2539,7 +2539,7 @@ MSB-first BitWriter/BitReader, FLAC CRC-8/CRC-16 checksums, and FlacStreamInfo d
 
 ### `FlacStreamInfo`
 
-```up
+```text
 class FlacStreamInfo
 ```
 
@@ -2547,7 +2547,7 @@ Decoded metadata summary from a FLAC STREAMINFO block.
 
 ### `FlacStreamInfo.init`
 
-```up
+```text
 func FlacStreamInfo.init(sampleRate: int, channels: int, bitsPerSample: int, totalSamples: int, md5Str: str)
 ```
 
@@ -2562,7 +2562,7 @@ Parameters:
 
 ### `flacCrc8`
 
-```up
+```text
 func flacCrc8(data: Bytes, start: int, end: int) -> int
 ```
 
@@ -2577,7 +2577,7 @@ Returns: 8-bit CRC integer in [0, 255].
 
 ### `flacCrc16`
 
-```up
+```text
 func flacCrc16(data: Bytes, start: int, end: int) -> int
 ```
 
@@ -2592,7 +2592,7 @@ Returns: 16-bit CRC integer in [0, 65535].
 
 ### `BitWriter`
 
-```up
+```text
 class BitWriter
 ```
 
@@ -2600,7 +2600,7 @@ Bitstream writer helper for RFC 9639 FLAC frame encoding.
 
 ### `BitWriter.init`
 
-```up
+```text
 func BitWriter.init()
 ```
 
@@ -2608,7 +2608,7 @@ Initialize an empty BitWriter.
 
 ### `BitWriter.writeBits`
 
-```up
+```text
 func BitWriter.writeBits(val: int, nBits: int) -> nil
 ```
 
@@ -2622,7 +2622,7 @@ Returns: nil
 
 ### `BitWriter.alignByte`
 
-```up
+```text
 func BitWriter.alignByte() -> nil
 ```
 
@@ -2632,7 +2632,7 @@ Returns: nil
 
 ### `BitWriter.writeUtf8Num`
 
-```up
+```text
 func BitWriter.writeUtf8Num(v: int) -> nil
 ```
 
@@ -2645,7 +2645,7 @@ Returns: nil
 
 ### `BitWriter.bitLen`
 
-```up
+```text
 func BitWriter.bitLen() -> int
 ```
 
@@ -2655,7 +2655,7 @@ Returns: Bit count.
 
 ### `BitWriter.toBytes`
 
-```up
+```text
 func BitWriter.toBytes() -> Bytes
 ```
 
@@ -2665,7 +2665,7 @@ Returns: Bytes containing the encoded bitstream.
 
 ### `BitReader`
 
-```up
+```text
 class BitReader
 ```
 
@@ -2673,7 +2673,7 @@ Bitstream reader helper for RFC 9639 FLAC frame decoding.
 
 ### `BitReader.init`
 
-```up
+```text
 func BitReader.init(data: Bytes, startByte: int)
 ```
 
@@ -2685,7 +2685,7 @@ Parameters:
 
 ### `BitReader.readBits`
 
-```up
+```text
 func BitReader.readBits(nBits: int) -> int
 ```
 
@@ -2698,7 +2698,7 @@ Returns: Unsigned integer value.
 
 ### `BitReader.readSignedBits`
 
-```up
+```text
 func BitReader.readSignedBits(nBits: int) -> int
 ```
 
@@ -2711,7 +2711,7 @@ Returns: Signed integer value.
 
 ### `BitReader.alignByte`
 
-```up
+```text
 func BitReader.alignByte() -> nil
 ```
 
@@ -2721,7 +2721,7 @@ Returns: nil
 
 ### `BitReader.readUtf8Num`
 
-```up
+```text
 func BitReader.readUtf8Num() -> int
 ```
 
@@ -2731,7 +2731,7 @@ Returns: Decoded integer value.
 
 ### `BitReader.readUnary`
 
-```up
+```text
 func BitReader.readUnary() -> int
 ```
 
@@ -2747,7 +2747,7 @@ Pure-up RFC 9639 FLAC encoder/decoder with real PCM MD5 verification, 16/24-bit 
 
 ### `flacPcmMd5`
 
-```up
+```text
 func flacPcmMd5(pcm: List<int>, bitsPerSample: int) -> Bytes
 ```
 
@@ -2761,7 +2761,7 @@ Returns: 16-byte MD5 digest as Bytes.
 
 ### `flacComputeMd5`
 
-```up
+```text
 func flacComputeMd5(buf: AudioBuffer, bitsPerSample: int = 16) -> Bytes
 ```
 
@@ -2775,7 +2775,7 @@ Returns: 16-byte MD5 digest as Bytes.
 
 ### `flacWriteResiduals`
 
-```up
+```text
 func flacWriteResiduals(fw: BitWriter, residuals: List<int>, riceK: int, resMethod: int) -> nil
 ```
 
@@ -2791,7 +2791,7 @@ Returns: nil
 
 ### `flacEncodeSubframe`
 
-```up
+```text
 func flacEncodeSubframe(fw: BitWriter, qS: List<int>, subBits: int) -> int
 ```
 
@@ -2806,7 +2806,7 @@ Returns: Estimated bit count written for this subframe.
 
 ### `flacEncodeFrame`
 
-```up
+```text
 func flacEncodeFrame(pcm: List<int>, ch: int, pos: int, curBs: int, sr: int, bps: int, frameIdx: int) -> Bytes
 ```
 
@@ -2825,7 +2825,7 @@ Returns: Encoded FLAC frame bytes including trailing 16-bit CRC.
 
 ### `flacEncodeWithMeta`
 
-```up
+```text
 func flacEncodeWithMeta(buf: AudioBuffer, meta: AudioMetadata, blockSize: int = 1024, bitsPerSample: int = 16) -> Bytes
 ```
 
@@ -2841,7 +2841,7 @@ Returns: Complete lossless FLAC file payload as Bytes.
 
 ### `flacEncode`
 
-```up
+```text
 func flacEncode(buf: AudioBuffer, blockSize: int = 1024, bitsPerSample: int = 16) -> Bytes
 ```
 
@@ -2856,7 +2856,7 @@ Returns: Complete lossless FLAC file payload as Bytes.
 
 ### `flacEncode24`
 
-```up
+```text
 func flacEncode24(buf: AudioBuffer, blockSize: int = 1024) -> Bytes
 ```
 
@@ -2870,7 +2870,7 @@ Returns: Complete 24-bit lossless FLAC file payload as Bytes.
 
 ### `flacInspect`
 
-```up
+```text
 func flacInspect(data: Bytes) -> FlacStreamInfo
 ```
 
@@ -2883,7 +2883,7 @@ Returns: FlacStreamInfo record.
 
 ### `flacDecodeVorbisBlock`
 
-```up
+```text
 func flacDecodeVorbisBlock(data: Bytes, start: int, length: int) -> AudioMetadata
 ```
 
@@ -2898,7 +2898,7 @@ Returns: Parsed AudioMetadata.
 
 ### `flacReadMetadata`
 
-```up
+```text
 func flacReadMetadata(data: Bytes) -> AudioMetadata
 ```
 
@@ -2911,7 +2911,7 @@ Returns: Parsed AudioMetadata (empty if no VorbisComment block is present).
 
 ### `flacDecode`
 
-```up
+```text
 func flacDecode(data: Bytes) -> AudioBuffer
 ```
 
@@ -2930,7 +2930,7 @@ RIFF WAV (8/16/24-bit PCM, 32-bit IEEE float), EBU RF64 (4GB+ ds64), BWF bext, L
 
 ### `writeU16Be`
 
-```up
+```text
 func writeU16Be(b: Bytes, off: int, v: int) -> nil
 ```
 
@@ -2945,7 +2945,7 @@ Returns: nil
 
 ### `readU16Be`
 
-```up
+```text
 func readU16Be(b: Bytes, off: int) -> int
 ```
 
@@ -2959,7 +2959,7 @@ Returns: Unsigned integer in [0, 65535].
 
 ### `readI16Be`
 
-```up
+```text
 func readI16Be(b: Bytes, off: int) -> int
 ```
 
@@ -2973,7 +2973,7 @@ Returns: Signed integer in [-32768, 32767].
 
 ### `writeI24Le`
 
-```up
+```text
 func writeI24Le(b: Bytes, off: int, v: int) -> nil
 ```
 
@@ -2988,7 +2988,7 @@ Returns: nil
 
 ### `readI24Le`
 
-```up
+```text
 func readI24Le(b: Bytes, off: int) -> int
 ```
 
@@ -3002,7 +3002,7 @@ Returns: Signed integer in [-8388608, 8388607].
 
 ### `readI24Be`
 
-```up
+```text
 func readI24Be(b: Bytes, off: int) -> int
 ```
 
@@ -3016,7 +3016,7 @@ Returns: Signed integer in [-8388608, 8388607].
 
 ### `wavEncode8`
 
-```up
+```text
 func wavEncode8(buf: AudioBuffer) -> Bytes
 ```
 
@@ -3029,7 +3029,7 @@ Returns: Complete 8-bit WAV file payload as Bytes.
 
 ### `wavEncode16`
 
-```up
+```text
 func wavEncode16(buf: AudioBuffer) -> Bytes
 ```
 
@@ -3042,7 +3042,7 @@ Returns: Complete WAV file payload as Bytes.
 
 ### `wavEncode24`
 
-```up
+```text
 func wavEncode24(buf: AudioBuffer) -> Bytes
 ```
 
@@ -3055,7 +3055,7 @@ Returns: Complete 24-bit WAV file payload as Bytes.
 
 ### `wavEncodeF32`
 
-```up
+```text
 func wavEncodeF32(buf: AudioBuffer) -> Bytes
 ```
 
@@ -3068,7 +3068,7 @@ Returns: Complete IEEE float WAV payload as Bytes.
 
 ### `writeU64Le`
 
-```up
+```text
 func writeU64Le(b: Bytes, off: int, v: int) -> nil
 ```
 
@@ -3083,7 +3083,7 @@ Returns: nil
 
 ### `readU64Le`
 
-```up
+```text
 func readU64Le(b: Bytes, off: int) -> int
 ```
 
@@ -3097,7 +3097,7 @@ Returns: Decoded integer value.
 
 ### `wavDecodePayload`
 
-```up
+```text
 func wavDecodePayload(data: Bytes, body: int, csz: int, audioFmt: int, channels: int, sr: int, bits: int) -> AudioBuffer
 ```
 
@@ -3116,7 +3116,7 @@ Returns: Decoded AudioBuffer.
 
 ### `wavDecode`
 
-```up
+```text
 func wavDecode(data: Bytes) -> AudioBuffer
 ```
 
@@ -3131,7 +3131,7 @@ Returns: Decoded AudioBuffer.
 
 ### `wavEncodeBwf`
 
-```up
+```text
 func wavEncodeBwf(buf: AudioBuffer, bwf: BwfMetadata, meta: AudioMetadata = AudioMetadata(), bitDepth: int = 16) -> Bytes
 ```
 
@@ -3147,7 +3147,7 @@ Returns: Complete BWF WAV file bytes.
 
 ### `wavDecodeListChunk`
 
-```up
+```text
 func wavDecodeListChunk(data: Bytes, body: int, csz: int) -> AudioMetadata
 ```
 
@@ -3162,7 +3162,7 @@ Returns: Parsed AudioMetadata.
 
 ### `wavDecodeBextChunk`
 
-```up
+```text
 func wavDecodeBextChunk(data: Bytes, body: int, csz: int) -> BwfMetadata
 ```
 
@@ -3177,7 +3177,7 @@ Returns: Parsed BwfMetadata.
 
 ### `wavReadMetadata`
 
-```up
+```text
 func wavReadMetadata(data: Bytes) -> AudioMetadata
 ```
 
@@ -3190,7 +3190,7 @@ Returns: Parsed AudioMetadata (empty if no LIST/INFO chunk is present).
 
 ### `wavReadBwf`
 
-```up
+```text
 func wavReadBwf(data: Bytes) -> BwfMetadata
 ```
 
@@ -3203,7 +3203,7 @@ Returns: Parsed BwfMetadata (empty if no `bext` chunk is present).
 
 ### `muLawEncode`
 
-```up
+```text
 func muLawEncode(buf: AudioBuffer) -> Bytes
 ```
 
@@ -3216,7 +3216,7 @@ Returns: Raw mu-law encoded byte stream (1 byte per sample).
 
 ### `muLawDecode`
 
-```up
+```text
 func muLawDecode(data: Bytes, sr: int = 8000, channels: int = 1, offset: int = 0, length: int = -1) -> AudioBuffer
 ```
 
@@ -3233,7 +3233,7 @@ Returns: Decoded AudioBuffer normalized to [-1.0, 1.0].
 
 ### `aLawEncode`
 
-```up
+```text
 func aLawEncode(buf: AudioBuffer) -> Bytes
 ```
 
@@ -3246,7 +3246,7 @@ Returns: Raw A-law encoded byte stream (1 byte per sample).
 
 ### `aLawDecode`
 
-```up
+```text
 func aLawDecode(data: Bytes, sr: int = 8000, channels: int = 1, offset: int = 0, length: int = -1) -> AudioBuffer
 ```
 
@@ -3263,7 +3263,7 @@ Returns: Decoded AudioBuffer normalized to [-1.0, 1.0].
 
 ### `wavEncodeMuLaw`
 
-```up
+```text
 func wavEncodeMuLaw(buf: AudioBuffer) -> Bytes
 ```
 
@@ -3276,7 +3276,7 @@ Returns: Complete RIFF WAV mu-law file payload as Bytes.
 
 ### `wavEncodeALaw`
 
-```up
+```text
 func wavEncodeALaw(buf: AudioBuffer) -> Bytes
 ```
 
@@ -3295,7 +3295,7 @@ RFC 3533 OggS page framing, CRC-32 verification, LSB bitreader, and Vorbis I can
 
 ### `oggCrc32`
 
-```up
+```text
 func oggCrc32(data: Bytes, start: int, length: int) -> int
 ```
 
@@ -3310,7 +3310,7 @@ Returns: Unsigned 32-bit CRC integer.
 
 ### `oggWrapPackets`
 
-```up
+```text
 func oggWrapPackets(packets: List<Bytes>, serial: int = 1) -> Bytes
 ```
 
@@ -3324,7 +3324,7 @@ Returns: Complete RFC 3533 Ogg container Bytes.
 
 ### `oggReadMetadata`
 
-```up
+```text
 func oggReadMetadata(data: Bytes) -> AudioMetadata
 ```
 
@@ -3337,7 +3337,7 @@ Returns: Parsed AudioMetadata record.
 
 ### `vorbisIlog`
 
-```up
+```text
 func vorbisIlog(x: int) -> int
 ```
 
@@ -3350,7 +3350,7 @@ Returns: Number of bits needed to represent x.
 
 ### `vorbisFloat32Unpack`
 
-```up
+```text
 func vorbisFloat32Unpack(raw: int) -> float
 ```
 
@@ -3363,7 +3363,7 @@ Returns: Decoded float64 value.
 
 ### `vorbisLookup1Vals`
 
-```up
+```text
 func vorbisLookup1Vals(entries: int, dims: int) -> int
 ```
 
@@ -3377,7 +3377,7 @@ Returns: Integer lookup1_values count.
 
 ### `OggBitReader`
 
-```up
+```text
 class OggBitReader
 ```
 
@@ -3385,7 +3385,7 @@ LSB-first bit reader for Vorbis I packet decoding.
 
 ### `OggBitReader.init`
 
-```up
+```text
 func OggBitReader.init(data: Bytes, startByte: int = 0)
 ```
 
@@ -3397,7 +3397,7 @@ Parameters:
 
 ### `OggBitReader.readBits`
 
-```up
+```text
 func OggBitReader.readBits(nBits: int) -> int
 ```
 
@@ -3410,7 +3410,7 @@ Returns: Unsigned integer value.
 
 ### `VorbisCodebook`
 
-```up
+```text
 class VorbisCodebook
 ```
 
@@ -3418,7 +3418,7 @@ Decoded Vorbis I canonical Huffman + VQ codebook.
 
 ### `VorbisCodebook.init`
 
-```up
+```text
 func VorbisCodebook.init(dims: int, entries: int, lookupType: int, left: List<int>, right: List<int>, sym: List<int>, vqTable: List<float>)
 ```
 
@@ -3435,7 +3435,7 @@ Parameters:
 
 ### `VorbisCodebook.decodeScalar`
 
-```up
+```text
 func VorbisCodebook.decodeScalar(r: OggBitReader) -> int
 ```
 
@@ -3448,7 +3448,7 @@ Returns: Decoded symbol index in [0, entries - 1], or -1 on EOF/error.
 
 ### `vorbisTreeInsert`
 
-```up
+```text
 func vorbisTreeInsert(node: int, depth: int, symVal: int, left: List<int>, right: List<int>, sym: List<int>, full: List<bool>) -> bool
 ```
 
@@ -3467,7 +3467,7 @@ Returns: true if inserted successfully.
 
 ### `vorbisBuildTree`
 
-```up
+```text
 func vorbisBuildTree(lengths: List<int>, left: List<int>, right: List<int>, sym: List<int>) -> nil
 ```
 
@@ -3483,7 +3483,7 @@ Returns: nil
 
 ### `vorbisReadCodebook`
 
-```up
+```text
 func vorbisReadCodebook(r: OggBitReader) -> VorbisCodebook
 ```
 
@@ -3502,7 +3502,7 @@ Pure-up Vorbis I audio decoder supporting Floor 1 synthesis, Residue 0/1/2, pola
 
 ### `VorbisFloor1`
 
-```up
+```text
 class VorbisFloor1
 ```
 
@@ -3510,7 +3510,7 @@ Vorbis Floor 1 specification configuration for a single floor setup entry.
 
 ### `VorbisResidue`
 
-```up
+```text
 class VorbisResidue
 ```
 
@@ -3518,7 +3518,7 @@ Vorbis Residue (types 0, 1, and 2) configuration.
 
 ### `VorbisResidue.init`
 
-```up
+```text
 func VorbisResidue.init(resType: int, begin: int, end: int, partSize: int, classifications: int, classBook: int, cascade: List<int>, books: List<int>)
 ```
 
@@ -3536,7 +3536,7 @@ Parameters:
 
 ### `VorbisMapping`
 
-```up
+```text
 class VorbisMapping
 ```
 
@@ -3544,7 +3544,7 @@ Vorbis channel mapping configuration (coupling steps and submap floor/residue li
 
 ### `VorbisMapping.init`
 
-```up
+```text
 func VorbisMapping.init(submaps: int, couplingMag: List<int>, couplingAng: List<int>, mux: List<int>, subFloor: List<int>, subResidue: List<int>)
 ```
 
@@ -3560,7 +3560,7 @@ Parameters:
 
 ### `VorbisMode`
 
-```up
+```text
 class VorbisMode
 ```
 
@@ -3568,7 +3568,7 @@ Vorbis frame mode descriptor selecting block size (short vs long) and channel ma
 
 ### `VorbisMode.init`
 
-```up
+```text
 func VorbisMode.init(blockFlag: int, mapping: int)
 ```
 
@@ -3580,7 +3580,7 @@ Parameters:
 
 ### `VorbisStream`
 
-```up
+```text
 class VorbisStream
 ```
 
@@ -3588,7 +3588,7 @@ Complete parsed Vorbis I stream state holding headers, codebooks, floors, residu
 
 ### `vorbisReadFloor1`
 
-```up
+```text
 func vorbisReadFloor1(r: OggBitReader) -> VorbisFloor1
 ```
 
@@ -3601,7 +3601,7 @@ Returns: Parsed VorbisFloor1.
 
 ### `vorbisParseSetup`
 
-```up
+```text
 func vorbisParseSetup(pkt: Bytes, channels: int, sampleRate: int, bs0: int, bs1: int) -> VorbisStream
 ```
 
@@ -3618,7 +3618,7 @@ Returns: Parsed VorbisStream.
 
 ### `vorbisRenderPoint`
 
-```up
+```text
 func vorbisRenderPoint(x0: int, y0: int, x1: int, y1: int, x: int) -> int
 ```
 
@@ -3635,7 +3635,7 @@ Returns: Predicted integer Y coordinate.
 
 ### `vorbisDecodeFloor1`
 
-```up
+```text
 func vorbisDecodeFloor1(fl: VorbisFloor1, books: List<VorbisCodebook>, r: OggBitReader, n2: int, outCurve: List<float>) -> bool
 ```
 
@@ -3652,7 +3652,7 @@ Returns: true if this channel is non-zero, false if floor is silent.
 
 ### `vorbisApplyWindow`
 
-```up
+```text
 func vorbisApplyWindow(block: List<float>, n: int, leftN: int, rightN: int) -> nil
 ```
 
@@ -3668,7 +3668,7 @@ Returns: nil
 
 ### `vorbisDecodePacket`
 
-```up
+```text
 func vorbisDecodePacket(st: VorbisStream, pkt: Bytes, outBlocks: List<List<float>>) -> int
 ```
 
@@ -3683,7 +3683,7 @@ Returns: Block size N of this decoded packet (0 if packet is non-audio or invali
 
 ### `oggVorbisDecode`
 
-```up
+```text
 func oggVorbisDecode(data: Bytes) -> AudioBuffer
 ```
 
@@ -3704,7 +3704,7 @@ Apple AIFF, Sun/NeXT AU, .upaud lossless codecs, unified decodeAudio/loadAudio/s
 
 ### `writeIeee80Sr`
 
-```up
+```text
 func writeIeee80Sr(b: Bytes, off: int, sr: int) -> nil
 ```
 
@@ -3719,7 +3719,7 @@ Returns: nil
 
 ### `readIeee80Sr`
 
-```up
+```text
 func readIeee80Sr(b: Bytes, off: int) -> int
 ```
 
@@ -3733,7 +3733,7 @@ Returns: Decoded sample rate in Hz.
 
 ### `aiffEncode16`
 
-```up
+```text
 func aiffEncode16(buf: AudioBuffer) -> Bytes
 ```
 
@@ -3746,7 +3746,7 @@ Returns: Complete AIFF file payload as Bytes.
 
 ### `aiffDecode`
 
-```up
+```text
 func aiffDecode(data: Bytes) -> AudioBuffer
 ```
 
@@ -3759,7 +3759,7 @@ Returns: Decoded AudioBuffer.
 
 ### `auEncode16`
 
-```up
+```text
 func auEncode16(buf: AudioBuffer) -> Bytes
 ```
 
@@ -3772,7 +3772,7 @@ Returns: Complete AU file payload as Bytes.
 
 ### `auDecode`
 
-```up
+```text
 func auDecode(data: Bytes) -> AudioBuffer
 ```
 
@@ -3785,7 +3785,7 @@ Returns: Decoded AudioBuffer.
 
 ### `upaudEncode`
 
-```up
+```text
 func upaudEncode(buf: AudioBuffer) -> Bytes
 ```
 
@@ -3798,7 +3798,7 @@ Returns: Compressed .upaud payload as Bytes.
 
 ### `upaudDecode`
 
-```up
+```text
 func upaudDecode(data: Bytes) -> AudioBuffer
 ```
 
@@ -3811,7 +3811,7 @@ Returns: Decoded AudioBuffer.
 
 ### `decodeAudio`
 
-```up
+```text
 func decodeAudio(data: Bytes) -> AudioBuffer
 ```
 
@@ -3826,7 +3826,7 @@ Returns: Decoded AudioBuffer.
 
 ### `loadOgg`
 
-```up
+```text
 func loadOgg(path: str) -> AudioBuffer
 ```
 
@@ -3839,7 +3839,7 @@ Returns: Decoded AudioBuffer.
 
 ### `loadAudio`
 
-```up
+```text
 func loadAudio(path: str) -> AudioBuffer
 ```
 
@@ -3852,7 +3852,7 @@ Returns: Decoded AudioBuffer.
 
 ### `saveAudio`
 
-```up
+```text
 func saveAudio(path: str, buf: AudioBuffer) -> int
 ```
 
@@ -3868,7 +3868,7 @@ Returns: Number of bytes written.
 
 ### `AudioReader`
 
-```up
+```text
 class AudioReader
 ```
 
@@ -3876,7 +3876,7 @@ Streaming chunked WAV audio reader that yields fixed-size AudioBuffer blocks on 
 
 ### `AudioReader.init`
 
-```up
+```text
 func AudioReader.init(path: str)
 ```
 
@@ -3887,7 +3887,7 @@ Parameters:
 
 ### `AudioReader.eof`
 
-```up
+```text
 func AudioReader.eof() -> bool
 ```
 
@@ -3897,7 +3897,7 @@ Returns: True at end of stream.
 
 ### `AudioReader.readChunk`
 
-```up
+```text
 func AudioReader.readChunk(maxFrames: int = 512) -> AudioBuffer
 ```
 
@@ -3910,7 +3910,7 @@ Returns: AudioBuffer containing the next chunk (0 frames at EOF).
 
 ### `AudioWriter`
 
-```up
+```text
 class AudioWriter
 ```
 
@@ -3918,7 +3918,7 @@ Streaming chunked WAV audio writer that encodes incoming blocks sequentially to 
 
 ### `AudioWriter.init`
 
-```up
+```text
 func AudioWriter.init(path: str, sampleRate: int = 48000, channels: int = 2)
 ```
 
@@ -3931,7 +3931,7 @@ Parameters:
 
 ### `AudioWriter.writeChunk`
 
-```up
+```text
 func AudioWriter.writeChunk(chunk: AudioBuffer) -> int
 ```
 
@@ -3944,7 +3944,7 @@ Returns: Number of frames written in this chunk.
 
 ### `AudioWriter.close`
 
-```up
+```text
 func AudioWriter.close() -> int
 ```
 
@@ -3954,7 +3954,7 @@ Returns: Total file size written in bytes.
 
 ### `saveWav`
 
-```up
+```text
 func saveWav(path: str, buf: AudioBuffer) -> int
 ```
 
@@ -3968,7 +3968,7 @@ Returns: Number of bytes written.
 
 ### `saveWav24`
 
-```up
+```text
 func saveWav24(path: str, buf: AudioBuffer) -> int
 ```
 
@@ -3982,7 +3982,7 @@ Returns: Number of bytes written.
 
 ### `saveWavFloat`
 
-```up
+```text
 func saveWavFloat(path: str, buf: AudioBuffer) -> int
 ```
 
@@ -3996,7 +3996,7 @@ Returns: Number of bytes written.
 
 ### `loadWav`
 
-```up
+```text
 func loadWav(path: str) -> AudioBuffer
 ```
 
@@ -4009,7 +4009,7 @@ Returns: Decoded AudioBuffer.
 
 ### `saveAiff`
 
-```up
+```text
 func saveAiff(path: str, buf: AudioBuffer) -> int
 ```
 
@@ -4023,7 +4023,7 @@ Returns: Number of bytes written.
 
 ### `loadAiff`
 
-```up
+```text
 func loadAiff(path: str) -> AudioBuffer
 ```
 
@@ -4036,7 +4036,7 @@ Returns: Decoded AudioBuffer.
 
 ### `saveFlac`
 
-```up
+```text
 func saveFlac(path: str, buf: AudioBuffer) -> int
 ```
 
@@ -4050,7 +4050,7 @@ Returns: Number of bytes written.
 
 ### `loadFlac`
 
-```up
+```text
 func loadFlac(path: str) -> AudioBuffer
 ```
 
@@ -4063,7 +4063,7 @@ Returns: Decoded AudioBuffer.
 
 ### `saveAu`
 
-```up
+```text
 func saveAu(path: str, buf: AudioBuffer) -> int
 ```
 
@@ -4077,7 +4077,7 @@ Returns: Number of bytes written.
 
 ### `loadAu`
 
-```up
+```text
 func loadAu(path: str) -> AudioBuffer
 ```
 
@@ -4090,7 +4090,7 @@ Returns: Decoded AudioBuffer.
 
 ### `saveUpaud`
 
-```up
+```text
 func saveUpaud(path: str, buf: AudioBuffer) -> int
 ```
 
@@ -4104,7 +4104,7 @@ Returns: Number of bytes written.
 
 ### `loadUpaud`
 
-```up
+```text
 func loadUpaud(path: str) -> AudioBuffer
 ```
 
@@ -4117,7 +4117,7 @@ Returns: Decoded AudioBuffer.
 
 ### `AudioBuffer.save`
 
-```up
+```text
 func AudioBuffer.save(path: str) -> int
 ```
 
@@ -4130,7 +4130,7 @@ Returns: Number of bytes written.
 
 ### `AudioBuffer.encodeWav`
 
-```up
+```text
 func AudioBuffer.encodeWav(bitDepth: int = 16) -> Bytes
 ```
 
@@ -4143,7 +4143,7 @@ Returns: Encoded WAV Bytes payload.
 
 ### `AudioBuffer.encodeFlac`
 
-```up
+```text
 func AudioBuffer.encodeFlac(blockSize: int = 1024) -> Bytes
 ```
 
@@ -4162,7 +4162,7 @@ PolyBLEP oscillators, FM/wavetable/polyphonic chord synthesis, white/pink noise,
 
 ### `midiToFreq`
 
-```up
+```text
 func midiToFreq(note: float) -> float
 ```
 
@@ -4175,7 +4175,7 @@ Returns: Frequency in Hz.
 
 ### `freqToMidi`
 
-```up
+```text
 func freqToMidi(hz: float) -> float
 ```
 
@@ -4188,7 +4188,7 @@ Returns: MIDI note number (440.0 Hz maps to 69.0).
 
 ### `polyBlep`
 
-```up
+```text
 func polyBlep(t: float, dt: float) -> float
 ```
 
@@ -4202,7 +4202,7 @@ Returns: Correction term to subtract from or add to naive waveform transitions.
 
 ### `oscSine`
 
-```up
+```text
 func oscSine(freq: float, duration: float, sr: int, amp: float) -> AudioBuffer
 ```
 
@@ -4218,7 +4218,7 @@ Returns: Mono AudioBuffer containing the sine wave.
 
 ### `oscSaw`
 
-```up
+```text
 func oscSaw(freq: float, duration: float, sr: int, amp: float) -> AudioBuffer
 ```
 
@@ -4234,7 +4234,7 @@ Returns: Mono AudioBuffer containing the sawtooth wave.
 
 ### `oscSquare`
 
-```up
+```text
 func oscSquare(freq: float, duration: float, sr: int, amp: float) -> AudioBuffer
 ```
 
@@ -4250,7 +4250,7 @@ Returns: Mono AudioBuffer containing the square wave.
 
 ### `oscTriangle`
 
-```up
+```text
 func oscTriangle(freq: float, duration: float, sr: int, amp: float) -> AudioBuffer
 ```
 
@@ -4266,7 +4266,7 @@ Returns: Mono AudioBuffer containing the triangle wave.
 
 ### `oscFm`
 
-```up
+```text
 func oscFm(carrierHz: float, modRatio: float, modIndex: float, duration: float, sr: int, amp: float) -> AudioBuffer
 ```
 
@@ -4292,7 +4292,7 @@ func main() {
 
 ### `noiseWhite`
 
-```up
+```text
 func noiseWhite(duration: float, sr: int, amp: float, seed: int) -> AudioBuffer
 ```
 
@@ -4308,7 +4308,7 @@ Returns: Mono AudioBuffer containing white noise.
 
 ### `karplusStrong`
 
-```up
+```text
 func karplusStrong(freq: float, duration: float, sr: int, decay: float, seed: int) -> AudioBuffer
 ```
 
@@ -4325,7 +4325,7 @@ Returns: Mono AudioBuffer containing the plucked string tone.
 
 ### `applyAdsr`
 
-```up
+```text
 func applyAdsr(buf: AudioBuffer, attack: float, decay: float, sustain: float, release: float) -> AudioBuffer
 ```
 
@@ -4342,7 +4342,7 @@ Returns: Enveloped AudioBuffer.
 
 ### `synthChordFm`
 
-```up
+```text
 func synthChordFm(midiNotes: List<float>, duration: float, sr: int, modRatio: float, modIndex: float) -> AudioBuffer
 ```
 
@@ -4369,7 +4369,7 @@ func main() {
 
 ### `bpmToMs`
 
-```up
+```text
 func bpmToMs(bpm: float, beats: float = 1.0) -> float
 ```
 
@@ -4383,7 +4383,7 @@ Returns: Duration in milliseconds.
 
 ### `noteDurationSec`
 
-```up
+```text
 func noteDurationSec(bpm: float, division: float = 4.0) -> float
 ```
 
@@ -4397,7 +4397,7 @@ Returns: Duration in seconds.
 
 ### `noisePink`
 
-```up
+```text
 func noisePink(duration: float, sr: int, amp: float, seed: int) -> AudioBuffer
 ```
 
@@ -4413,7 +4413,7 @@ Returns: Mono AudioBuffer containing pink noise.
 
 ### `AdsrEnvelope`
 
-```up
+```text
 class AdsrEnvelope
 ```
 
@@ -4421,7 +4421,7 @@ Reusable Attack, Decay, Sustain, Release (ADSR) amplitude envelope generator.
 
 ### `AdsrEnvelope.init`
 
-```up
+```text
 func AdsrEnvelope.init(attack: float, decay: float, sustain: float, release: float)
 ```
 
@@ -4435,7 +4435,7 @@ Parameters:
 
 ### `AdsrEnvelope.sampleAt`
 
-```up
+```text
 func AdsrEnvelope.sampleAt(t: float, noteDur: float) -> float
 ```
 
@@ -4449,7 +4449,7 @@ Returns: Envelope multiplier in [0.0, 1.0].
 
 ### `AdsrEnvelope.apply`
 
-```up
+```text
 func AdsrEnvelope.apply(buf: AudioBuffer) -> AudioBuffer
 ```
 
@@ -4462,7 +4462,7 @@ Returns: Enveloped AudioBuffer.
 
 ### `applyLfoTremolo`
 
-```up
+```text
 func applyLfoTremolo(buf: AudioBuffer, rateHz: float, depth: float) -> AudioBuffer
 ```
 
@@ -4477,7 +4477,7 @@ Returns: Amplitude modulated AudioBuffer.
 
 ### `applyLfoVibrato`
 
-```up
+```text
 func applyLfoVibrato(buf: AudioBuffer, rateHz: float, depthMs: float) -> AudioBuffer
 ```
 
@@ -4492,7 +4492,7 @@ Returns: Pitch modulated AudioBuffer.
 
 ### `oscWavetable`
 
-```up
+```text
 func oscWavetable(table: List<float>, freq: float, duration: float, sr: int, amp: float) -> AudioBuffer
 ```
 
@@ -4509,7 +4509,7 @@ Returns: Mono AudioBuffer synthesized from table.
 
 ### `synthChordPoly`
 
-```up
+```text
 func synthChordPoly(midiNotes: List<float>, wave: str, duration: float, sr: int, attack: float, decay: float, sustain: float, release: float) -> AudioBuffer
 ```
 
@@ -4537,7 +4537,7 @@ AhdsrEnvelope, Lfo, WavetableSynth, FmSynth, AdditiveSynth, GranularSynth, and K
 
 ### `AhdsrEnvelope`
 
-```up
+```text
 class AhdsrEnvelope
 ```
 
@@ -4545,7 +4545,7 @@ Five-stage Attack-Hold-Decay-Sustain-Release (AHDSR) amplitude envelope generato
 
 ### `AhdsrEnvelope.init`
 
-```up
+```text
 func AhdsrEnvelope.init(attack: float = 0.01, hold: float = 0.02, decay: float = 0.1, sustain: float = 0.7, release: float = 0.15)
 ```
 
@@ -4560,7 +4560,7 @@ Parameters:
 
 ### `AhdsrEnvelope.apply`
 
-```up
+```text
 func AhdsrEnvelope.apply(buf: AudioBuffer) -> AudioBuffer
 ```
 
@@ -4573,7 +4573,7 @@ Returns: Envelope-shaped AudioBuffer.
 
 ### `Lfo`
 
-```up
+```text
 class Lfo
 ```
 
@@ -4581,7 +4581,7 @@ Low-Frequency Oscillator (LFO) modulation source supporting sine, triangle, saw,
 
 ### `Lfo.init`
 
-```up
+```text
 func Lfo.init(rateHz: float = 2.0, waveform: str = "sine", phaseOffset: float = 0.0)
 ```
 
@@ -4594,7 +4594,7 @@ Parameters:
 
 ### `Lfo.valueAt`
 
-```up
+```text
 func Lfo.valueAt(tSec: float) -> float
 ```
 
@@ -4607,7 +4607,7 @@ Returns: Bipolar modulation value in [-1.0, 1.0].
 
 ### `WavetableSynth`
 
-```up
+```text
 class WavetableSynth
 ```
 
@@ -4615,7 +4615,7 @@ Class-based wavetable synthesizer supporting custom single-cycle tables and AHDS
 
 ### `WavetableSynth.init`
 
-```up
+```text
 func WavetableSynth.init(table: List<float>, sampleRate: int = 48000)
 ```
 
@@ -4627,7 +4627,7 @@ Parameters:
 
 ### `WavetableSynth.render`
 
-```up
+```text
 func WavetableSynth.render(freqHz: float, durationSec: float, amp: float = 0.7) -> AudioBuffer
 ```
 
@@ -4642,7 +4642,7 @@ Returns: Rendered mono AudioBuffer.
 
 ### `FmSynth`
 
-```up
+```text
 class FmSynth
 ```
 
@@ -4650,7 +4650,7 @@ Class-based 2-operator FM synthesizer with configurable modulator ratio, index, 
 
 ### `FmSynth.init`
 
-```up
+```text
 func FmSynth.init(modRatio: float = 2.0, modIndex: float = 3.0, sampleRate: int = 48000)
 ```
 
@@ -4663,7 +4663,7 @@ Parameters:
 
 ### `FmSynth.render`
 
-```up
+```text
 func FmSynth.render(carrierHz: float, durationSec: float, amp: float = 0.7) -> AudioBuffer
 ```
 
@@ -4678,7 +4678,7 @@ Returns: Rendered mono AudioBuffer.
 
 ### `AdditiveSynth`
 
-```up
+```text
 class AdditiveSynth
 ```
 
@@ -4686,7 +4686,7 @@ Harmonic additive synthesizer summing weighted sinusoidal partials below Nyquist
 
 ### `AdditiveSynth.init`
 
-```up
+```text
 func AdditiveSynth.init(partials: List<float>, sampleRate: int = 48000)
 ```
 
@@ -4698,7 +4698,7 @@ Parameters:
 
 ### `AdditiveSynth.render`
 
-```up
+```text
 func AdditiveSynth.render(freqHz: float, durationSec: float, amp: float = 0.7) -> AudioBuffer
 ```
 
@@ -4713,7 +4713,7 @@ Returns: Rendered mono AudioBuffer.
 
 ### `GranularSynth`
 
-```up
+```text
 class GranularSynth
 ```
 
@@ -4721,7 +4721,7 @@ Overlap-add granular synthesizer extracting Hann-windowed micro-grains from a so
 
 ### `GranularSynth.init`
 
-```up
+```text
 func GranularSynth.init(source: AudioBuffer, grainMs: float = 40.0, densityHz: float = 35.0, pitchRatio: float = 1.0)
 ```
 
@@ -4735,7 +4735,7 @@ Parameters:
 
 ### `GranularSynth.render`
 
-```up
+```text
 func GranularSynth.render(durationSec: float, scatter: float = 0.1, seed: int = 42) -> AudioBuffer
 ```
 
@@ -4750,7 +4750,7 @@ Returns: Granular synthesized mono AudioBuffer.
 
 ### `KarplusStrong`
 
-```up
+```text
 class KarplusStrong
 ```
 
@@ -4758,7 +4758,7 @@ Physical-modeling Karplus-Strong plucked string synthesizer class.
 
 ### `KarplusStrong.init`
 
-```up
+```text
 func KarplusStrong.init(sampleRate: int = 48000, decay: float = 0.996, seed: int = 1337)
 ```
 
@@ -4771,7 +4771,7 @@ Parameters:
 
 ### `KarplusStrong.pluck`
 
-```up
+```text
 func KarplusStrong.pluck(freqHz: float, durationSec: float) -> AudioBuffer
 ```
 
@@ -4791,7 +4791,7 @@ RBJ Biquad IIR sections with magnitude/phase response, 4-pole Moog ladder, 3-ban
 
 ### `BiquadFilter`
 
-```up
+```text
 class BiquadFilter
 ```
 
@@ -4801,7 +4801,7 @@ Coefficients are normalized by a0 upon construction so process() executes 5 mult
 
 ### `BiquadFilter.init`
 
-```up
+```text
 func BiquadFilter.init(b0: float, b1: float, b2: float, a0: float, a1: float, a2: float)
 ```
 
@@ -4817,7 +4817,7 @@ Parameters:
 
 ### `BiquadFilter.magnitudeAt`
 
-```up
+```text
 func BiquadFilter.magnitudeAt(w: float) -> float
 ```
 
@@ -4830,7 +4830,7 @@ Returns: Linear magnitude gain |H(e^jw)|.
 
 ### `BiquadFilter.phaseAt`
 
-```up
+```text
 func BiquadFilter.phaseAt(w: float) -> float
 ```
 
@@ -4843,7 +4843,7 @@ Returns: Phase angle in radians in [-pi, pi].
 
 ### `BiquadFilter.magnitudeDbAt`
 
-```up
+```text
 func BiquadFilter.magnitudeDbAt(freqHz: float, sampleRate: int) -> float
 ```
 
@@ -4857,7 +4857,7 @@ Returns: Magnitude response in dB.
 
 ### `BiquadFilter.processMono`
 
-```up
+```text
 func BiquadFilter.processMono(inS: List<float>, frames: int, outS: List<float>) -> nil
 ```
 
@@ -4872,7 +4872,7 @@ Returns: nil
 
 ### `BiquadFilter.processMulti`
 
-```up
+```text
 func BiquadFilter.processMulti(inS: List<float>, frames: int, ch: int, outS: List<float>) -> nil
 ```
 
@@ -4888,7 +4888,7 @@ Returns: nil
 
 ### `BiquadFilter.process`
 
-```up
+```text
 func BiquadFilter.process(buf: AudioBuffer) -> AudioBuffer
 ```
 
@@ -4911,7 +4911,7 @@ func main() {
 
 ### `biquadLowpass`
 
-```up
+```text
 func biquadLowpass(cutoffHz: float, q: float, sr: int) -> BiquadFilter
 ```
 
@@ -4926,7 +4926,7 @@ Returns: Configured BiquadFilter instance.
 
 ### `biquadHighpass`
 
-```up
+```text
 func biquadHighpass(cutoffHz: float, q: float, sr: int) -> BiquadFilter
 ```
 
@@ -4941,7 +4941,7 @@ Returns: Configured BiquadFilter instance.
 
 ### `biquadBandpass`
 
-```up
+```text
 func biquadBandpass(centerHz: float, q: float, sr: int) -> BiquadFilter
 ```
 
@@ -4956,7 +4956,7 @@ Returns: Configured BiquadFilter instance.
 
 ### `biquadNotch`
 
-```up
+```text
 func biquadNotch(centerHz: float, q: float, sr: int) -> BiquadFilter
 ```
 
@@ -4971,7 +4971,7 @@ Returns: Configured BiquadFilter instance.
 
 ### `biquadPeaking`
 
-```up
+```text
 func biquadPeaking(centerHz: float, q: float, gainDb: float, sr: int) -> BiquadFilter
 ```
 
@@ -4987,7 +4987,7 @@ Returns: Configured BiquadFilter instance.
 
 ### `biquadLowShelf`
 
-```up
+```text
 func biquadLowShelf(cutoffHz: float, gainDb: float, sr: int) -> BiquadFilter
 ```
 
@@ -5002,7 +5002,7 @@ Returns: Configured BiquadFilter instance.
 
 ### `biquadHighShelf`
 
-```up
+```text
 func biquadHighShelf(cutoffHz: float, gainDb: float, sr: int) -> BiquadFilter
 ```
 
@@ -5017,7 +5017,7 @@ Returns: Configured BiquadFilter instance.
 
 ### `eqThreeBand`
 
-```up
+```text
 func eqThreeBand(buf: AudioBuffer, lowGainDb: float, midGainDb: float, highGainDb: float, lowFreq: float, highFreq: float) -> AudioBuffer
 ```
 
@@ -5044,7 +5044,7 @@ func main() {
 
 ### `moogLadderLowpass`
 
-```up
+```text
 func moogLadderLowpass(buf: AudioBuffer, cutoffHz: float, resonance: float) -> AudioBuffer
 ```
 
@@ -5059,7 +5059,7 @@ Returns: Filtered AudioBuffer clamped to [-1.0, 1.0].
 
 ### `applyFir`
 
-```up
+```text
 func applyFir(buf: AudioBuffer, kernel: List<float>) -> AudioBuffer
 ```
 
@@ -5073,7 +5073,7 @@ Returns: Filtered AudioBuffer of identical length and channel count.
 
 ### `dcBlock`
 
-```up
+```text
 func dcBlock(buf: AudioBuffer) -> AudioBuffer
 ```
 
@@ -5086,7 +5086,7 @@ Returns: DC blocked AudioBuffer.
 
 ### `preEmphasis`
 
-```up
+```text
 func preEmphasis(buf: AudioBuffer, coeff: float = 0.97) -> AudioBuffer
 ```
 
@@ -5102,7 +5102,7 @@ Returns: Pre-emphasized AudioBuffer.
 
 ### `deEmphasis`
 
-```up
+```text
 func deEmphasis(buf: AudioBuffer, coeff: float = 0.97) -> AudioBuffer
 ```
 
@@ -5122,7 +5122,7 @@ SosSection/SosFilter cascades, Cytomic TPT SvfFilter, multi-band ParametricEq wi
 
 ### `SosSection`
 
-```up
+```text
 class SosSection
 ```
 
@@ -5130,7 +5130,7 @@ Normalized second-order section (SOS) storing biquad transfer coefficients [b0, 
 
 ### `SosSection.init`
 
-```up
+```text
 func SosSection.init(b0: float, b1: float, b2: float, a1: float, a2: float)
 ```
 
@@ -5145,7 +5145,7 @@ Parameters:
 
 ### `SosSection.toBiquad`
 
-```up
+```text
 func SosSection.toBiquad() -> BiquadFilter
 ```
 
@@ -5155,7 +5155,7 @@ Returns: Initialized BiquadFilter with identical transfer coefficients.
 
 ### `SosSection.magnitudeAt`
 
-```up
+```text
 func SosSection.magnitudeAt(w: float) -> float
 ```
 
@@ -5168,7 +5168,7 @@ Returns: Linear gain magnitude |H(e^jw)|.
 
 ### `SosSection.phaseAt`
 
-```up
+```text
 func SosSection.phaseAt(w: float) -> float
 ```
 
@@ -5181,7 +5181,7 @@ Returns: Phase angle in radians in [-pi, pi].
 
 ### `SosFilter`
 
-```up
+```text
 class SosFilter
 ```
 
@@ -5189,7 +5189,7 @@ Stateful cascade of second-order IIR sections (SOS) for high-order numerically s
 
 ### `SosFilter.init`
 
-```up
+```text
 func SosFilter.init(sections: List<SosSection>)
 ```
 
@@ -5200,7 +5200,7 @@ Parameters:
 
 ### `SosFilter.reset`
 
-```up
+```text
 func SosFilter.reset() -> nil
 ```
 
@@ -5210,7 +5210,7 @@ Returns: nil
 
 ### `SosFilter.processSample`
 
-```up
+```text
 func SosFilter.processSample(x: float) -> float
 ```
 
@@ -5223,7 +5223,7 @@ Returns: Filtered output sample.
 
 ### `SosFilter.processBuffer`
 
-```up
+```text
 func SosFilter.processBuffer(buf: AudioBuffer) -> AudioBuffer
 ```
 
@@ -5236,7 +5236,7 @@ Returns: Filtered AudioBuffer.
 
 ### `SvfFilter`
 
-```up
+```text
 class SvfFilter
 ```
 
@@ -5246,7 +5246,7 @@ Supports smooth real-time cutoff and resonance modulation without zipper artifac
 
 ### `SvfFilter.init`
 
-```up
+```text
 func SvfFilter.init(mode: str = "lowpass", cutoffHz: float = 1000.0, q: float = 0.70710678, sampleRate: int = 48000)
 ```
 
@@ -5260,7 +5260,7 @@ Parameters:
 
 ### `SvfFilter.setParams`
 
-```up
+```text
 func SvfFilter.setParams(cutoffHz: float, q: float) -> nil
 ```
 
@@ -5274,7 +5274,7 @@ Returns: nil
 
 ### `SvfFilter.reset`
 
-```up
+```text
 func SvfFilter.reset() -> nil
 ```
 
@@ -5284,7 +5284,7 @@ Returns: nil
 
 ### `SvfFilter.processSample`
 
-```up
+```text
 func SvfFilter.processSample(v0: float) -> float
 ```
 
@@ -5297,7 +5297,7 @@ Returns: Filtered output sample for the active mode.
 
 ### `SvfFilter.processBuffer`
 
-```up
+```text
 func SvfFilter.processBuffer(buf: AudioBuffer) -> AudioBuffer
 ```
 
@@ -5310,7 +5310,7 @@ Returns: Filtered AudioBuffer.
 
 ### `ParametricEq`
 
-```up
+```text
 class ParametricEq
 ```
 
@@ -5318,7 +5318,7 @@ Multi-band parametric equalizer chaining arbitrary shelf, peaking, notch, lowpas
 
 ### `ParametricEq.init`
 
-```up
+```text
 func ParametricEq.init(sampleRate: int = 48000)
 ```
 
@@ -5329,7 +5329,7 @@ Parameters:
 
 ### `ParametricEq.addBand`
 
-```up
+```text
 func ParametricEq.addBand(kind: str, freqHz: float, q: float = 0.70710678, gainDb: float = 0.0) -> ParametricEq
 ```
 
@@ -5345,7 +5345,7 @@ Returns: This ParametricEq for fluent chaining.
 
 ### `ParametricEq.addPeaking`
 
-```up
+```text
 func ParametricEq.addPeaking(freqHz: float, gainDb: float, q: float = 1.0) -> ParametricEq
 ```
 
@@ -5360,7 +5360,7 @@ Returns: This ParametricEq for fluent chaining.
 
 ### `ParametricEq.addLowShelf`
 
-```up
+```text
 func ParametricEq.addLowShelf(freqHz: float, gainDb: float) -> ParametricEq
 ```
 
@@ -5374,7 +5374,7 @@ Returns: This ParametricEq for fluent chaining.
 
 ### `ParametricEq.addHighShelf`
 
-```up
+```text
 func ParametricEq.addHighShelf(freqHz: float, gainDb: float) -> ParametricEq
 ```
 
@@ -5388,7 +5388,7 @@ Returns: This ParametricEq for fluent chaining.
 
 ### `ParametricEq.addHighpass`
 
-```up
+```text
 func ParametricEq.addHighpass(freqHz: float, q: float = 0.70710678) -> ParametricEq
 ```
 
@@ -5402,7 +5402,7 @@ Returns: This ParametricEq for fluent chaining.
 
 ### `ParametricEq.addLowpass`
 
-```up
+```text
 func ParametricEq.addLowpass(freqHz: float, q: float = 0.70710678) -> ParametricEq
 ```
 
@@ -5416,7 +5416,7 @@ Returns: This ParametricEq for fluent chaining.
 
 ### `ParametricEq.bandCount`
 
-```up
+```text
 func ParametricEq.bandCount() -> int
 ```
 
@@ -5429,7 +5429,7 @@ Returns: Band count.
 
 ### `ParametricEq.clear`
 
-```up
+```text
 func ParametricEq.clear() -> ParametricEq
 ```
 
@@ -5439,7 +5439,7 @@ Returns: This ParametricEq for fluent chaining.
 
 ### `ParametricEq.setBand`
 
-```up
+```text
 func ParametricEq.setBand(idx: int, kind: str, freqHz: float, q: float = 0.70710678, gainDb: float = 0.0) -> ParametricEq
 ```
 
@@ -5456,7 +5456,7 @@ Returns: This ParametricEq for fluent chaining.
 
 ### `ParametricEq.process`
 
-```up
+```text
 func ParametricEq.process(buf: AudioBuffer) -> AudioBuffer
 ```
 
@@ -5469,7 +5469,7 @@ Returns: Equalized AudioBuffer.
 
 ### `AudioBuffer.lowpass`
 
-```up
+```text
 func AudioBuffer.lowpass(cutoffHz: float, q: float = 0.70710678) -> AudioBuffer
 ```
 
@@ -5483,7 +5483,7 @@ Returns: Filtered AudioBuffer.
 
 ### `AudioBuffer.highpass`
 
-```up
+```text
 func AudioBuffer.highpass(cutoffHz: float, q: float = 0.70710678) -> AudioBuffer
 ```
 
@@ -5497,7 +5497,7 @@ Returns: Filtered AudioBuffer.
 
 ### `AudioBuffer.bandpass`
 
-```up
+```text
 func AudioBuffer.bandpass(centerHz: float, q: float = 1.0) -> AudioBuffer
 ```
 
@@ -5511,7 +5511,7 @@ Returns: Filtered AudioBuffer.
 
 ### `AudioBuffer.notch`
 
-```up
+```text
 func AudioBuffer.notch(centerHz: float, q: float = 4.0) -> AudioBuffer
 ```
 
@@ -5525,7 +5525,7 @@ Returns: Filtered AudioBuffer.
 
 ### `AudioBuffer.peaking`
 
-```up
+```text
 func AudioBuffer.peaking(centerHz: float, gainDb: float, q: float = 1.0) -> AudioBuffer
 ```
 
@@ -5540,7 +5540,7 @@ Returns: Filtered AudioBuffer.
 
 ### `AudioBuffer.lowShelf`
 
-```up
+```text
 func AudioBuffer.lowShelf(cutoffHz: float, gainDb: float) -> AudioBuffer
 ```
 
@@ -5554,7 +5554,7 @@ Returns: Filtered AudioBuffer.
 
 ### `AudioBuffer.highShelf`
 
-```up
+```text
 func AudioBuffer.highShelf(cutoffHz: float, gainDb: float) -> AudioBuffer
 ```
 
@@ -5568,7 +5568,7 @@ Returns: Filtered AudioBuffer.
 
 ### `AudioBuffer.moogLowpass`
 
-```up
+```text
 func AudioBuffer.moogLowpass(cutoffHz: float, resonance: float = 0.5) -> AudioBuffer
 ```
 
@@ -5582,7 +5582,7 @@ Returns: Filtered AudioBuffer.
 
 ### `AudioBuffer.dcBlock`
 
-```up
+```text
 func AudioBuffer.dcBlock() -> AudioBuffer
 ```
 
@@ -5592,7 +5592,7 @@ Returns: DC blocked AudioBuffer.
 
 ### `AudioBuffer.preEmphasis`
 
-```up
+```text
 func AudioBuffer.preEmphasis(coeff: float = 0.97) -> AudioBuffer
 ```
 
@@ -5605,7 +5605,7 @@ Returns: Pre-emphasized AudioBuffer.
 
 ### `AudioBuffer.deEmphasis`
 
-```up
+```text
 func AudioBuffer.deEmphasis(coeff: float = 0.97) -> AudioBuffer
 ```
 
@@ -5618,7 +5618,7 @@ Returns: Restored AudioBuffer.
 
 ### `AudioBuffer.eqThreeBand`
 
-```up
+```text
 func AudioBuffer.eqThreeBand(lowGainDb: float, midGainDb: float, highGainDb: float, lowFreq: float = 200.0, highFreq: float = 3500.0) -> AudioBuffer
 ```
 
@@ -5641,7 +5641,7 @@ Direct linear convolution and stateful Uniformly Partitioned FFT Overlap-Add (Pa
 
 ### `PartitionedConvolver`
 
-```up
+```text
 class PartitionedConvolver
 ```
 
@@ -5651,7 +5651,7 @@ Precomputes all IR partition spectra once and uses a frequency-domain delay line
 
 ### `PartitionedConvolver.init`
 
-```up
+```text
 func PartitionedConvolver.init(ir: AudioBuffer, blockSize: int = 512)
 ```
 
@@ -5663,7 +5663,7 @@ Parameters:
 
 ### `PartitionedConvolver.reset`
 
-```up
+```text
 func PartitionedConvolver.reset() -> nil
 ```
 
@@ -5673,7 +5673,7 @@ Returns: nil
 
 ### `PartitionedConvolver.processChannelBlock`
 
-```up
+```text
 func PartitionedConvolver.processChannelBlock(channel: int, inBlock: List<float>, inLen: int, outBlock: List<float>, advanceFdl: bool = true) -> nil
 ```
 
@@ -5690,7 +5690,7 @@ Returns: nil
 
 ### `PartitionedConvolver.process`
 
-```up
+```text
 func PartitionedConvolver.process(buf: AudioBuffer) -> AudioBuffer
 ```
 
@@ -5703,7 +5703,7 @@ Returns: Full convolved AudioBuffer of length buf.frames + irFrames - 1.
 
 ### `fftConvolve`
 
-```up
+```text
 func fftConvolve(buf: AudioBuffer, ir: AudioBuffer, blockSize: int = 1024) -> AudioBuffer
 ```
 
@@ -5720,7 +5720,7 @@ Returns: Convolved AudioBuffer of length buf.frames + ir.frames - 1.
 
 ### `AudioBuffer.fftConvolve`
 
-```up
+```text
 func AudioBuffer.fftConvolve(ir: AudioBuffer, blockSize: int = 1024) -> AudioBuffer
 ```
 
@@ -5740,7 +5740,7 @@ Butterworth, Chebyshev1/2, Bessel, and Elliptic SOS design, sosfilt/sosfiltfilt,
 
 ### `sosSectionGainAt`
 
-```up
+```text
 func sosSectionGainAt(s: SosSection, w: float) -> float
 ```
 
@@ -5754,7 +5754,7 @@ Returns: Linear gain magnitude |H(e^jw)|.
 
 ### `bilinearAnalogBiquad`
 
-```up
+```text
 func bilinearAnalogBiquad(b2s: float, b1s: float, b0s: float, a2s: float, a1s: float, a0s: float) -> SosSection
 ```
 
@@ -5774,7 +5774,7 @@ Returns: Normalized discrete-time SosSection.
 
 ### `pushPrototypeSection`
 
-```up
+```text
 func pushPrototypeSection(pr: float, pi: float, hasZero: bool, wz: float, ftype: str, w1: float, w2: float, out: List<SosSection>) -> nil
 ```
 
@@ -5794,7 +5794,7 @@ Returns: nil
 
 ### `passbandRefOmega`
 
-```up
+```text
 func passbandRefOmega(ftype: str, fc1: float, fc2: float, sr: int) -> float
 ```
 
@@ -5810,7 +5810,7 @@ Returns: Reference digital radian frequency in [0, pi].
 
 ### `sosfilt`
 
-```up
+```text
 func sosfilt(buf: AudioBuffer, sos: List<SosSection>) -> AudioBuffer
 ```
 
@@ -5824,7 +5824,7 @@ Returns: Filtered AudioBuffer.
 
 ### `sosfiltfilt`
 
-```up
+```text
 func sosfiltfilt(buf: AudioBuffer, sos: List<SosSection>) -> AudioBuffer
 ```
 
@@ -5840,7 +5840,7 @@ Returns: Zero-phase filtered AudioBuffer.
 
 ### `lfilter`
 
-```up
+```text
 func lfilter(b: List<float>, a: List<float>, buf: AudioBuffer) -> AudioBuffer
 ```
 
@@ -5855,7 +5855,7 @@ Returns: Filtered AudioBuffer.
 
 ### `AnalyticSignal`
 
-```up
+```text
 class AnalyticSignal
 ```
 
@@ -5863,7 +5863,7 @@ Analytic signal container returned by hilbert(), holding real and quadrature (Hi
 
 ### `AnalyticSignal.init`
 
-```up
+```text
 func AnalyticSignal.init(real: List<float>, imag: List<float>, sampleRate: int)
 ```
 
@@ -5876,7 +5876,7 @@ Parameters:
 
 ### `hilbert`
 
-```up
+```text
 func hilbert(buf: AudioBuffer) -> AnalyticSignal
 ```
 
@@ -5889,7 +5889,7 @@ Returns: AnalyticSignal providing envelope(), phase(), and instantaneousFrequenc
 
 ### `AudioBuffer.sosfilt`
 
-```up
+```text
 func AudioBuffer.sosfilt(sos: List<SosSection>) -> AudioBuffer
 ```
 
@@ -5902,7 +5902,7 @@ Returns: Filtered AudioBuffer.
 
 ### `AudioBuffer.sosfiltfilt`
 
-```up
+```text
 func AudioBuffer.sosfiltfilt(sos: List<SosSection>) -> AudioBuffer
 ```
 
@@ -5915,7 +5915,7 @@ Returns: Zero-phase filtered AudioBuffer.
 
 ### `AudioBuffer.lfilter`
 
-```up
+```text
 func AudioBuffer.lfilter(b: List<float>, a: List<float>) -> AudioBuffer
 ```
 
@@ -5929,7 +5929,7 @@ Returns: Filtered AudioBuffer.
 
 ### `AudioBuffer.fir`
 
-```up
+```text
 func AudioBuffer.fir(kernel: List<float>) -> AudioBuffer
 ```
 
@@ -5942,7 +5942,7 @@ Returns: Filtered AudioBuffer.
 
 ### `AudioBuffer.hilbert`
 
-```up
+```text
 func AudioBuffer.hilbert() -> AnalyticSignal
 ```
 
@@ -5958,7 +5958,7 @@ Constant-Q Transform, chromaStft, spectral descriptors, onset detection, tempo a
 
 ### `HpssResult`
 
-```up
+```text
 class HpssResult
 ```
 
@@ -5966,7 +5966,7 @@ Pair of harmonic and percussive AudioBuffers returned by hpss().
 
 ### `HpssResult.init`
 
-```up
+```text
 func HpssResult.init(harmonic: AudioBuffer, percussive: AudioBuffer)
 ```
 
@@ -5978,7 +5978,7 @@ Parameters:
 
 ### `BeatResult`
 
-```up
+```text
 class BeatResult
 ```
 
@@ -5986,7 +5986,7 @@ Estimated tempo and beat timestamps returned by beatTrack().
 
 ### `BeatResult.init`
 
-```up
+```text
 func BeatResult.init(bpm: float, beatTimesSec: List<float>, beatFrames: List<int>)
 ```
 
@@ -5999,7 +5999,7 @@ Parameters:
 
 ### `PitchTrack`
 
-```up
+```text
 class PitchTrack
 ```
 
@@ -6007,7 +6007,7 @@ Frame-by-frame pitch contour and voicing confidence returned by yin() and pyin()
 
 ### `PitchTrack.init`
 
-```up
+```text
 func PitchTrack.init(f0Hz: List<float>, voiced: List<bool>, voicedProb: List<float>, sampleRate: int, hopSize: int)
 ```
 
@@ -6022,7 +6022,7 @@ Parameters:
 
 ### `AudioInterval`
 
-```up
+```text
 class AudioInterval
 ```
 
@@ -6030,7 +6030,7 @@ Sample-index interval [startFrame, endFrame) returned by splitSilence().
 
 ### `AudioInterval.init`
 
-```up
+```text
 func AudioInterval.init(startFrame: int, endFrame: int)
 ```
 
@@ -6042,7 +6042,7 @@ Parameters:
 
 ### `cqt`
 
-```up
+```text
 func cqt(buf: AudioBuffer, hopSize: int = 512, fMin: float = 32.70319566, nBins: int = 60, binsPerOctave: int = 12) -> Spectrogram
 ```
 
@@ -6059,7 +6059,7 @@ Returns: Spectrogram whose bins correspond to Constant-Q frequencies.
 
 ### `chromaStft`
 
-```up
+```text
 func chromaStft(buf: AudioBuffer, nFft: int = 2048, hopSize: int = 512, nChroma: int = 12) -> Spectrogram
 ```
 
@@ -6075,7 +6075,7 @@ Returns: Spectrogram with bins = nChroma normalized per frame.
 
 ### `spectralBandwidth`
 
-```up
+```text
 func spectralBandwidth(buf: AudioBuffer, nFft: int = 1024, p: float = 2.0) -> float
 ```
 
@@ -6090,7 +6090,7 @@ Returns: Mean spectral bandwidth in Hz across frames.
 
 ### `spectralFlatness`
 
-```up
+```text
 func spectralFlatness(buf: AudioBuffer, nFft: int = 1024) -> float
 ```
 
@@ -6106,7 +6106,7 @@ Returns: Mean spectral flatness in [0.0, 1.0].
 
 ### `tempo`
 
-```up
+```text
 func tempo(buf: AudioBuffer, nFft: int = 1024, hopSize: int = 256, minBpm: float = 60.0, maxBpm: float = 180.0) -> float
 ```
 
@@ -6123,7 +6123,7 @@ Returns: Estimated tempo in beats per minute (BPM).
 
 ### `beatTrack`
 
-```up
+```text
 func beatTrack(buf: AudioBuffer, nFft: int = 1024, hopSize: int = 256, minBpm: float = 60.0, maxBpm: float = 180.0) -> BeatResult
 ```
 
@@ -6140,7 +6140,7 @@ Returns: BeatResult containing BPM, beat times in seconds, and beat frame indice
 
 ### `medianFloat`
 
-```up
+```text
 func medianFloat(vals: List<float>) -> float
 ```
 
@@ -6153,7 +6153,7 @@ Returns: Median value.
 
 ### `hpss`
 
-```up
+```text
 func hpss(buf: AudioBuffer, nFft: int = 1024, hopSize: int = 256, kernelSize: int = 17, power: float = 2.0) -> HpssResult
 ```
 
@@ -6170,7 +6170,7 @@ Returns: HpssResult containing harmonic and percussive AudioBuffers.
 
 ### `timeStretch`
 
-```up
+```text
 func timeStretch(buf: AudioBuffer, rate: float, nFft: int = 1024, hopSize: int = 256) -> AudioBuffer
 ```
 
@@ -6188,7 +6188,7 @@ Returns: Time-stretched mono AudioBuffer.
 
 ### `pitchShift`
 
-```up
+```text
 func pitchShift(buf: AudioBuffer, semitones: float, nFft: int = 1024, hopSize: int = 256) -> AudioBuffer
 ```
 
@@ -6204,7 +6204,7 @@ Returns: Pitch-shifted mono AudioBuffer matching buf.frames.
 
 ### `yin`
 
-```up
+```text
 func yin(buf: AudioBuffer, frameLen: int = 2048, hopSize: int = 512, minHz: float = 60.0, maxHz: float = 1000.0, threshold: float = 0.15) -> PitchTrack
 ```
 
@@ -6222,7 +6222,7 @@ Returns: PitchTrack containing per-frame F0, voiced flags, and confidence probab
 
 ### `pyin`
 
-```up
+```text
 func pyin(buf: AudioBuffer, frameLen: int = 2048, hopSize: int = 512, minHz: float = 60.0, maxHz: float = 1000.0) -> PitchTrack
 ```
 
@@ -6245,7 +6245,7 @@ Cepstral spectral-envelope formant-preserving pitchShiftFormant and fluent Audio
 
 ### `pitchShiftFormant`
 
-```up
+```text
 func pitchShiftFormant(buf: AudioBuffer, semitones: float, nFft: int = 1024, hopSize: int = 256, cepstralOrder: int = 32) -> AudioBuffer
 ```
 
@@ -6264,7 +6264,7 @@ Returns: Formant-preserved pitch-shifted mono AudioBuffer matching buf.frames.
 
 ### `AudioBuffer.pitchShiftFormant`
 
-```up
+```text
 func AudioBuffer.pitchShiftFormant(semitones: float) -> AudioBuffer
 ```
 
@@ -6277,7 +6277,7 @@ Returns: Formant-preserved pitch-shifted AudioBuffer.
 
 ### `AudioBuffer.cqt`
 
-```up
+```text
 func AudioBuffer.cqt(hopSize: int = 512, fMin: float = 32.70319566, nBins: int = 60, binsPerOctave: int = 12) -> Spectrogram
 ```
 
@@ -6293,7 +6293,7 @@ Returns: Constant-Q Spectrogram.
 
 ### `AudioBuffer.chromaStft`
 
-```up
+```text
 func AudioBuffer.chromaStft(nFft: int = 2048, hopSize: int = 512, nChroma: int = 12) -> Spectrogram
 ```
 
@@ -6308,7 +6308,7 @@ Returns: Chroma Spectrogram.
 
 ### `AudioBuffer.hpss`
 
-```up
+```text
 func AudioBuffer.hpss(nFft: int = 1024, hopSize: int = 256, kernelSize: int = 17) -> HpssResult
 ```
 
@@ -6323,7 +6323,7 @@ Returns: HpssResult with harmonic and percussive AudioBuffers.
 
 ### `AudioBuffer.timeStretch`
 
-```up
+```text
 func AudioBuffer.timeStretch(rate: float) -> AudioBuffer
 ```
 
@@ -6336,7 +6336,7 @@ Returns: Time-stretched AudioBuffer.
 
 ### `AudioBuffer.pitchShift`
 
-```up
+```text
 func AudioBuffer.pitchShift(semitones: float) -> AudioBuffer
 ```
 
@@ -6349,7 +6349,7 @@ Returns: Pitch-shifted AudioBuffer.
 
 ### `AudioBuffer.tempo`
 
-```up
+```text
 func AudioBuffer.tempo() -> float
 ```
 
@@ -6359,7 +6359,7 @@ Returns: Tempo in beats per minute.
 
 ### `AudioBuffer.beatTrack`
 
-```up
+```text
 func AudioBuffer.beatTrack() -> BeatResult
 ```
 
@@ -6369,7 +6369,7 @@ Returns: BeatResult with BPM and beat timestamps.
 
 ### `AudioBuffer.yin`
 
-```up
+```text
 func AudioBuffer.yin(minHz: float = 60.0, maxHz: float = 1000.0) -> PitchTrack
 ```
 
@@ -6383,7 +6383,7 @@ Returns: PitchTrack contour.
 
 ### `AudioBuffer.pyin`
 
-```up
+```text
 func AudioBuffer.pyin(minHz: float = 60.0, maxHz: float = 1000.0) -> PitchTrack
 ```
 
@@ -6403,7 +6403,7 @@ Delay, Schroeder reverb, LFO chorus, flanger, compressor, limiter, distortion, b
 
 ### `fxDelay`
 
-```up
+```text
 func fxDelay(buf: AudioBuffer, delaySec: float, feedback: float, mix: float) -> AudioBuffer
 ```
 
@@ -6428,7 +6428,7 @@ func main() {
 
 ### `fxReverb`
 
-```up
+```text
 func fxReverb(buf: AudioBuffer, roomSize: float, damping: float, wetMix: float) -> AudioBuffer
 ```
 
@@ -6446,7 +6446,7 @@ Returns: Reverberated AudioBuffer clamped to [-1.0, 1.0].
 
 ### `fxChorus`
 
-```up
+```text
 func fxChorus(buf: AudioBuffer, rateHz: float, depthMs: float, mix: float) -> AudioBuffer
 ```
 
@@ -6462,7 +6462,7 @@ Returns: Chorused AudioBuffer.
 
 ### `fxCompressor`
 
-```up
+```text
 func fxCompressor(buf: AudioBuffer, threshDb: float, ratio: float, attackMs: float, releaseMs: float, makeupDb: float) -> AudioBuffer
 ```
 
@@ -6480,7 +6480,7 @@ Returns: Compressed AudioBuffer clamped to [-1.0, 1.0].
 
 ### `fxLimiter`
 
-```up
+```text
 func fxLimiter(buf: AudioBuffer, ceilingDb: float) -> AudioBuffer
 ```
 
@@ -6494,7 +6494,7 @@ Returns: Peak limited AudioBuffer.
 
 ### `fxSoftLimiter`
 
-```up
+```text
 func fxSoftLimiter(buf: AudioBuffer, ceilingDb: float, kneeDb: float) -> AudioBuffer
 ```
 
@@ -6511,7 +6511,7 @@ Returns: Soft limited AudioBuffer.
 
 ### `fxFlanger`
 
-```up
+```text
 func fxFlanger(buf: AudioBuffer, rateHz: float, depthMs: float, feedback: float, mix: float) -> AudioBuffer
 ```
 
@@ -6528,7 +6528,7 @@ Returns: Flanged AudioBuffer clamped to [-1.0, 1.0].
 
 ### `fxDistortion`
 
-```up
+```text
 func fxDistortion(buf: AudioBuffer, drive: float, mix: float) -> AudioBuffer
 ```
 
@@ -6543,7 +6543,7 @@ Returns: Saturated AudioBuffer.
 
 ### `fxBitcrush`
 
-```up
+```text
 func fxBitcrush(buf: AudioBuffer, bitDepth: int, holdFrames: int) -> AudioBuffer
 ```
 
@@ -6558,7 +6558,7 @@ Returns: Bitcrushed AudioBuffer.
 
 ### `AudioMixer`
 
-```up
+```text
 class AudioMixer
 ```
 
@@ -6566,7 +6566,7 @@ Multi-track stereo mixer with per-track gain, equal power panning, time offsets,
 
 ### `AudioMixer.init`
 
-```up
+```text
 func AudioMixer.init(sr: int)
 ```
 
@@ -6577,7 +6577,7 @@ Parameters:
 
 ### `AudioMixer.addTrack`
 
-```up
+```text
 func AudioMixer.addTrack(buf: AudioBuffer, gain: float, pan: float, offsetSec: float) -> nil
 ```
 
@@ -6593,7 +6593,7 @@ Returns: nil
 
 ### `AudioMixer.render`
 
-```up
+```text
 func AudioMixer.render() -> AudioBuffer
 ```
 
@@ -6620,7 +6620,7 @@ Sidechain/lookahead Compressor, MultibandCompressor, true-peak Limiter, NoiseGat
 
 ### `Compressor`
 
-```up
+```text
 class Compressor
 ```
 
@@ -6628,7 +6628,7 @@ Studio dynamic range compressor supporting peak/RMS detection, soft knee, lookah
 
 ### `Compressor.init`
 
-```up
+```text
 func Compressor.init(thresholdDb: float = -18.0, ratio: float = 4.0, kneeDb: float = 6.0, attackMs: float = 10.0, releaseMs: float = 100.0, makeupDb: float = 0.0, lookaheadMs: float = 2.0, useRms: bool = false)
 ```
 
@@ -6646,7 +6646,7 @@ Parameters:
 
 ### `Compressor.gainReductionDb`
 
-```up
+```text
 func Compressor.gainReductionDb(levelDb: float) -> float
 ```
 
@@ -6659,7 +6659,7 @@ Returns: Attenuation in dB (<= 0.0).
 
 ### `Compressor.processSidechain`
 
-```up
+```text
 func Compressor.processSidechain(buf: AudioBuffer, sidechain: AudioBuffer) -> AudioBuffer
 ```
 
@@ -6673,7 +6673,7 @@ Returns: Compressed AudioBuffer.
 
 ### `Compressor.process`
 
-```up
+```text
 func Compressor.process(buf: AudioBuffer) -> AudioBuffer
 ```
 
@@ -6686,7 +6686,7 @@ Returns: Compressed AudioBuffer.
 
 ### `MultibandCompressor`
 
-```up
+```text
 class MultibandCompressor
 ```
 
@@ -6694,7 +6694,7 @@ class MultibandCompressor
 
 ### `MultibandCompressor.init`
 
-```up
+```text
 func MultibandCompressor.init(lowFreq: float = 200.0, highFreq: float = 3000.0, lowThreshDb: float = -20.0, midThreshDb: float = -18.0, highThreshDb: float = -16.0, ratio: float = 3.0)
 ```
 
@@ -6710,7 +6710,7 @@ Parameters:
 
 ### `MultibandCompressor.process`
 
-```up
+```text
 func MultibandCompressor.process(buf: AudioBuffer) -> AudioBuffer
 ```
 
@@ -6723,7 +6723,7 @@ Returns: Multiband-compressed AudioBuffer.
 
 ### `Limiter`
 
-```up
+```text
 class Limiter
 ```
 
@@ -6731,7 +6731,7 @@ True-peak lookahead brickwall mastering limiter estimating inter-sample peaks vi
 
 ### `Limiter.init`
 
-```up
+```text
 func Limiter.init(ceilingDb: float = -1.0, lookaheadMs: float = 3.0, releaseMs: float = 60.0)
 ```
 
@@ -6744,7 +6744,7 @@ Parameters:
 
 ### `Limiter.process`
 
-```up
+```text
 func Limiter.process(buf: AudioBuffer) -> AudioBuffer
 ```
 
@@ -6757,7 +6757,7 @@ Returns: Brickwall-limited AudioBuffer guaranteed within ceilingDb.
 
 ### `NoiseGate`
 
-```up
+```text
 class NoiseGate
 ```
 
@@ -6765,7 +6765,7 @@ Studio noise gate attenuating signals below a threshold with attack, hold, and r
 
 ### `NoiseGate.init`
 
-```up
+```text
 func NoiseGate.init(thresholdDb: float = -40.0, rangeDb: float = -60.0, attackMs: float = 2.0, holdMs: float = 30.0, releaseMs: float = 80.0)
 ```
 
@@ -6780,7 +6780,7 @@ Parameters:
 
 ### `NoiseGate.process`
 
-```up
+```text
 func NoiseGate.process(buf: AudioBuffer) -> AudioBuffer
 ```
 
@@ -6793,7 +6793,7 @@ Returns: Gated AudioBuffer.
 
 ### `DeEsser`
 
-```up
+```text
 class DeEsser
 ```
 
@@ -6801,7 +6801,7 @@ Vocal de-esser attenuating high-frequency sibilance using a bandpass sidechain d
 
 ### `DeEsser.init`
 
-```up
+```text
 func DeEsser.init(freqHz: float = 6500.0, q: float = 2.0, thresholdDb: float = -24.0, ratio: float = 4.0)
 ```
 
@@ -6815,7 +6815,7 @@ Parameters:
 
 ### `DeEsser.process`
 
-```up
+```text
 func DeEsser.process(buf: AudioBuffer) -> AudioBuffer
 ```
 
@@ -6828,7 +6828,7 @@ Returns: De-essed AudioBuffer.
 
 ### `fxPhaser`
 
-```up
+```text
 func fxPhaser(buf: AudioBuffer, rateHz: float = 0.5, minHz: float = 300.0, maxHz: float = 2400.0, stages: int = 4, feedback: float = 0.4, mix: float = 0.5) -> AudioBuffer
 ```
 
@@ -6847,7 +6847,7 @@ Returns: Phased AudioBuffer.
 
 ### `fxStereoWidener`
 
-```up
+```text
 func fxStereoWidener(buf: AudioBuffer, width: float = 1.3) -> AudioBuffer
 ```
 
@@ -6863,7 +6863,7 @@ Returns: Width-adjusted stereo AudioBuffer.
 
 ### `fxWaveshaper`
 
-```up
+```text
 func fxWaveshaper(buf: AudioBuffer, drive: float = 2.5, curve: str = "tanh", mix: float = 1.0) -> AudioBuffer
 ```
 
@@ -6879,7 +6879,7 @@ Returns: Waveshaped AudioBuffer.
 
 ### `fxTubeSaturation`
 
-```up
+```text
 func fxTubeSaturation(buf: AudioBuffer, drive: float = 3.0, bias: float = 0.15, mix: float = 0.8) -> AudioBuffer
 ```
 
@@ -6895,7 +6895,7 @@ Returns: Tube-saturated AudioBuffer.
 
 ### `FdnReverb`
 
-```up
+```text
 class FdnReverb
 ```
 
@@ -6903,7 +6903,7 @@ class FdnReverb
 
 ### `FdnReverb.init`
 
-```up
+```text
 func FdnReverb.init(roomSize: float = 0.78, damping: float = 0.35, wetMix: float = 0.3)
 ```
 
@@ -6916,7 +6916,7 @@ Parameters:
 
 ### `FdnReverb.process`
 
-```up
+```text
 func FdnReverb.process(buf: AudioBuffer) -> AudioBuffer
 ```
 
@@ -6929,7 +6929,7 @@ Returns: Reverberated AudioBuffer.
 
 ### `ConvolutionReverb`
 
-```up
+```text
 class ConvolutionReverb
 ```
 
@@ -6937,7 +6937,7 @@ Impulse-response convolution reverberator powered by partitioned FFT convolution
 
 ### `ConvolutionReverb.init`
 
-```up
+```text
 func ConvolutionReverb.init(ir: AudioBuffer, wetMix: float = 0.35, blockSize: int = 1024, normalizeIr: bool = true)
 ```
 
@@ -6951,7 +6951,7 @@ Parameters:
 
 ### `ConvolutionReverb.process`
 
-```up
+```text
 func ConvolutionReverb.process(buf: AudioBuffer) -> AudioBuffer
 ```
 
@@ -6964,7 +6964,7 @@ Returns: Reverberated AudioBuffer (full convolved length with wet/dry blend).
 
 ### `fxTremolo`
 
-```up
+```text
 func fxTremolo(buf: AudioBuffer, rateHz: float = 5.0, depth: float = 0.6, stereoPhaseDeg: float = 90.0) -> AudioBuffer
 ```
 
@@ -6980,7 +6980,7 @@ Returns: Tremolo-modulated AudioBuffer.
 
 ### `fxRingMod`
 
-```up
+```text
 func fxRingMod(buf: AudioBuffer, carrierHz: float = 220.0, mix: float = 1.0) -> AudioBuffer
 ```
 
@@ -6995,7 +6995,7 @@ Returns: Ring-modulated AudioBuffer.
 
 ### `fxAutoWah`
 
-```up
+```text
 func fxAutoWah(buf: AudioBuffer, minHz: float = 350.0, maxHz: float = 2800.0, q: float = 3.5, sensitivity: float = 2.5, mix: float = 0.85) -> AudioBuffer
 ```
 
@@ -7015,7 +7015,7 @@ Returns: Auto-Wah processed AudioBuffer.
 
 ### `fxTapeDelay`
 
-```up
+```text
 func fxTapeDelay(buf: AudioBuffer, delayMs: float = 280.0, feedback: float = 0.45, toneHz: float = 3200.0, drive: float = 1.4, mix: float = 0.35) -> AudioBuffer
 ```
 
@@ -7039,7 +7039,7 @@ Fluent AudioBuffer studio effect chaining extensions. Source file: `src/fx_recei
 
 ### `AudioBuffer.delay`
 
-```up
+```text
 func AudioBuffer.delay(delaySec: float = 0.25, feedback: float = 0.35, mix: float = 0.3) -> AudioBuffer
 ```
 
@@ -7054,7 +7054,7 @@ Returns: Delayed AudioBuffer.
 
 ### `AudioBuffer.reverb`
 
-```up
+```text
 func AudioBuffer.reverb(roomSize: float = 0.6, damping: float = 0.3, wet: float = 0.25) -> AudioBuffer
 ```
 
@@ -7069,7 +7069,7 @@ Returns: Reverberated AudioBuffer.
 
 ### `AudioBuffer.fdnReverb`
 
-```up
+```text
 func AudioBuffer.fdnReverb(roomSize: float = 0.78, damping: float = 0.35, wet: float = 0.3) -> AudioBuffer
 ```
 
@@ -7084,7 +7084,7 @@ Returns: Reverberated AudioBuffer.
 
 ### `AudioBuffer.convolutionReverb`
 
-```up
+```text
 func AudioBuffer.convolutionReverb(ir: AudioBuffer, wet: float = 0.35) -> AudioBuffer
 ```
 
@@ -7098,7 +7098,7 @@ Returns: Convolved reverberated AudioBuffer.
 
 ### `AudioBuffer.chorus`
 
-```up
+```text
 func AudioBuffer.chorus(rateHz: float = 1.5, depthMs: float = 3.0, mix: float = 0.4) -> AudioBuffer
 ```
 
@@ -7113,7 +7113,7 @@ Returns: Chorused AudioBuffer.
 
 ### `AudioBuffer.flanger`
 
-```up
+```text
 func AudioBuffer.flanger(rateHz: float = 0.4, depthMs: float = 2.0, feedback: float = 0.4, mix: float = 0.5) -> AudioBuffer
 ```
 
@@ -7129,7 +7129,7 @@ Returns: Flanged AudioBuffer.
 
 ### `AudioBuffer.phaser`
 
-```up
+```text
 func AudioBuffer.phaser(rateHz: float = 0.5, minHz: float = 300.0, maxHz: float = 2400.0, stages: int = 4, feedback: float = 0.4, mix: float = 0.5) -> AudioBuffer
 ```
 
@@ -7147,7 +7147,7 @@ Returns: Phased AudioBuffer.
 
 ### `AudioBuffer.compress`
 
-```up
+```text
 func AudioBuffer.compress(thresholdDb: float = -18.0, ratio: float = 4.0, kneeDb: float = 6.0, attackMs: float = 10.0, releaseMs: float = 100.0, makeupDb: float = 0.0) -> AudioBuffer
 ```
 
@@ -7165,7 +7165,7 @@ Returns: Compressed AudioBuffer.
 
 ### `AudioBuffer.compressSidechain`
 
-```up
+```text
 func AudioBuffer.compressSidechain(sidechain: AudioBuffer, thresholdDb: float = -20.0, ratio: float = 6.0) -> AudioBuffer
 ```
 
@@ -7180,7 +7180,7 @@ Returns: Sidechain-compressed AudioBuffer.
 
 ### `AudioBuffer.multibandCompress`
 
-```up
+```text
 func AudioBuffer.multibandCompress(lowFreq: float = 200.0, highFreq: float = 3000.0) -> AudioBuffer
 ```
 
@@ -7194,7 +7194,7 @@ Returns: Multiband-compressed AudioBuffer.
 
 ### `AudioBuffer.limiter`
 
-```up
+```text
 func AudioBuffer.limiter(ceilingDb: float = -1.0) -> AudioBuffer
 ```
 
@@ -7207,7 +7207,7 @@ Returns: Limited AudioBuffer.
 
 ### `AudioBuffer.noiseGate`
 
-```up
+```text
 func AudioBuffer.noiseGate(thresholdDb: float = -40.0, rangeDb: float = -60.0) -> AudioBuffer
 ```
 
@@ -7221,7 +7221,7 @@ Returns: Gated AudioBuffer.
 
 ### `AudioBuffer.deEsser`
 
-```up
+```text
 func AudioBuffer.deEsser(freqHz: float = 6500.0, thresholdDb: float = -24.0) -> AudioBuffer
 ```
 
@@ -7235,7 +7235,7 @@ Returns: De-essed AudioBuffer.
 
 ### `AudioBuffer.stereoWiden`
 
-```up
+```text
 func AudioBuffer.stereoWiden(width: float = 1.3) -> AudioBuffer
 ```
 
@@ -7248,7 +7248,7 @@ Returns: Width-adjusted stereo AudioBuffer.
 
 ### `AudioBuffer.saturate`
 
-```up
+```text
 func AudioBuffer.saturate(drive: float = 2.5, mix: float = 0.8) -> AudioBuffer
 ```
 
@@ -7262,7 +7262,7 @@ Returns: Saturated AudioBuffer.
 
 ### `AudioBuffer.waveshape`
 
-```up
+```text
 func AudioBuffer.waveshape(drive: float = 2.5, curve: str = "tanh", mix: float = 1.0) -> AudioBuffer
 ```
 
@@ -7277,7 +7277,7 @@ Returns: Waveshaped AudioBuffer.
 
 ### `AudioBuffer.bitcrush`
 
-```up
+```text
 func AudioBuffer.bitcrush(bitDepth: int = 8, holdFrames: int = 4) -> AudioBuffer
 ```
 
@@ -7291,7 +7291,7 @@ Returns: Bitcrushed AudioBuffer.
 
 ### `AudioBuffer.tremolo`
 
-```up
+```text
 func AudioBuffer.tremolo(rateHz: float = 5.0, depth: float = 0.6, stereoPhaseDeg: float = 90.0) -> AudioBuffer
 ```
 
@@ -7306,7 +7306,7 @@ Returns: Tremolo-modulated AudioBuffer.
 
 ### `AudioBuffer.ringMod`
 
-```up
+```text
 func AudioBuffer.ringMod(carrierHz: float = 220.0, mix: float = 1.0) -> AudioBuffer
 ```
 
@@ -7320,7 +7320,7 @@ Returns: Ring-modulated AudioBuffer.
 
 ### `AudioBuffer.autoWah`
 
-```up
+```text
 func AudioBuffer.autoWah(minHz: float = 350.0, maxHz: float = 2800.0, q: float = 3.5, sensitivity: float = 2.5, mix: float = 0.85) -> AudioBuffer
 ```
 
@@ -7337,7 +7337,7 @@ Returns: Auto-Wah processed AudioBuffer.
 
 ### `AudioBuffer.tapeDelay`
 
-```up
+```text
 func AudioBuffer.tapeDelay(delayMs: float = 280.0, feedback: float = 0.45, toneHz: float = 3200.0, drive: float = 1.4, mix: float = 0.35) -> AudioBuffer
 ```
 
@@ -7360,7 +7360,7 @@ Single-pass cache-resident lazy block-fused DspChain (buf.lazy()) and sample-acc
 
 ### `DspStage`
 
-```up
+```text
 class DspStage
 ```
 
@@ -7368,7 +7368,7 @@ Descriptor for a single fused stage inside a lazy DspChain pipeline.
 
 ### `DspStage.init`
 
-```up
+```text
 func DspStage.init(kind: int, p0: float, p1: float, p2: float, p3: float, p4: float, s0: str)
 ```
 
@@ -7385,7 +7385,7 @@ Parameters:
 
 ### `DspChain`
 
-```up
+```text
 class DspChain
 ```
 
@@ -7393,7 +7393,7 @@ Lazy block-fused DSP pipeline executing chained processors in a single cache-res
 
 ### `DspChain.init`
 
-```up
+```text
 func DspChain.init(source: AudioBuffer, blockSize: int = 512)
 ```
 
@@ -7405,7 +7405,7 @@ Parameters:
 
 ### `DspChain.stageCount`
 
-```up
+```text
 func DspChain.stageCount() -> int
 ```
 
@@ -7415,7 +7415,7 @@ Returns: Stage count.
 
 ### `DspChain.gain`
 
-```up
+```text
 func DspChain.gain(factor: float) -> DspChain
 ```
 
@@ -7428,7 +7428,7 @@ Returns: This DspChain for fluent chaining.
 
 ### `DspChain.gainDb`
 
-```up
+```text
 func DspChain.gainDb(db: float) -> DspChain
 ```
 
@@ -7441,7 +7441,7 @@ Returns: This DspChain for fluent chaining.
 
 ### `DspChain.pan`
 
-```up
+```text
 func DspChain.pan(position: float = 0.0) -> DspChain
 ```
 
@@ -7454,7 +7454,7 @@ Returns: This DspChain for fluent chaining.
 
 ### `DspChain.biquad`
 
-```up
+```text
 func DspChain.biquad(bq: BiquadFilter) -> DspChain
 ```
 
@@ -7467,7 +7467,7 @@ Returns: This DspChain for fluent chaining.
 
 ### `DspChain.sos`
 
-```up
+```text
 func DspChain.sos(sections: List<SosSection>) -> DspChain
 ```
 
@@ -7480,7 +7480,7 @@ Returns: This DspChain for fluent chaining.
 
 ### `DspChain.lowpass`
 
-```up
+```text
 func DspChain.lowpass(cutoffHz: float, q: float = 0.70710678) -> DspChain
 ```
 
@@ -7494,7 +7494,7 @@ Returns: This DspChain for fluent chaining.
 
 ### `DspChain.highpass`
 
-```up
+```text
 func DspChain.highpass(cutoffHz: float, q: float = 0.70710678) -> DspChain
 ```
 
@@ -7508,7 +7508,7 @@ Returns: This DspChain for fluent chaining.
 
 ### `DspChain.bandpass`
 
-```up
+```text
 func DspChain.bandpass(centerHz: float, q: float = 1.0) -> DspChain
 ```
 
@@ -7522,7 +7522,7 @@ Returns: This DspChain for fluent chaining.
 
 ### `DspChain.notch`
 
-```up
+```text
 func DspChain.notch(centerHz: float, q: float = 4.0) -> DspChain
 ```
 
@@ -7536,7 +7536,7 @@ Returns: This DspChain for fluent chaining.
 
 ### `DspChain.peaking`
 
-```up
+```text
 func DspChain.peaking(centerHz: float, gainDb: float, q: float = 1.0) -> DspChain
 ```
 
@@ -7551,7 +7551,7 @@ Returns: This DspChain for fluent chaining.
 
 ### `DspChain.waveshaper`
 
-```up
+```text
 func DspChain.waveshaper(drive: float = 2.0, curve: str = "tanh", mix: float = 1.0) -> DspChain
 ```
 
@@ -7566,7 +7566,7 @@ Returns: This DspChain for fluent chaining.
 
 ### `DspChain.compress`
 
-```up
+```text
 func DspChain.compress(thresholdDb: float = -18.0, ratio: float = 4.0, attackMs: float = 10.0, releaseMs: float = 100.0, makeupDb: float = 0.0) -> DspChain
 ```
 
@@ -7583,7 +7583,7 @@ Returns: This DspChain for fluent chaining.
 
 ### `DspChain.limiter`
 
-```up
+```text
 func DspChain.limiter(ceilingDb: float = -1.0) -> DspChain
 ```
 
@@ -7596,7 +7596,7 @@ Returns: This DspChain for fluent chaining.
 
 ### `DspChain.delay`
 
-```up
+```text
 func DspChain.delay(delaySec: float = 0.25, feedback: float = 0.35, mix: float = 0.3) -> DspChain
 ```
 
@@ -7611,7 +7611,7 @@ Returns: This DspChain for fluent chaining.
 
 ### `DspChain.reverb`
 
-```up
+```text
 func DspChain.reverb(roomSize: float = 0.6, damping: float = 0.3, wet: float = 0.25) -> DspChain
 ```
 
@@ -7626,7 +7626,7 @@ Returns: This DspChain for fluent chaining.
 
 ### `DspChain.collect`
 
-```up
+```text
 func DspChain.collect() -> AudioBuffer
 ```
 
@@ -7636,7 +7636,7 @@ Returns: Final materialized AudioBuffer.
 
 ### `AudioBuffer.lazy`
 
-```up
+```text
 func AudioBuffer.lazy(blockSize: int = 512) -> DspChain
 ```
 
@@ -7649,7 +7649,7 @@ Returns: DspChain ready for fluent stage chaining and .collect().
 
 ### `AutomationPoint`
 
-```up
+```text
 class AutomationPoint
 ```
 
@@ -7657,7 +7657,7 @@ Single timestamped breakpoint inside a sample-accurate AutomationCurve.
 
 ### `AutomationPoint.init`
 
-```up
+```text
 func AutomationPoint.init(sample: int, value: float, curve: str = "linear")
 ```
 
@@ -7670,7 +7670,7 @@ Parameters:
 
 ### `AutomationCurve`
 
-```up
+```text
 class AutomationCurve
 ```
 
@@ -7678,7 +7678,7 @@ Sample-accurate automation envelope supporting linear, exponential, and step par
 
 ### `AutomationCurve.init`
 
-```up
+```text
 func AutomationCurve.init(defaultValue: float = 1.0)
 ```
 
@@ -7689,7 +7689,7 @@ Parameters:
 
 ### `AutomationCurve.addPoint`
 
-```up
+```text
 func AutomationCurve.addPoint(sample: int, value: float, curve: str = "linear") -> AutomationCurve
 ```
 
@@ -7704,7 +7704,7 @@ Returns: This AutomationCurve for fluent chaining.
 
 ### `AutomationCurve.valueAt`
 
-```up
+```text
 func AutomationCurve.valueAt(sampleIdx: int) -> float
 ```
 
@@ -7717,7 +7717,7 @@ Returns: Interpolated float64 parameter value.
 
 ### `AutomationCurve.applyGain`
 
-```up
+```text
 func AutomationCurve.applyGain(buf: AudioBuffer) -> AudioBuffer
 ```
 
@@ -7736,7 +7736,7 @@ Modular node-based AudioGraph DAG with topological sorting, automatic Plugin Del
 
 ### `AnalyzerSnapshot`
 
-```up
+```text
 class AnalyzerSnapshot
 ```
 
@@ -7744,7 +7744,7 @@ Live spectral and loudness snapshot captured by an Analyzer node inside an Audio
 
 ### `AnalyzerSnapshot.init`
 
-```up
+```text
 func AnalyzerSnapshot.init(rmsDb: float, peakDb: float, centroidHz: float, frames: int)
 ```
 
@@ -7758,7 +7758,7 @@ Parameters:
 
 ### `AudioGraphNode`
 
-```up
+```text
 class AudioGraphNode
 ```
 
@@ -7766,7 +7766,7 @@ Internal processing node inside a modular AudioGraph DAG.
 
 ### `AudioGraph`
 
-```up
+```text
 class AudioGraph
 ```
 
@@ -7774,7 +7774,7 @@ Modular DAG audio routing graph with topological execution, automatic Plugin Del
 
 ### `AudioGraph.init`
 
-```up
+```text
 func AudioGraph.init(sampleRate: int = 48000, channels: int = 2)
 ```
 
@@ -7786,7 +7786,7 @@ Parameters:
 
 ### `AudioGraph.setPdcEnabled`
 
-```up
+```text
 func AudioGraph.setPdcEnabled(enabled: bool) -> AudioGraph
 ```
 
@@ -7799,7 +7799,7 @@ Returns: This AudioGraph for fluent chaining.
 
 ### `AudioGraph.setLatency`
 
-```up
+```text
 func AudioGraph.setLatency(nodeId: int, samples: int) -> AudioGraph
 ```
 
@@ -7813,7 +7813,7 @@ Returns: This AudioGraph for fluent chaining.
 
 ### `AudioGraph.addOscillator`
 
-```up
+```text
 func AudioGraph.addOscillator(wave: str = "saw", freqHz: float = 220.0, amp: float = 0.5) -> int
 ```
 
@@ -7828,7 +7828,7 @@ Returns: Node ID.
 
 ### `AudioGraph.addSampler`
 
-```up
+```text
 func AudioGraph.addSampler(buf: AudioBuffer, gain: float = 1.0) -> int
 ```
 
@@ -7842,7 +7842,7 @@ Returns: Node ID.
 
 ### `AudioGraph.addGain`
 
-```up
+```text
 func AudioGraph.addGain(gain: float = 1.0) -> int
 ```
 
@@ -7855,7 +7855,7 @@ Returns: Node ID.
 
 ### `AudioGraph.addAutomatedGain`
 
-```up
+```text
 func AudioGraph.addAutomatedGain(curve: AutomationCurve) -> int
 ```
 
@@ -7868,7 +7868,7 @@ Returns: Node ID.
 
 ### `AudioGraph.addLatencyNode`
 
-```up
+```text
 func AudioGraph.addLatencyNode(delaySamples: int) -> int
 ```
 
@@ -7881,7 +7881,7 @@ Returns: Node ID.
 
 ### `AudioGraph.addPanner`
 
-```up
+```text
 func AudioGraph.addPanner(pan: float = 0.0) -> int
 ```
 
@@ -7894,7 +7894,7 @@ Returns: Node ID.
 
 ### `AudioGraph.addBiquad`
 
-```up
+```text
 func AudioGraph.addBiquad(mode: str = "lowpass", freqHz: float = 1200.0, q: float = 0.70710678, gainDb: float = 0.0) -> int
 ```
 
@@ -7910,7 +7910,7 @@ Returns: Node ID.
 
 ### `AudioGraph.addSvf`
 
-```up
+```text
 func AudioGraph.addSvf(mode: str = "lowpass", cutoffHz: float = 1200.0, q: float = 0.70710678) -> int
 ```
 
@@ -7925,7 +7925,7 @@ Returns: Node ID.
 
 ### `AudioGraph.addParametricEq`
 
-```up
+```text
 func AudioGraph.addParametricEq(eq: ParametricEq) -> int
 ```
 
@@ -7938,7 +7938,7 @@ Returns: Node ID.
 
 ### `AudioGraph.addDelay`
 
-```up
+```text
 func AudioGraph.addDelay(delaySec: float = 0.25, feedback: float = 0.35, mix: float = 0.25) -> int
 ```
 
@@ -7953,7 +7953,7 @@ Returns: Node ID.
 
 ### `AudioGraph.addReverb`
 
-```up
+```text
 func AudioGraph.addReverb(roomSize: float = 0.6, damping: float = 0.3, wet: float = 0.25) -> int
 ```
 
@@ -7968,7 +7968,7 @@ Returns: Node ID.
 
 ### `AudioGraph.addCompressor`
 
-```up
+```text
 func AudioGraph.addCompressor(thresholdDb: float = -18.0, ratio: float = 4.0, makeupDb: float = 0.0) -> int
 ```
 
@@ -7983,7 +7983,7 @@ Returns: Node ID.
 
 ### `AudioGraph.addLimiter`
 
-```up
+```text
 func AudioGraph.addLimiter(ceilingDb: float = -1.0) -> int
 ```
 
@@ -7996,7 +7996,7 @@ Returns: Node ID.
 
 ### `AudioGraph.addAnalyzer`
 
-```up
+```text
 func AudioGraph.addAnalyzer() -> int
 ```
 
@@ -8006,7 +8006,7 @@ Returns: Node ID.
 
 ### `AudioGraph.connect`
 
-```up
+```text
 func AudioGraph.connect(srcId: int, dstId: int) -> AudioGraph
 ```
 
@@ -8020,7 +8020,7 @@ Returns: This AudioGraph for fluent chaining.
 
 ### `AudioGraph.setOutput`
 
-```up
+```text
 func AudioGraph.setOutput(nodeId: int) -> AudioGraph
 ```
 
@@ -8033,7 +8033,7 @@ Returns: This AudioGraph for fluent chaining.
 
 ### `AudioGraph.analyzerReport`
 
-```up
+```text
 func AudioGraph.analyzerReport(nodeId: int) -> AnalyzerSnapshot
 ```
 
@@ -8046,7 +8046,7 @@ Returns: AnalyzerSnapshot (zeroed if nodeId has not been rendered yet).
 
 ### `AudioGraph.totalLatency`
 
-```up
+```text
 func AudioGraph.totalLatency() -> int
 ```
 
@@ -8056,7 +8056,7 @@ Returns: Total latency in samples.
 
 ### `AudioGraph.evalNode`
 
-```up
+```text
 func AudioGraph.evalNode(nd: AudioGraphNode, acc: AudioBuffer, frames: int, durationSec: float) -> AudioBuffer
 ```
 
@@ -8072,7 +8072,7 @@ Returns: Rendered node output AudioBuffer.
 
 ### `AudioGraph.render`
 
-```up
+```text
 func AudioGraph.render(durationSec: float) -> AudioBuffer
 ```
 
@@ -8085,7 +8085,7 @@ Returns: Rendered AudioBuffer with graph sampleRate and channels.
 
 ### `audioGraph`
 
-```up
+```text
 func audioGraph(sampleRate: int = 48000, channels: int = 2, build: (AudioGraph) -> nil) -> AudioGraph
 ```
 
@@ -8106,7 +8106,7 @@ Multi-core AudioFlowPool and AudioFlowGroup backed by up/down OS threads and Pip
 
 ### `floatsToCmem`
 
-```up
+```text
 func floatsToCmem(xs: List<float>) -> CMem
 ```
 
@@ -8119,7 +8119,7 @@ Returns: Scope-owned CMem containing len(xs) * 8 bytes.
 
 ### `stftFrameWorker`
 
-```up
+```text
 func stftFrameWorker(sigPtr: Ptr, totalFrames: int, winPtr: Ptr, revPtr: Ptr, twRePtr: Ptr, twImPtr: Ptr, outMagPtr: Ptr, outRePtr: Ptr, outImPtr: Ptr, nFft: int, hopSize: int, fStart: int, fEnd: int) -> int
 ```
 
@@ -8144,7 +8144,7 @@ Returns: Number of STFT frames computed by this worker.
 
 ### `stftParallel`
 
-```up
+```text
 func stftParallel(buf: AudioBuffer, nFft: int = 1024, hopSize: int = 256, workers: int = 4) -> Spectrogram
 ```
 
@@ -8162,7 +8162,7 @@ Returns: Complex and magnitude Spectrogram.
 
 ### `istftFrameWorker`
 
-```up
+```text
 func istftFrameWorker(inRePtr: Ptr, inImPtr: Ptr, winPtr: Ptr, revPtr: Ptr, twRePtr: Ptr, twImPtr: Ptr, frameOutPtr: Ptr, nFft: int, bins: int, fStart: int, fEnd: int) -> int
 ```
 
@@ -8185,7 +8185,7 @@ Returns: Number of frames inverted.
 
 ### `istftParallel`
 
-```up
+```text
 func istftParallel(spec: Spectrogram, hopSize: int = 0, workers: int = 4) -> AudioBuffer
 ```
 
@@ -8200,7 +8200,7 @@ Returns: Reconstructed mono AudioBuffer matching single-threaded istft().
 
 ### `mixStemStripWorker`
 
-```up
+```text
 func mixStemStripWorker(srcPtr: Ptr, srcCh: int, srcFrames: int, dstPtr: Ptr, gainL: float, gainR: float, fStart: int, fEnd: int) -> int
 ```
 
@@ -8220,7 +8220,7 @@ Returns: Frames mixed.
 
 ### `audioPipeWorker`
 
-```up
+```text
 func audioPipeWorker(inPipe: int, outPipe: int) -> int
 ```
 
@@ -8234,7 +8234,7 @@ Returns: Number of tasks completed by this worker.
 
 ### `AudioFlowPool`
 
-```up
+```text
 class AudioFlowPool
 ```
 
@@ -8242,7 +8242,7 @@ Multi-core upflow worker pool coordinating parallel STFT/ISTFT, batch feature ex
 
 ### `AudioFlowPool.init`
 
-```up
+```text
 func AudioFlowPool.init(workers: int = 4)
 ```
 
@@ -8253,7 +8253,7 @@ Parameters:
 
 ### `AudioFlowPool.stft`
 
-```up
+```text
 func AudioFlowPool.stft(buf: AudioBuffer, nFft: int = 1024, hopSize: int = 256) -> Spectrogram
 ```
 
@@ -8268,7 +8268,7 @@ Returns: Complex and magnitude Spectrogram.
 
 ### `AudioFlowPool.istft`
 
-```up
+```text
 func AudioFlowPool.istft(spec: Spectrogram, hopSize: int = 0) -> AudioBuffer
 ```
 
@@ -8282,7 +8282,7 @@ Returns: Reconstructed AudioBuffer.
 
 ### `AudioFlowPool.dispatchPipeTasks`
 
-```up
+```text
 func AudioFlowPool.dispatchPipeTasks(taskCount: int) -> int
 ```
 
@@ -8295,7 +8295,7 @@ Returns: Total tasks acknowledged across output Pipe.
 
 ### `AudioFlowGroup`
 
-```up
+```text
 class AudioFlowGroup
 ```
 
@@ -8303,7 +8303,7 @@ Multi-stem parallel mixing coordinator backed by upflow workers over shared CMem
 
 ### `AudioFlowGroup.init`
 
-```up
+```text
 func AudioFlowGroup.init(sampleRate: int = 48000)
 ```
 
@@ -8314,7 +8314,7 @@ Parameters:
 
 ### `AudioFlowGroup.addStem`
 
-```up
+```text
 func AudioFlowGroup.addStem(stem: AudioBuffer, gain: float = 1.0, pan: float = 0.0) -> AudioFlowGroup
 ```
 
@@ -8329,7 +8329,7 @@ Returns: This AudioFlowGroup for fluent chaining.
 
 ### `AudioFlowGroup.mixParallel`
 
-```up
+```text
 func AudioFlowGroup.mixParallel(workers: int = 4) -> AudioBuffer
 ```
 
@@ -8342,7 +8342,7 @@ Returns: Stereo master AudioBuffer.
 
 ### `chunkOffsetStream`
 
-```up
+```text
 func chunkOffsetStream(totalFrames: int, blockSize: int) -> int
 ```
 
@@ -8356,7 +8356,7 @@ Returns: Final frame offset upon exhaustion.
 
 ### `streamProcessFile`
 
-```up
+```text
 func streamProcessFile(inputPath: str, outputPath: str, blockSize: int = 512, gain: float = 1.0, clipCeiling: float = 0.99) -> int
 ```
 
@@ -8379,7 +8379,7 @@ Multi-core cqtParallel, AudioBuffer.chunks() cooperative chunking, and fluent pa
 
 ### `AudioBuffer.stftParallel`
 
-```up
+```text
 func AudioBuffer.stftParallel(nFft: int = 1024, hop: int = 256, workers: int = 4) -> Spectrogram
 ```
 
@@ -8394,7 +8394,7 @@ Returns: Complex and magnitude Spectrogram.
 
 ### `Spectrogram.istftParallel`
 
-```up
+```text
 func Spectrogram.istftParallel(hop: int = 0, workers: int = 4) -> AudioBuffer
 ```
 
@@ -8408,7 +8408,7 @@ Returns: Reconstructed AudioBuffer.
 
 ### `cqtBinWorker`
 
-```up
+```text
 func cqtBinWorker(sigPtr: Ptr, totalFrames: int, sr: float, hop: int, fMin: float, nBins: int, bpo: int, nFrames: int, outMagPtr: Ptr, bStart: int, bEnd: int) -> int
 ```
 
@@ -8431,7 +8431,7 @@ Returns: Number of CQT bins computed by this worker.
 
 ### `cqtParallel`
 
-```up
+```text
 func cqtParallel(buf: AudioBuffer, hopSize: int = 512, fMin: float = 32.70319566, nBins: int = 60, binsPerOctave: int = 12, workers: int = 4) -> Spectrogram
 ```
 
@@ -8451,7 +8451,7 @@ Returns: Constant-Q Spectrogram.
 
 ### `AudioBuffer.cqtParallel`
 
-```up
+```text
 func AudioBuffer.cqtParallel(hopSize: int = 512, fMin: float = 32.70319566, nBins: int = 60, binsPerOctave: int = 12, workers: int = 4) -> Spectrogram
 ```
 
@@ -8474,7 +8474,7 @@ Watched DSP parameters (WatchParam / .stream() / .subscribe()), zipper-free line
 
 ### `AudioParamStream`
 
-```up
+```text
 class AudioParamStream
 ```
 
@@ -8482,7 +8482,7 @@ Composable reactive stream of float64 audio parameter or metering events support
 
 ### `AudioParamStream.init`
 
-```up
+```text
 func AudioParamStream.init()
 ```
 
@@ -8490,7 +8490,7 @@ Initialize an empty AudioParamStream.
 
 ### `AudioParamStream.emit`
 
-```up
+```text
 func AudioParamStream.emit(v: float) -> nil
 ```
 
@@ -8503,7 +8503,7 @@ Returns: nil
 
 ### `AudioParamStream.subscribe`
 
-```up
+```text
 func AudioParamStream.subscribe(cb: (float) -> nil) -> AudioParamStream
 ```
 
@@ -8516,7 +8516,7 @@ Returns: This AudioParamStream for fluent chaining.
 
 ### `AudioParamStream.filter`
 
-```up
+```text
 func AudioParamStream.filter(pred: (float) -> bool) -> AudioParamStream
 ```
 
@@ -8529,7 +8529,7 @@ Returns: Downstream filtered AudioParamStream.
 
 ### `AudioParamStream.map`
 
-```up
+```text
 func AudioParamStream.map(f: (float) -> float) -> AudioParamStream
 ```
 
@@ -8542,7 +8542,7 @@ Returns: Downstream transformed AudioParamStream.
 
 ### `WatchParam`
 
-```up
+```text
 class WatchParam
 ```
 
@@ -8550,7 +8550,7 @@ Reactive watched DSP parameter mirroring up's watch / .stream() / .subscribe() d
 
 ### `WatchParam.init`
 
-```up
+```text
 func WatchParam.init(name: str, initVal: float, minVal: float = -1000000000.0, maxVal: float = 1000000000.0)
 ```
 
@@ -8564,7 +8564,7 @@ Parameters:
 
 ### `WatchParam.get`
 
-```up
+```text
 func WatchParam.get() -> float
 ```
 
@@ -8574,7 +8574,7 @@ Returns: Current float64 parameter value.
 
 ### `WatchParam.set`
 
-```up
+```text
 func WatchParam.set(nextVal: float) -> nil
 ```
 
@@ -8587,7 +8587,7 @@ Returns: nil
 
 ### `WatchParam.onChange`
 
-```up
+```text
 func WatchParam.onChange(cb: (float, float) -> nil) -> WatchParam
 ```
 
@@ -8600,7 +8600,7 @@ Returns: This WatchParam for chaining.
 
 ### `WatchParam.stream`
 
-```up
+```text
 func WatchParam.stream() -> AudioParamStream
 ```
 
@@ -8610,7 +8610,7 @@ Returns: AudioParamStream for .filter(), .map(), .subscribe(), and .collect().
 
 ### `watchParam`
 
-```up
+```text
 func watchParam(name: str, initVal: float, minVal: float = -1000000000.0, maxVal: float = 1000000000.0) -> WatchParam
 ```
 
@@ -8626,7 +8626,7 @@ Returns: Initialized WatchParam.
 
 ### `ParamSmoother`
 
-```up
+```text
 class ParamSmoother
 ```
 
@@ -8634,7 +8634,7 @@ Zipper-free per-sample parameter smoother supporting linear ramp and exponential
 
 ### `ParamSmoother.init`
 
-```up
+```text
 func ParamSmoother.init(initVal: float, sampleRate: int = 48000, rampMs: float = 15.0, exponential: bool = false)
 ```
 
@@ -8648,7 +8648,7 @@ Parameters:
 
 ### `ParamSmoother.setTarget`
 
-```up
+```text
 func ParamSmoother.setTarget(nextTarget: float) -> nil
 ```
 
@@ -8661,7 +8661,7 @@ Returns: nil
 
 ### `ParamSmoother.next`
 
-```up
+```text
 func ParamSmoother.next() -> float
 ```
 
@@ -8671,7 +8671,7 @@ Returns: Zipper-free smoothed sample value.
 
 ### `ReactiveDspProcessor`
 
-```up
+```text
 class ReactiveDspProcessor
 ```
 
@@ -8679,7 +8679,7 @@ Real-time reactive DSP processor binding watched cutoffHz, drive, and gainDb par
 
 ### `ReactiveDspProcessor.init`
 
-```up
+```text
 func ReactiveDspProcessor.init(sampleRate: int = 48000, initCutoffHz: float = 1200.0, initDrive: float = 1.0, initGainDb: float = 0.0, smoothMs: float = 12.0)
 ```
 
@@ -8694,7 +8694,7 @@ Parameters:
 
 ### `ReactiveDspProcessor.processBlock`
 
-```up
+```text
 func ReactiveDspProcessor.processBlock(block: AudioBuffer) -> AudioBuffer
 ```
 
@@ -8707,7 +8707,7 @@ Returns: Processed AudioBuffer chunk with zipper-free parameter transitions.
 
 ### `AudioMeter`
 
-```up
+```text
 class AudioMeter
 ```
 
@@ -8715,7 +8715,7 @@ Reactive real-time audio meter emitting peak dBFS, 4x true-peak dBTP, RMS dBFS, 
 
 ### `AudioMeter.init`
 
-```up
+```text
 func AudioMeter.init(sampleRate: int = 48000, onsetFluxThresh: float = 0.08)
 ```
 
@@ -8727,7 +8727,7 @@ Parameters:
 
 ### `AudioMeter.peakStream`
 
-```up
+```text
 func AudioMeter.peakStream() -> AudioParamStream
 ```
 
@@ -8737,7 +8737,7 @@ Returns: AudioParamStream emitting peak dBFS values.
 
 ### `AudioMeter.truePeakStream`
 
-```up
+```text
 func AudioMeter.truePeakStream() -> AudioParamStream
 ```
 
@@ -8747,7 +8747,7 @@ Returns: AudioParamStream emitting true-peak dBTP values.
 
 ### `AudioMeter.rmsStream`
 
-```up
+```text
 func AudioMeter.rmsStream() -> AudioParamStream
 ```
 
@@ -8757,7 +8757,7 @@ Returns: AudioParamStream emitting RMS dBFS values.
 
 ### `AudioMeter.lufsStream`
 
-```up
+```text
 func AudioMeter.lufsStream() -> AudioParamStream
 ```
 
@@ -8767,7 +8767,7 @@ Returns: AudioParamStream emitting momentary K-weighted LUFS values.
 
 ### `AudioMeter.shortTermLufsStream`
 
-```up
+```text
 func AudioMeter.shortTermLufsStream() -> AudioParamStream
 ```
 
@@ -8777,7 +8777,7 @@ Returns: AudioParamStream emitting short-term K-weighted LUFS values.
 
 ### `AudioMeter.onsetStream`
 
-```up
+```text
 func AudioMeter.onsetStream() -> AudioParamStream
 ```
 
@@ -8787,7 +8787,7 @@ Returns: AudioParamStream emitting onset times in seconds.
 
 ### `AudioMeter.feed`
 
-```up
+```text
 func AudioMeter.feed(block: AudioBuffer) -> nil
 ```
 
@@ -8800,7 +8800,7 @@ Returns: nil
 
 ### `AudioMeter.analyzeBuffer`
 
-```up
+```text
 func AudioMeter.analyzeBuffer(buf: AudioBuffer, blockSize: int = 512) -> int
 ```
 

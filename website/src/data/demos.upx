@@ -110,7 +110,7 @@ export const AUDIO_DEMOS = [
       0.06,
       0.06
     ],
-    "recipe": "import { fxChorus, fxReverb, fxSoftLimiter, saveWav, synthChordFm } from up.audio\n\nfunc main() {\n    sr = 44100\n    c1 = synthChordFm([60.0, 64.0, 67.0, 71.0], 0.85, sr, 2.0, 2.8)\n    c2 = synthChordFm([57.0, 60.0, 64.0, 67.0], 0.85, sr, 2.0, 2.4)\n    c3 = synthChordFm([53.0, 57.0, 60.0, 64.0], 0.85, sr, 2.0, 2.2)\n    c4 = synthChordFm([55.0, 59.0, 62.0, 65.0], 0.95, sr, 2.0, 2.6)\n    seq = c1.concat(c2).concat(c3).concat(c4).toStereo(0.0)\n    wet = fxReverb(fxChorus(seq, 1.2, 3.2, 0.35), 0.65, 0.35, 0.32)\n    _ = saveWav(\"fm_chords.wav\", fxSoftLimiter(wet, -0.5, 3.0))\n}"
+    "recipe": "import { fxChorus, fxReverb, fxSoftLimiter, saveWav, synthChordFm } from up.audio\n\nfunc main() {\n    sr = 44100\n    c1 = synthChordFm([60.0, 64.0, 67.0, 71.0], 0.85, sr, 2.0, 2.8)\n    c2 = synthChordFm([57.0, 60.0, 64.0, 67.0], 0.85, sr, 2.0, 2.4)\n    c3 = synthChordFm([53.0, 57.0, 60.0, 64.0], 0.85, sr, 2.0, 2.2)\n    c4 = synthChordFm([55.0, 59.0, 62.0, 65.0], 0.95, sr, 2.0, 2.6)\n    seq = c1.concat(c2).concat(c3).concat(c4).toStereo(0.0)\n    out = fxSoftLimiter(fxReverb(fxChorus(seq, 1.2, 3.2, 0.35), 0.65, 0.35, 0.32), -0.5, 3.0)\n    written = saveWav(\"fm_chords.wav\", out)\n    print(\"fm_chords.wav bytes:\", written, \"frames:\", out.frames, \"rmsDb:\", formatFloat(out.rmsDb(), 2))\n}"
   },
   {
     "id": "karplus_arp",
@@ -222,7 +222,7 @@ export const AUDIO_DEMOS = [
       0.06,
       0.06
     ],
-    "recipe": "import { AudioMixer, fxDelay, fxReverb, fxSoftLimiter, karplusStrong, midiToFreq, saveWav } from up.audio\n\nfunc main() {\n    sr = 44100\n    notes = [52.0, 59.0, 64.0, 67.0, 71.0, 67.0, 64.0, 59.0, 55.0, 62.0, 67.0, 71.0]\n    mix = AudioMixer(sr)\n    for i in range(len(notes)) {\n        pluck = karplusStrong(midiToFreq(notes[i]), 0.75, sr, 0.996, 100 + i * 17)\n        mix.addTrack(pluck, 0.72, -0.5 + float(i % 4) * 0.33, float(i) * 0.22)\n    }\n    wet = fxReverb(fxDelay(mix.render(), 0.22, 0.35, 0.28), 0.55, 0.4, 0.25)\n    _ = saveWav(\"karplus_arp.wav\", fxSoftLimiter(wet, -0.5, 3.0))\n}"
+    "recipe": "import { AudioMixer, fxDelay, fxReverb, fxSoftLimiter, karplusStrong, midiToFreq, saveWav } from up.audio\n\nfunc main() {\n    sr = 44100\n    notes = [52.0, 59.0, 64.0, 67.0, 71.0, 67.0, 64.0, 59.0, 55.0, 62.0, 67.0, 71.0]\n    mix = AudioMixer(sr)\n    for i in range(len(notes)) {\n        pluck = karplusStrong(midiToFreq(notes[i]), 0.75, sr, 0.996, 100 + i * 17)\n        mix.addTrack(pluck, 0.72, -0.5 + float(i % 4) * 0.33, float(i) * 0.22)\n    }\n    out = fxSoftLimiter(fxReverb(fxDelay(mix.render(), 0.22, 0.35, 0.28), 0.55, 0.4, 0.25), -0.5, 3.0)\n    written = saveWav(\"karplus_arp.wav\", out)\n    print(\"karplus_arp.wav bytes:\", written, \"frames:\", out.frames, \"rmsDb:\", formatFloat(out.rmsDb(), 2))\n}"
   },
   {
     "id": "moog_synth",
@@ -334,7 +334,7 @@ export const AUDIO_DEMOS = [
       0.06,
       0.06
     ],
-    "recipe": "import { AdsrEnvelope, applyLfoVibrato, eqThreeBand, fxReverb, fxSoftLimiter, moogLadderLowpass, oscSaw, saveWav } from up.audio\n\nfunc main() {\n    sr = 44100\n    env = AdsrEnvelope(0.012, 0.09, 0.65, 0.08)\n    saw = env.apply(oscSaw(82.41, 0.38, sr, 0.55).mixAt(oscSaw(82.82, 0.38, sr, 0.45), 0, 1.0))\n    filt = moogLadderLowpass(saw, 920.0, 0.45).toStereo(0.0)\n    vib = applyLfoVibrato(filt, 4.5, 1.4)\n    eqed = eqThreeBand(fxReverb(vib, 0.45, 0.35, 0.22), 2.5, -1.0, 2.0, 180.0, 3500.0)\n    _ = saveWav(\"moog_synth.wav\", fxSoftLimiter(eqed, -0.5, 3.0))\n}"
+    "recipe": "import { AdsrEnvelope, applyLfoVibrato, eqThreeBand, fxReverb, fxSoftLimiter, moogLadderLowpass, oscSaw, saveWav } from up.audio\n\nfunc main() {\n    sr = 44100\n    env = AdsrEnvelope(0.012, 0.09, 0.65, 0.08)\n    saw = env.apply(oscSaw(82.41, 0.38, sr, 0.55).mixAt(oscSaw(82.82, 0.38, sr, 0.45), 0, 1.0))\n    filt = moogLadderLowpass(saw, 920.0, 0.45).toStereo(0.0)\n    vib = applyLfoVibrato(filt, 4.5, 1.4)\n    out = fxSoftLimiter(eqThreeBand(fxReverb(vib, 0.45, 0.35, 0.22), 2.5, -1.0, 2.0, 180.0, 3500.0), -0.5, 3.0)\n    written = saveWav(\"moog_synth.wav\", out)\n    print(\"moog_synth.wav bytes:\", written, \"frames:\", out.frames, \"rmsDb:\", formatFloat(out.rmsDb(), 2))\n}"
   },
   {
     "id": "fx_showcase",
@@ -446,6 +446,6 @@ export const AUDIO_DEMOS = [
       0.06,
       0.06
     ],
-    "recipe": "import { audioNew, biquadLowpass, eqThreeBand, fxFlanger, fxReverb, fxSoftLimiter, saveWav, synthChordPoly } from up.audio\n\nfunc main() {\n    sr = 44100\n    dry = biquadLowpass(1800.0, 0.85, sr).process(\n        synthChordPoly([57.0, 60.0, 64.0, 69.0], \"saw\", 1.5, sr, 0.03, 0.18, 0.65, 0.25)\n    ).toStereo(0.0)\n    wet = fxReverb(fxFlanger(eqThreeBand(dry, 3.0, -1.5, 3.5, 200.0, 3800.0), 0.6, 2.8, 0.45, 0.48), 0.72, 0.3, 0.42)\n    out = fxSoftLimiter(dry.concat(audioNew(7938, 2, sr)).concat(wet), -0.5, 3.0)\n    _ = saveWav(\"fx_showcase.wav\", out)\n}"
+    "recipe": "import { audioNew, biquadLowpass, eqThreeBand, fxFlanger, fxReverb, fxSoftLimiter, saveWav, synthChordPoly } from up.audio\n\nfunc main() {\n    sr = 44100\n    dry = biquadLowpass(1800.0, 0.85, sr).process(\n        synthChordPoly([57.0, 60.0, 64.0, 69.0], \"saw\", 1.5, sr, 0.03, 0.18, 0.65, 0.25)\n    ).toStereo(0.0)\n    wet = fxReverb(fxFlanger(eqThreeBand(dry, 3.0, -1.5, 3.5, 200.0, 3800.0), 0.6, 2.8, 0.45, 0.48), 0.72, 0.3, 0.42)\n    out = fxSoftLimiter(dry.concat(audioNew(7938, 2, sr)).concat(wet), -0.5, 3.0)\n    written = saveWav(\"fx_showcase.wav\", out)\n    print(\"fx_showcase.wav bytes:\", written, \"frames:\", out.frames, \"rmsDb:\", formatFloat(out.rmsDb(), 2))\n}"
   }
 ];

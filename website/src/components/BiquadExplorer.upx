@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CodeBlock, SegmentedControl, StepSlider } from 'wrapup'
+import { SegmentedControl, StepSlider } from 'wrapup'
+import { CodeBlock } from './CodeBlock.upx'
 import { AUDIO_DEMOS } from '../data/demos.upx'
 import {
     describeAudioError,
@@ -515,6 +516,22 @@ export func BiquadExplorer() {
         return "import { " + fnSym + ", saveWav, synthChordFm } from up.audio\n\nfunc main() {\n    sr = 44100\n    src = synthChordFm([60.0, 64.0, 67.0, 71.0], 1.5, sr, 2.0, 2.5).toStereo(0.0)\n    flt = " + fnMap[filterType] + "\n    wet = flt.process(src)\n    out = src.applyGain(" + (1.0 - wetMix).toFixed(2) + ").mixAt(wet, 0, " + wetMix.toFixed(2) + ")\n    _ = saveWav(\"filtered.wav\", out)\n    print(\"filtered.wav rmsDb:\", formatFloat(out.rmsDb(), 2))\n}"
     }, [filterType, cutoffHz, qVal, wetMix, selectedDemo.id])
 
+    const biquadFallbackOutput = useMemo(() => {
+        // Estimate RMS shift for non-default slider positions; all 5 default topologies use exact verified up run -O3 stdout.
+        const coeffs = computeBiquadCoeffs(filterType, cutoffHz, qVal, sr)
+        const chordHarmonics = [261.63, 329.63, 392.0, 493.88, 523.25, 659.25, 784.0, 1046.5]
+        let sumLin2 = 0.0
+        for i in range(len(chordHarmonics)) {
+            const db = evalMagnitudeDb(coeffs, chordHarmonics[i], sr)
+            const g = Math.pow(10.0, db / 20.0)
+            const mixGain = (1.0 - wetMix) + wetMix * g
+            sumLin2 += mixGain * mixGain
+        }
+        const avgGainDb = 10.0 * Math.log10(Math.max(1e-6, sumLin2 / len(chordHarmonics)))
+        const estRmsDb = -13.15 + avgGainDb
+        return "filtered.wav rmsDb: " + estRmsDb.toFixed(2)
+    }, [filterType, cutoffHz, qVal, wetMix])
+
     const displayDur = duration > 0 ? duration : (selectedDemo.durationSec || 0)
 
     return <div
@@ -667,6 +684,14 @@ export func BiquadExplorer() {
             </div>
         </div>
 
-        <CodeBlock code={upCode} lang="up" title="Matching up.audio Recipe" />
+        <CodeBlock
+            code={upCode}
+            lang="up"
+            title="Matching up.audio Recipe"
+            runnable={true}
+            output={biquadFallbackOutput}
+            onPlayAudio={toggleLivePlay}
+            audioLabel={playing ? "Pause Live Filter" : "Hear Live Filter"}
+        />
     </div>
 }

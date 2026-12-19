@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CodeBlock, HeadingAnchor, SegmentedControl, highlightCode, scrollToCurrentHash } from 'wrapup'
+import { HeadingAnchor, SegmentedControl, highlightCode, scrollToCurrentHash } from 'wrapup'
+import { CodeBlock } from '../components/CodeBlock.upx'
 import { REFERENCE_MODULES, REFERENCE_STATS } from '../data/reference.upx'
 
-export func ReferencePage() {
+export func ReferencePage({ navigate }) {
     const [activeMod, setActiveMod] = useState("all")
     const [query, setQuery] = useState("")
 
@@ -131,7 +132,13 @@ export func ReferencePage() {
 
                                         {sym.example ? (
                                             <div className="ref-example">
-                                                <CodeBlock code={sym.example} lang="up" title="Example" />
+                                                <CodeBlock
+                                                    code={sym.example}
+                                                    lang="up"
+                                                    title={sym.name + ".up"}
+                                                    runnable={true}
+                                                    onRun={navigate ? () => navigate("/playground") : undefined}
+                                                />
                                             </div>
                                         ) : null}
                                     </article>

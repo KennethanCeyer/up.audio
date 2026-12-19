@@ -1,12 +1,35 @@
 import { useState } from 'react'
 import { AsciiHeroCanvas, CopyButton, ShowcaseMarquee } from 'wrapup'
 import { BenchmarkChart } from '../components/BenchmarkChart.upx'
+import { CodeBlock } from '../components/CodeBlock.upx'
 import { SponsorSection } from '../components/SponsorSection.upx'
 import { TermrecCastPlayer } from '../components/TermrecCastPlayer.upx'
 import { WaveformAudioPlayer } from '../components/WaveformAudioPlayer.upx'
 import { AUDIO_DEMOS } from '../data/demos.upx'
 import { SHOWCASE_EXAMPLES } from '../data/examples.upx'
 import { REFERENCE_STATS } from '../data/reference.upx'
+
+const HOME_QUICKSTART_CODE = `import { oscSine, synthChordFm } from up.audio
+
+func main() {
+    sr = 44100
+    chord = synthChordFm([60.0, 64.0, 67.0, 71.0], 1.5, sr, 2.0, 2.5)
+    master = chord
+        .toStereo(0.0)
+        .lazy(blockSize = 512)
+        .highpass(80.0)
+        .peaking(1000.0, 1.5, 1.0)
+        .compress(thresholdDb = -18.0, ratio = 4.0)
+        .reverb(roomSize = 0.6, damping = 0.3, wet = 0.25)
+        .limiter(-1.0)
+        .collect()
+        .normalizeLufs(-14.0)
+
+    written = master.save("chord_master.wav")
+    spec = oscSine(440.0, 0.25, sr, 0.8).stft(nFft = 1024, hop = 256)
+    rebuilt = spec.istft(hop = 256)
+    print("wrote bytes:", written, "lufs:", formatFloat(master.lufs(), 2), "istft frames:", rebuilt.frames)
+}`
 
 const CAPABILITIES = [
     {
@@ -145,6 +168,34 @@ export func HomePage({ onNavigate, navigate, theme }) {
         </section>
 
         <section className="eco-section">
+            <div className="eco-container">
+                <div className="eco-section-head">
+                    <div>
+                        <p className="eco-eyebrow">Quick Start</p>
+                        <h2 className="eco-h2">Single-pass lazy mastering and COLA STFT in pure up.</h2>
+                        <p className="eco-sub">
+                            Synthesize a 2-operator FM chord, fuse a 5-stage mastering chain with .lazy(512), normalize to -14 LUFS, and verify STFT-to-ISTFT reconstruction in 20 lines.
+                        </p>
+                    </div>
+                    <a href="/docs/quick-start" onClick={go("/docs/quick-start")} className="eco-btn-secondary">
+                        <span>Quick Start Guide</span>
+                        <i className="ri-arrow-right-line" aria-hidden="true" />
+                    </a>
+                </div>
+                <div className="home-quickstart-grid">
+                    <CodeBlock
+                        title="quickstart.up"
+                        lang="up"
+                        code={HOME_QUICKSTART_CODE}
+                        runnable={true}
+                        demoWav="/demos/fm_chords.wav"
+                        onRun={() => navFn && navFn("/playground")}
+                    />
+                </div>
+            </div>
+        </section>
+
+        <section className="eco-section eco-section-muted">
             <div className="eco-container">
                 <div className="eco-cap-grid">
                     {CAPABILITIES.map((cap) => <div key={cap.title} className="eco-cap-item">

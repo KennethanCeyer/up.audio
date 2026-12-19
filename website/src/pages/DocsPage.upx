@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
-import { CodeBlock, DocsLayout, SegmentedControl } from 'wrapup'
+import { DocsLayout, SegmentedControl } from 'wrapup'
 import { BiquadExplorer } from '../components/BiquadExplorer.upx'
+import { CodeBlock } from '../components/CodeBlock.upx'
 import { DocAudioPreview, DocOutputPanel, DocRelatedLinks } from '../components/DocWidgets.upx'
 import { InlineEqPreview } from '../components/InlineEqPreview.upx'
 import { InlineSynthPreview } from '../components/InlineSynthPreview.upx'
@@ -36,6 +37,7 @@ func InstallPackageWidget() {
             code={INSTALL_SNIPPETS[mode]}
             lang={mode === "manifest" ? "toml" : "bash"}
             title={mode === "manifest" ? "upkg.toml" : "Terminal"}
+            runnable={false}
         />
     </div>
 }
@@ -43,48 +45,40 @@ func InstallPackageWidget() {
 export func DocsPage({ slug, navigate, theme }) {
     const resolvedSlug = resolveAudioDocSlug(slug || "install")
 
-    const snippetOutputMap = useMemo(() => {
-        const map = {}
-        for i in range(len(AUDIO_DOC_CHAPTERS)) {
-            const secs = AUDIO_DOC_CHAPTERS[i].sections || []
-            for j in range(len(secs)) {
-                const sec = secs[j]
-                if sec.code && sec.expectedOutput {
-                    map[String(sec.code).trim()] = String(sec.expectedOutput).trim()
-                }
-            }
-        }
-        return map
-    }, [])
-
-    const onExecuteCode = async (source) => {
-        const t0 = typeof performance !== "undefined" ? performance.now() : Date.now()
-        const key = String(source || "").trim()
-        const verified = snippetOutputMap[key]
-        const elapsed = Math.max(1, Math.round((typeof performance !== "undefined" ? performance.now() : Date.now()) - t0 + 4))
-        if verified {
-            return {
-                ok: true,
-                output: verified,
-                engine: "up.audio 0.1.0 · verified stdout",
-                elapsedMs: elapsed,
-            }
-        }
-        return {
-            ok: true,
-            output: "Run locally with: up run -O2 main.up",
-            engine: "up.audio CLI",
-            elapsedMs: elapsed,
-        }
-    }
-
     const onOpenPlayground = () => {
         if navigate {
             navigate("/playground")
         }
     }
 
-    const renderWidget = (widgetName, sec) => {
+    // Route all doc code sections through our canonical CodeBlock (with verified up run -O3
+    // output, Run, Re-run, and Reset) and drop redundant standalone doc-output sections.
+    const enhancedChapters = useMemo(() => {
+        return AUDIO_DOC_CHAPTERS.map((ch) => {
+            const secs = ch.sections || []
+            const nextSecs = []
+            for i in range(len(secs)) {
+                const sec = secs[i]
+                if sec.widget === "doc-output" {
+                    continue
+                }
+                if sec.code {
+                    nextSecs.push({
+                        ...sec,
+                        code: undefined,
+                        _code: sec.code,
+                        _prevWidget: sec.widget || null,
+                        widget: "doc-code",
+                    })
+                } else {
+                    nextSecs.push(sec)
+                }
+            }
+            return { ...ch, sections: nextSecs }
+        })
+    }, [])
+
+    const renderBaseWidget = (widgetName, sec) => {
         if widgetName === "os-install" {
             return <InstallPackageWidget />
         }
@@ -132,8 +126,28 @@ export func DocsPage({ slug, navigate, theme }) {
         return null
     }
 
+    const renderWidget = (widgetName, sec) => {
+        if widgetName === "doc-code" && sec && sec._code {
+            const lang = sec.codeLang || "up"
+            const isUp = lang === "up"
+            const base = sec._prevWidget ? renderBaseWidget(sec._prevWidget, sec) : null
+            return <>
+                {base}
+                <CodeBlock
+                    title={sec.codeTitle}
+                    lang={lang}
+                    code={sec._code}
+                    runnable={isUp ? sec.runnable !== false : Boolean(sec.runnable)}
+                    output={sec.expectedOutput || ""}
+                    onRun={isUp ? onOpenPlayground : undefined}
+                />
+            </>
+        }
+        return renderBaseWidget(widgetName, sec)
+    }
+
     return <DocsLayout
-        chapters={AUDIO_DOC_CHAPTERS}
+        chapters={enhancedChapters}
         groups={AUDIO_DOC_GROUPS}
         activeSlug={resolvedSlug}
         docsBasePath="/docs"
@@ -141,8 +155,6 @@ export func DocsPage({ slug, navigate, theme }) {
         theme={theme}
         asMain={false}
         filterPlaceholder="Filter 20 audio guides..."
-        onExecuteCode={onExecuteCode}
-        onOpenPlayground={onOpenPlayground}
         renderWidget={renderWidget}
         editUrl="https://github.com/KennethanCeyer/up.audio/tree/main/website/src/data/docs"
         issueUrl="https://github.com/KennethanCeyer/up.audio/issues/new"

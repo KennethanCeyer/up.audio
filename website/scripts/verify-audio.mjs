@@ -152,7 +152,18 @@ function checkLocalDistStatic() {
     }
   }
 
-  console.log(`[verify-audio] Static check PASS: ${wavFiles.length} valid WAV binaries, ${htmlFiles.length} HTML files free of bare <audio controls>.`);
+  const svgFiles = collectFiles(distDir, ".svg");
+  const forbiddenPalette = ["#38bdf8", "#fb923c", "#34d399", "#0f172a"];
+  for (const sf of svgFiles) {
+    const svg = fs.readFileSync(sf, "utf8").toLowerCase();
+    for (const hex of forbiddenPalette) {
+      if (svg.includes(hex)) {
+        throw new Error(`${path.relative(rootDir, sf)}: contains off-palette rainbow color ${hex}`);
+      }
+    }
+  }
+
+  console.log(`[verify-audio] Static check PASS: ${wavFiles.length} valid WAV binaries, ${svgFiles.length} monochrome SVGs, ${htmlFiles.length} HTML files free of bare <audio controls>.`);
 }
 
 function findChromeBinary() {
@@ -330,17 +341,80 @@ async function runBrowserChecks(chromeBin, baseUrl) {
     await send("Runtime.enable");
     await send("Network.enable");
 
-    const navigateAndWait = async (routePath) => {
+    const navigateAndWait = async (routePath, selector = ".audio-play-btn, .biquad-play-btn, .code-run-btn") => {
       await send("Page.navigate", { url: `${baseUrl}${routePath}` });
-      await new Promise((r) => setTimeout(r, 1200));
+      await new Promise((r) => setTimeout(r, 800));
       const ready = await evalAsync(`(async () => {
-        for (let i = 0; i < 40; i++) {
-          if (document.readyState === "complete" && document.querySelector(".audio-play-btn, .biquad-play-btn")) return true;
+        for (let i = 0; i < 60; i++) {
+          const el = document.querySelector(${JSON.stringify(selector)});
+          const hydrated = document.documentElement.getAttribute("data-hydrated") === "true"
+            || (el && Object.keys(el).some((k) => k.startsWith("__reactProps")));
+          if (document.readyState === "complete" && el && hydrated) return true;
           await new Promise(r => setTimeout(r, 150));
         }
         return false;
       })()`);
-      if (!ready) throw new Error(`Page ${routePath} did not mount audio controls`);
+      if (!ready) throw new Error(`Page ${routePath} did not mount & hydrate expected controls (${selector})`);
+    };
+
+    const verifyCodeBlocksOnRoute = async (routePath, minRunnableCount, expectedSubstring) => {
+      await navigateAndWait(routePath, ".code-run-btn");
+      const rep = await evalAsync(`(async () => {
+        const upBlocks = Array.from(document.querySelectorAll('.code-block[data-code-lang="up"]'));
+        const runnableBtns = Array.from(document.querySelectorAll(".code-run-btn"));
+        let allHaveRunBtn = upBlocks.length > 0;
+        let allHaveVerified = upBlocks.length > 0;
+        for (const blk of upBlocks) {
+          if (!blk.querySelector(".code-run-btn")) allHaveRunBtn = false;
+          if (!blk.querySelector(".code-output-verified .code-output-pre")) allHaveVerified = false;
+        }
+        const firstBlk = upBlocks[0];
+        let initialOut = "";
+        let liveOut = "";
+        let liveTime = "";
+        let hasRerun = false;
+        let hasReset = false;
+        let resetBackToVerified = false;
+        if (firstBlk) {
+          initialOut = firstBlk.querySelector(".code-output-verified .code-output-pre")?.textContent?.trim() || "";
+          const runBtn = firstBlk.querySelector(".code-run-btn");
+          runBtn.click();
+          await new Promise(r => setTimeout(r, 120));
+          liveOut = firstBlk.querySelector(".code-output-live .code-output-pre")?.textContent?.trim() || "";
+          liveTime = firstBlk.querySelector(".code-output-live .code-output-time")?.textContent?.trim() || "";
+          hasRerun = Boolean(firstBlk.querySelector(".code-rerun-btn"));
+          const resetBtn = firstBlk.querySelector(".code-reset-btn");
+          hasReset = Boolean(resetBtn);
+          if (resetBtn) {
+            resetBtn.click();
+            await new Promise(r => setTimeout(r, 80));
+            resetBackToVerified = Boolean(firstBlk.querySelector(".code-output-verified"));
+          }
+        }
+        return {
+          upBlockCount: upBlocks.length,
+          runnableCount: runnableBtns.length,
+          allHaveRunBtn,
+          allHaveVerified,
+          initialOut,
+          liveOut,
+          liveTime,
+          hasRerun,
+          hasReset,
+          resetBackToVerified,
+        };
+      })()`);
+
+      if (rep.upBlockCount < minRunnableCount || !rep.allHaveRunBtn || !rep.allHaveVerified) {
+        throw new Error(`${routePath}: runnable CodeBlock check failed: ${JSON.stringify(rep)}`);
+      }
+      if (!rep.liveOut || (expectedSubstring && !rep.liveOut.includes(expectedSubstring))) {
+        throw new Error(`${routePath}: live Run output mismatch (expected ${expectedSubstring}): ${JSON.stringify(rep)}`);
+      }
+      if (!rep.liveTime.includes("ms") || !rep.hasRerun || !rep.hasReset || !rep.resetBackToVerified) {
+        throw new Error(`${routePath}: Re-run/Reset/elapsed ms check failed: ${JSON.stringify(rep)}`);
+      }
+      console.log(`[verify-audio] ${routePath} CodeBlock PASS: ${rep.upBlockCount}/${rep.upBlockCount} .up blocks have Run + verified output + Re-run/Reset (${rep.liveTime}).`);
     };
 
     // Helper script run inside browser to test all WaveformAudioPlayer cards on current route
@@ -533,7 +607,52 @@ async function runBrowserChecks(chromeBin, baseUrl) {
     await testPlayersOnRoute("/docs/quick-start", 1);
     await testPlayersOnRoute("/docs/biquad-filters", 1);
 
+    // Verify monochrome bar tokens & zero drop shadows on / in both light and dark themes
+    await navigateAndWait("/", ".eco-chart-panel");
+    const themeTokensReport = await evalAsync(`(() => {
+      const root = document.documentElement;
+      const prev = root.getAttribute("data-theme");
+      const read = (th) => {
+        root.setAttribute("data-theme", th);
+        const cs = getComputedStyle(root);
+        const panel = document.querySelector(".eco-chart-panel");
+        const code = document.querySelector(".code-block");
+        return {
+          barPrimary: cs.getPropertyValue("--bar-primary").trim().toLowerCase(),
+          barSecondary: cs.getPropertyValue("--bar-secondary").trim().toLowerCase(),
+          barTrack: cs.getPropertyValue("--bar-track").trim().toLowerCase(),
+          panelShadow: panel ? getComputedStyle(panel).boxShadow : "none",
+          codeShadow: code ? getComputedStyle(code).boxShadow : "none",
+        };
+      };
+      const light = read("light");
+      const dark = read("dark");
+      if (prev) root.setAttribute("data-theme", prev);
+      return { light, dark };
+    })()`);
+    if (
+      themeTokensReport.light.barPrimary !== "#101216" ||
+      themeTokensReport.light.barSecondary !== "#a1a1aa" ||
+      themeTokensReport.light.barTrack !== "#f0f0f2" ||
+      themeTokensReport.dark.barPrimary !== "#ffffff" ||
+      themeTokensReport.dark.barSecondary !== "#52525b" ||
+      themeTokensReport.dark.barTrack !== "#18181b" ||
+      themeTokensReport.light.panelShadow !== "none" ||
+      themeTokensReport.light.codeShadow !== "none"
+    ) {
+      throw new Error(`Monochrome design token check failed: ${JSON.stringify(themeTokensReport)}`);
+    }
+    console.log("[verify-audio] Theme tokens PASS: canonical light (#101216/#a1a1aa/#f0f0f2) & dark (#ffffff/#52525b/#18181b) monochrome tokens, zero shadows.");
+
+    // Verify runnable CodeBlocks with Run + verified output + Re-run + Reset across ALL routes
+    await verifyCodeBlocksOnRoute("/", 1, "wrote bytes:");
+    await verifyCodeBlocksOnRoute("/examples", 1, "wav_bytes:");
+    await verifyCodeBlocksOnRoute("/playground", 2, "filtered.wav rmsDb:");
+    await verifyCodeBlocksOnRoute("/reference", 10, "0.1.0");
+    await verifyCodeBlocksOnRoute("/benchmarks", 1, "frames:");
+
     // Verify Docs v2 inline Live Run button, Related Docs navigation, and live Synth preview on /docs/synthesis
+    await verifyCodeBlocksOnRoute("/docs/synthesis", 1, "saw rmsDb:");
     await navigateAndWait("/docs/synthesis");
     const docsV2Report = await evalAsync(`(async () => {
       const runBtn = document.querySelector(".code-run-btn");

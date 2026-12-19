@@ -3373,7 +3373,7 @@ export const REFERENCE_MODULES = [
         "name": "renderSpectrogramSvg",
         "owner": "",
         "signature": "func renderSpectrogramSvg(spec: Spectrogram, width: int, height: int, darkTheme: bool) -> str",
-        "line": 54,
+        "line": 58,
         "summary": "Render a Spectrogram as a vector SVG heatmap suitable for light or dark documentation themes.",
         "details": "",
         "params": [

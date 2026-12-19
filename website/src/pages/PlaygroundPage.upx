@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { CodeBlock, Tabs } from 'wrapup'
+import { Tabs } from 'wrapup'
+import { CodeBlock } from '../components/CodeBlock.upx'
 import { WaveformAudioPlayer } from '../components/WaveformAudioPlayer.upx'
 import { BiquadExplorer } from '../components/BiquadExplorer.upx'
 import { AUDIO_DEMOS } from '../data/demos.upx'
@@ -56,7 +57,13 @@ export func PlaygroundPage() {
                         activeId={recipeId}
                         onChange={setRecipeId}
                     />
-                    <CodeBlock code={activeRecipe.recipe} lang="up" title={activeRecipe.id + ".up"} />
+                    <CodeBlock
+                        code={activeRecipe.recipe}
+                        lang="up"
+                        title={activeRecipe.id + ".up"}
+                        runnable={true}
+                        demoWav={activeRecipe.wavPath}
+                    />
                 </div>
             </section>
         </div>

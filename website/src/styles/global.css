@@ -30,6 +30,29 @@
  * Built on wrapup semantic tokens: flat monochrome, zero drop shadows, zero overflow.
  */
 
+:root,
+html[data-theme="light"],
+[data-theme="light"] {
+  --bar-primary: #101216;
+  --bar-secondary: #a1a1aa;
+  --bar-track: #f0f0f2;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bar-primary: #ffffff;
+    --bar-secondary: #52525b;
+    --bar-track: #18181b;
+  }
+}
+
+html[data-theme="dark"],
+[data-theme="dark"] {
+  --bar-primary: #ffffff;
+  --bar-secondary: #52525b;
+  --bar-track: #18181b;
+}
+
 /* Accessibility: screen-reader only live regions, skip-to-content focus, high-contrast focus-visible */
 .sr-only {
   position: absolute;
@@ -579,11 +602,11 @@
 }
 
 .audio-wave-bar {
-  fill: var(--border-strong);
+  fill: var(--bar-secondary);
 }
 
 .audio-wave-bar.is-played {
-  fill: var(--text-primary);
+  fill: var(--bar-primary);
 }
 
 .audio-time-readout {
@@ -1563,6 +1586,79 @@
   .bench-track-line {
     grid-template-columns: 24px minmax(0, 1fr) 96px;
   }
+  .code-header,
+  .code-output-bar {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .code-action-label-pg {
+    display: none;
+  }
+}
+
+/* Canonical runnable CodeBlock output styles (matching uplang.dev monochrome tokens) */
+.code-block .code-run-btn {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.code-block .code-audio-btn.is-playing {
+  background-color: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.code-output-verified,
+.code-output-live {
+  border-top: 1px solid var(--border-subtle);
+  background-color: var(--bg-subtle);
+}
+
+.code-output-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.code-output-meta {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  min-width: 0;
+}
+
+.code-output-time {
+  font-weight: 400;
+  color: var(--text-tertiary);
+}
+
+.code-output-pre {
+  margin: 0;
+  padding: 12px var(--space-4);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-x: auto;
+}
+
+.pg-error {
+  color: var(--status-danger);
+}
+
+.home-quickstart-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
 }
 
 @media (prefers-reduced-motion: reduce) {

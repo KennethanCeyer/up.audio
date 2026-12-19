@@ -21,7 +21,11 @@ func renderWaveformSvg(buf: AudioBuffer, width: int, height: int, strokeHex: str
     sb.append("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 " + str(w) + " " + str(h) + "\" width=\"" + str(w) + "\" height=\"" + str(h) + "\">\n")
     sb.append("<rect width=\"" + str(w) + "\" height=\"" + str(h) + "\" fill=\"" + bgHex + "\" rx=\"6\" />\n")
     mid = float(h) * 0.5
-    sb.append("<line x1=\"0\" y1=\"" + formatFloat(mid, 1) + "\" x2=\"" + str(w) + "\" y2=\"" + formatFloat(mid, 1) + "\" stroke=\"#333333\" stroke-width=\"1\" stroke-dasharray=\"3,3\" />\n")
+    axisHex = "#52525b"
+    if bgHex == "#ffffff" || bgHex == "#fafafa" || bgHex == "#f4f4f5" || bgHex == "#f0f0f2" || bgHex == "#fff" {
+        axisHex = "#a1a1aa"
+    }
+    sb.append("<line x1=\"0\" y1=\"" + formatFloat(mid, 1) + "\" x2=\"" + str(w) + "\" y2=\"" + formatFloat(mid, 1) + "\" stroke=\"" + axisHex + "\" stroke-width=\"1\" stroke-dasharray=\"3,3\" />\n")
     if mono.frames > 0 {
         step = max(1, mono.frames / w)
         for x in range(w) {

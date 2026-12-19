@@ -149,6 +149,9 @@ export func App({ initialPath }) {
 
     useEffect(() => {
         if typeof window === "undefined" { return }
+        if typeof document !== "undefined" {
+            document.documentElement.setAttribute("data-hydrated", "true")
+        }
         const resolved = resolveInitialTheme("audio-theme")
         applyTheme(resolved, "audio-theme")
         setTheme(resolved)
@@ -212,13 +215,13 @@ export func App({ initialPath }) {
         const slug = route === "/docs" ? "install" : route.slice(6)
         page = <DocsPage slug={slug} navigate={navigate} theme={theme} />
     } else if route === "/examples" {
-        page = <ExamplesPage theme={theme} />
+        page = <ExamplesPage theme={theme} navigate={navigate} />
     } else if route === "/playground" {
         page = <PlaygroundPage />
     } else if route === "/reference" {
-        page = <ReferencePage />
+        page = <ReferencePage navigate={navigate} />
     } else if route === "/benchmarks" {
-        page = <BenchmarksPage />
+        page = <BenchmarksPage navigate={navigate} />
     }
 
     return <div className="app-shell">

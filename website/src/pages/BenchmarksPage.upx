@@ -1,6 +1,21 @@
-import { CodeBlock } from 'wrapup'
+import { CodeBlock } from '../components/CodeBlock.upx'
 import { BenchmarkChart } from '../components/BenchmarkChart.upx'
 import { BENCH_ENV, BENCH_META, BENCH_SUITES } from '../data/benchmarks.upx'
+
+const BENCH_QUICK_UP = `import { oscSaw } from up.audio
+
+func main() {
+    sr = 48000
+    sig = oscSaw(110.0, 0.5, sr, 0.65).toStereo(0.0)
+    fused = sig
+        .lazy(blockSize = 512)
+        .highpass(80.0)
+        .peaking(1000.0, 1.5, 1.0)
+        .compress(thresholdDb = -18.0, ratio = 4.0)
+        .limiter(-1.0)
+        .collect()
+    print("frames:", fused.frames, "peak:", formatFloat(fused.peak(), 3), "rmsDb:", formatFloat(fused.rmsDb(), 2))
+}`
 
 func fmtVal(v) {
     if v < 10 { return v.toFixed(3) }
@@ -8,7 +23,7 @@ func fmtVal(v) {
     return v.toFixed(1)
 }
 
-export func BenchmarksPage() {
+export func BenchmarksPage({ navigate }) {
     return <div className="eco-page-wrap">
         <div className="eco-section-head">
             <div>
@@ -114,10 +129,22 @@ export func BenchmarksPage() {
         </div>
 
         <div style={{ marginTop: 40 }}>
+            <h2 className="eco-h2" style={{ fontSize: 20, marginBottom: 14 }}>Lazy Block-Fusion Verification Snippet</h2>
+            <CodeBlock
+                title="lazy_fusion_check.up"
+                lang="up"
+                code={BENCH_QUICK_UP}
+                runnable={true}
+                onRun={navigate ? () => navigate("/playground") : undefined}
+            />
+        </div>
+
+        <div style={{ marginTop: 40 }}>
             <h2 className="eco-h2" style={{ fontSize: 20, marginBottom: 14 }}>Reproduce on n2-standard-8</h2>
             <CodeBlock
                 title="reproduce.sh"
                 lang="bash"
+                runnable={false}
                 code={`# Run lazy fusion + upflow parallelism benchmarks locally
 up run -O3 benchmarks/bench_architecture.up
 

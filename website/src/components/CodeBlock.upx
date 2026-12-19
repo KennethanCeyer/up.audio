@@ -1,0 +1,241 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { CopyButton, highlightCode } from 'wrapup'
+import {
+    getAudioContext,
+    loadDecodedAudio,
+    registerActivePlayer,
+    stopOtherPlayers,
+    unlockAudioContext,
+    unregisterActivePlayer,
+} from '../lib/audioEngine.upx'
+import { executeAudioSnippet, lookupVerifiedOutput } from '../lib/snippetRunner.upx'
+import { SNIPPET_TOOLCHAIN } from '../data/snippetOutputs.upx'
+
+export { highlightCode }
+
+let codeAudioSeq = 0
+
+export func CodeBlock({
+    code,
+    title,
+    lang,
+    runnable,
+    output,
+    onRun,
+    demoWav,
+    onPlayAudio,
+    audioLabel,
+    className,
+}) {
+    const source = String(code == null ? "" : code)
+    const resolvedLang = lang || "up"
+    const canRun = runnable !== undefined ? Boolean(runnable) : resolvedLang === "up"
+    const isShell = resolvedLang === "bash" || resolvedLang === "sh" || resolvedLang === "shell"
+
+    const [running, setRunning] = useState(false)
+    const [runResult, setRunResult] = useState(null)
+    const [audioState, setAudioState] = useState("idle")
+
+    const runSeqRef = useRef(0)
+    const audioKeyRef = useRef("")
+    if audioKeyRef.current === "" {
+        codeAudioSeq = codeAudioSeq + 1
+        audioKeyRef.current = "codeblock-audio:" + String(codeAudioSeq)
+    }
+    const audioSrcRef = useRef(null)
+    const mountedRef = useRef(true)
+
+    const highlighted = useMemo(() => highlightCode(source, resolvedLang), [source, resolvedLang])
+    const registryOutput = useMemo(() => {
+        if resolvedLang === "up" {
+            return lookupVerifiedOutput(source)
+        }
+        return ""
+    }, [resolvedLang, source])
+
+    const verifiedOutput = useMemo(() => {
+        if registryOutput.length > 0 {
+            return registryOutput
+        }
+        if typeof output === "string" && output.trim().length > 0 {
+            return output.trim()
+        }
+        return ""
+    }, [registryOutput, output])
+
+    const stopWav = () => {
+        const src = audioSrcRef.current
+        audioSrcRef.current = null
+        if src {
+            try { src.onended = null } catch (e) {}
+            try { src.stop(0) } catch (e) {}
+            try { src.disconnect() } catch (e) {}
+        }
+        if mountedRef.current {
+            setAudioState("idle")
+        }
+    }
+
+    useEffect(() => {
+        mountedRef.current = true
+        registerActivePlayer(audioKeyRef.current, () => stopWav())
+        return () => {
+            mountedRef.current = false
+            unregisterActivePlayer(audioKeyRef.current)
+            stopWav()
+        }
+    }, [])
+
+    useEffect(() => {
+        runSeqRef.current = runSeqRef.current + 1
+        setRunning(false)
+        setRunResult(null)
+        stopWav()
+    }, [source])
+
+    const handleRun = () => {
+        if running || !canRun { return }
+        const seq = runSeqRef.current + 1
+        runSeqRef.current = seq
+        setRunning(true)
+        const res = executeAudioSnippet(source, verifiedOutput)
+        if runSeqRef.current !== seq { return }
+        setRunResult(res)
+        setRunning(false)
+    }
+
+    const handleAudioToggle = () => {
+        if onPlayAudio {
+            onPlayAudio()
+            return
+        }
+        if !demoWav { return }
+        if audioState === "playing" || audioState === "loading" {
+            stopWav()
+            return
+        }
+        const ctx = getAudioContext()
+        if !ctx { return }
+        stopOtherPlayers(audioKeyRef.current)
+        stopWav()
+        setAudioState("loading")
+        Promise.all([unlockAudioContext(ctx), loadDecodedAudio(demoWav, ctx)])
+            .then((results) => {
+                if !mountedRef.current { return }
+                const audioBuf = results[1]
+                const src = ctx.createBufferSource()
+                src.buffer = audioBuf
+                src.connect(ctx.destination)
+                src.onended = () => {
+                    if audioSrcRef.current === src {
+                        audioSrcRef.current = null
+                        if mountedRef.current { setAudioState("idle") }
+                    }
+                }
+                src.start(0)
+                audioSrcRef.current = src
+                setAudioState("playing")
+            })
+            .catch(() => {
+                if mountedRef.current { setAudioState("idle") }
+            })
+    }
+
+    const hasVerifiedOutput = verifiedOutput.length > 0
+    const hasAudio = Boolean(onPlayAudio || demoWav)
+    const audioPlaying = audioState === "playing"
+    const audioLoading = audioState === "loading"
+    const resolvedAudioLabel = audioLabel || (audioLoading ? "Loading..." : audioPlaying ? "Stop Audio" : "Listen")
+    const blockCls = className ? "code-block " + className : "code-block"
+
+    return <div className={blockCls} data-code-lang={resolvedLang} data-runnable={canRun ? "true" : "false"}>
+        <div className="code-header">
+            <span className="code-title">
+                <i className={isShell ? "ri-terminal-line" : "ri-file-code-line"} aria-hidden="true" />
+                <span>{title || resolvedLang}</span>
+            </span>
+            <div className="code-actions">
+                {canRun && <button
+                    type="button"
+                    className="code-action-btn code-run-btn"
+                    onClick={handleRun}
+                    disabled={running}
+                    aria-label={running ? "Running code snippet" : "Run code snippet"}
+                >
+                    <i className={running ? "ri-loader-4-line" : "ri-play-fill"} aria-hidden="true" />
+                    <span>{running ? "Running..." : "Run"}</span>
+                </button>}
+                {hasAudio && <button
+                    type="button"
+                    className={audioPlaying ? "code-action-btn code-audio-btn is-playing" : "code-action-btn code-audio-btn"}
+                    onClick={handleAudioToggle}
+                    aria-label={resolvedAudioLabel}
+                >
+                    <i className={audioPlaying ? "ri-stop-fill" : "ri-volume-up-line"} aria-hidden="true" />
+                    <span>{resolvedAudioLabel}</span>
+                </button>}
+                {canRun && onRun && <button
+                    type="button"
+                    className="code-action-btn code-pg-btn"
+                    onClick={() => onRun(source)}
+                    aria-label="Open snippet in Playground"
+                >
+                    <i className="ri-external-link-line" aria-hidden="true" />
+                    <span className="code-action-label-pg">Playground</span>
+                </button>}
+                <CopyButton text={source} className="code-action-btn" showText={true} label="Copy" copiedLabel="Copied" />
+            </div>
+        </div>
+        <pre className="code-pre"><code>{highlighted}</code></pre>
+
+        {runResult != null && <div className="code-output code-output-live" role="region" aria-label="Execution output" aria-live="polite">
+            <div className="code-output-bar">
+                <div className="code-output-meta">
+                    <i className={runResult.ok ? "ri-terminal-line" : "ri-error-warning-line"} aria-hidden="true" />
+                    <span>{runResult.ok ? "Output" : "Error"}</span>
+                    <span className="code-output-time tnum">{(runResult.engine || SNIPPET_TOOLCHAIN) + " | " + String(runResult.elapsedMs || 0) + " ms"}</span>
+                </div>
+                <div className="code-actions">
+                    <button type="button" className="code-action-btn code-rerun-btn" onClick={handleRun} disabled={running} aria-label="Re-run code snippet">
+                        <i className="ri-refresh-line" aria-hidden="true" />
+                        <span>Re-run</span>
+                    </button>
+                    {onRun && <button type="button" className="code-action-btn" onClick={() => onRun(source)} aria-label="Open snippet in Playground">
+                        <i className="ri-external-link-line" aria-hidden="true" />
+                        <span className="code-action-label-pg">Playground</span>
+                    </button>}
+                    <button
+                        type="button"
+                        className="code-action-btn code-reset-btn"
+                        onClick={() => setRunResult(null)}
+                        aria-label={hasVerifiedOutput ? "Reset to verified output" : "Clear output"}
+                    >
+                        <i className="ri-close-line" aria-hidden="true" />
+                        <span>{hasVerifiedOutput ? "Reset" : "Clear"}</span>
+                    </button>
+                </div>
+            </div>
+            <pre className="code-output-pre">
+                {runResult.output}
+                {!runResult.ok && <div className="pg-error">{runResult.output ? "\n" : ""}Error: {runResult.error}</div>}
+            </pre>
+        </div>}
+
+        {runResult == null && hasVerifiedOutput && <div className="code-output code-output-verified" role="region" aria-label="Verified compiler output">
+            <div className="code-output-bar">
+                <div className="code-output-meta">
+                    <i className="ri-check-double-line" aria-hidden="true" />
+                    <span>Output</span>
+                    <span className="code-output-time tnum">{"verified with " + SNIPPET_TOOLCHAIN}</span>
+                </div>
+                {canRun && <div className="code-actions">
+                    <button type="button" className="code-action-btn" onClick={handleRun} disabled={running} aria-label="Run code snippet">
+                        <i className="ri-play-line" aria-hidden="true" />
+                        <span>Run</span>
+                    </button>
+                </div>}
+            </div>
+            <pre className="code-output-pre">{verifiedOutput}</pre>
+        </div>}
+    </div>
+}

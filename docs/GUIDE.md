@@ -83,7 +83,8 @@ func main() {
     sr = 44100
     chord = synthChordPoly([60.0, 64.0, 67.0, 71.0], "saw", 1.5, sr, 0.02, 0.15, 0.65, 0.25)
     vib = applyLfoVibrato(chord, 5.0, 1.8)
-    _ = saveWav("poly_pad.wav", vib.toStereo(0.0))
+    written = saveWav("poly_pad.wav", vib.toStereo(0.0))
+    print("poly_pad.wav bytes:", written, "rmsDb:", formatFloat(vib.rmsDb(), 2))
 }
 ```
 
@@ -138,7 +139,8 @@ func main() {
     mix.addTrack(karplusStrong(220.0, 1.0, sr, 0.996, 1), 0.75, -0.4, 0.0)
     mix.addTrack(karplusStrong(329.63, 1.0, sr, 0.996, 2), 0.75, 0.4, 0.25)
     master = fxSoftLimiter(fxReverb(mix.render(), 0.65, 0.35, 0.3), -0.5, 3.0)
-    _ = saveWav("mix_master.wav", master)
+    written = saveWav("mix_master.wav", master)
+    print("mix_master.wav bytes:", written, "rmsDb:", formatFloat(master.rmsDb(), 2))
 }
 ```
 
