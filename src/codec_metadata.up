@@ -1,7 +1,7 @@
 # up.audio: Audio metadata codecs (ID3v2, VorbisComment, WAV LIST/INFO, BWF bext) and RFC 1321 MD5 checksum
 
 import bytes
-import math
+import crypto
 import clampI from buffer
 
 ## Structured audio tag metadata shared across ID3v2, VorbisComment (FLAC/OGG), and WAV LIST/INFO.
@@ -108,29 +108,7 @@ class BwfMetadata {
     }
 }
 
-# ==================== Pure-up RFC 1321 MD5 Checksum ====================
-
-## Rotate a 32-bit unsigned integer left by s bits.
-##
-## @param x 32-bit unsigned integer.
-## @param s Shift amount in [0, 31].
-## @return Rotated 32-bit unsigned integer.
-func md5RotL(x: int, s: int) -> int {
-    u = x & 4294967295
-    return ((u << s) | (u >> (32 - s))) & 4294967295
-}
-
-## Build the 64-entry RFC 1321 MD5 sine constant table floor(2^32 * |sin(i + 1)|).
-##
-## @return List of 64 32-bit unsigned integer constants.
-func md5TableK() -> List<int> {
-    k = listFill(64, 0)
-    for i in range(64) {
-        v = math.floor(abs(math.sin(float(i + 1))) * 4294967296.0)
-        k[i] = int(v) & 4294967295
-    }
-    return k
-}
+# ==================== RFC 1321 MD5 Checksum (native Bytes-first crypto) ====================
 
 ## Compute the 16-byte RFC 1321 MD5 message digest of a Bytes buffer.
 ##
@@ -139,97 +117,15 @@ func md5TableK() -> List<int> {
 ## @param data Input Bytes buffer.
 ## @return 16-byte MD5 digest as Bytes.
 func md5Digest(data: Bytes) -> Bytes {
-    n = data.len()
-    bitLen = n * 8
-    padRem = (56 - ((n + 1) % 64) + 64) % 64
-    total = n + 1 + padRem + 8
-    msg = bytes.alloc(total)
-    for i in range(n) { _ = msg.set(i, data.get(i)) }
-    _ = msg.set(n, 128)
-    for i in range(8) {
-        _ = msg.set(total - 8 + i, (bitLen >> (i * 8)) & 255)
-    }
-
-    sArr = [
-        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
-        5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
-        4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
-        6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21
-    ]
-    kTbl = md5TableK()
-    mMask = 4294967295
-    a0 = 1732584193
-    b0 = 4023233417
-    c0 = 2562383102
-    d0 = 271733878
-    mWords = listFill(16, 0)
-
-    off = 0
-    while off < total {
-        for j in range(16) {
-            p = off + j * 4
-            mWords[j] = msg.get(p) | (msg.get(p + 1) << 8) | (msg.get(p + 2) << 16) | (msg.get(p + 3) << 24)
-        }
-        a = a0; b = b0; c = c0; d = d0
-        for i in range(64) {
-            f = 0; g = 0
-            if i < 16 {
-                f = (b & c) | ((b ^ mMask) & d)
-                g = i
-            } else if i < 32 {
-                f = (d & b) | ((d ^ mMask) & c)
-                g = (5 * i + 1) & 15
-            } else if i < 48 {
-                f = b ^ c ^ d
-                g = (3 * i + 5) & 15
-            } else {
-                f = c ^ (b | (d ^ mMask))
-                g = (7 * i) & 15
-            }
-            f = (f + a + kTbl[i] + mWords[g]) & mMask
-            a = d
-            d = c
-            c = b
-            b = (b + md5RotL(f, sArr[i])) & mMask
-        }
-        a0 = (a0 + a) & mMask
-        b0 = (b0 + b) & mMask
-        c0 = (c0 + c) & mMask
-        d0 = (d0 + d) & mMask
-        off += 64
-    }
-
-    out = bytes.alloc(16)
-    words = [a0, b0, c0, d0]
-    for wi in range(4) {
-        w = words[wi]
-        _ = out.set(wi * 4, w & 255)
-        _ = out.set(wi * 4 + 1, (w >> 8) & 255)
-        _ = out.set(wi * 4 + 2, (w >> 16) & 255)
-        _ = out.set(wi * 4 + 3, (w >> 24) & 255)
-    }
-    return out
+    return crypto.md5Bytes(data)
 }
 
-## Format a 16-byte digest Bytes buffer as a lowercase 32-character hexadecimal string.
+## Format a digest Bytes buffer as a lowercase hexadecimal string.
 ##
-## @param digest 16-byte digest buffer.
+## @param digest Digest buffer.
 ## @return Lowercase hexadecimal string.
 func bytesToHex(digest: Bytes) -> str {
-    n = digest.len()
-    out = bytes.alloc(n * 2)
-    for i in range(n) {
-        b = digest.get(i)
-        hi = (b >> 4) & 15
-        lo = b & 15
-        cHi = 48 + hi
-        if hi >= 10 { cHi = 87 + hi }
-        cLo = 48 + lo
-        if lo >= 10 { cLo = 87 + lo }
-        _ = out.set(i * 2, cHi)
-        _ = out.set(i * 2 + 1, cLo)
-    }
-    return out.toStr()
+    return digest.toHex()
 }
 
 ## Compute the lowercase 32-character hexadecimal RFC 1321 MD5 hash of a Bytes buffer.
@@ -237,7 +133,7 @@ func bytesToHex(digest: Bytes) -> str {
 ## @param data Input Bytes buffer.
 ## @return 32-character lowercase hex MD5 string.
 func md5Hex(data: Bytes) -> str {
-    return bytesToHex(md5Digest(data))
+    return crypto.md5HexBytes(data)
 }
 
 # ==================== VorbisComment Codec (FLAC & OGG Vorbis) ====================

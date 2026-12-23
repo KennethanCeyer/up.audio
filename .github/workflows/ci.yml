@@ -13,8 +13,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  UP_VERSION: "0.4.2"
-  UPTRANS_VERSION: "0.2.2"
+  UP_VERSION: "0.5.0"
+  UPTRANS_VERSION: "0.3.0"
 
 jobs:
   build-and-test:
@@ -47,7 +47,7 @@ jobs:
           ref: main
           path: up
 
-      - name: Install standalone up v0.4.2 toolchain (Unix)
+      - name: Install standalone up v0.5.0 toolchain (Unix)
         if: runner.os != 'Windows'
         shell: bash
         run: |
@@ -76,7 +76,7 @@ jobs:
             "$HOME/.local/bin/zig" version
           fi
 
-      - name: Install standalone up v0.4.2 toolchain (Windows, zero Zig required)
+      - name: Install standalone up v0.5.0 toolchain (Windows, zero Zig required)
         if: runner.os == 'Windows'
         shell: pwsh
         env:
@@ -93,8 +93,8 @@ jobs:
           $env:UP_NO_AUTO_DISPATCH = "1"
           $ver = & (Join-Path $UpBinDir "up.exe") version --verbose
           Write-Host ($ver -join "`n")
-          if (($ver -join "`n") -notmatch "up 0\.4\.2") {
-            throw "Expected up 0.4.2 on Windows"
+          if (($ver -join "`n") -notmatch "up 0\.5\.0") {
+            throw "Expected up 0.5.0 on Windows"
           }
           if (($ver -join "`n") -notmatch "libLLVM 18 in-process") {
             throw "Expected embedded libLLVM 18 backend on Windows"

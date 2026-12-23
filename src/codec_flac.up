@@ -169,7 +169,7 @@ func flacFitLpc(qS: List<int>, order: int, precBits: int = 12) -> List<int> {
     wSig = listFill(n, 0.0)
     denom = float(max(1, n - 1))
     for i in range(n) {
-        w = 0.5 * (1.0 - math.cos(6.28318530717958647692 * float(i) / denom))
+        w = 0.5 * (1.0 - math.cos(2.0 * math.pi() * float(i) / denom))
         wSig[i] = float(qS[i]) * w
     }
     r = listFill(order + 1, 0.0)

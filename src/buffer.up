@@ -15,9 +15,7 @@ const AUDIO_TAU: float = 6.28318530717958647692
 ## @param hi Upper bound.
 ## @return Value clamped to [lo, hi].
 func clampF(x: float, lo: float, hi: float) -> float {
-    if x < lo { return lo }
-    if x > hi { return hi }
-    return x
+    return math.clamp(x, lo, hi)
 }
 
 ## Clamp an integer value to the inclusive interval [lo, hi].
