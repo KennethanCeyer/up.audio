@@ -1,6 +1,6 @@
 # API Reference
 
-Complete API reference for up.audio across 34 modules and 630 exported symbols.
+Complete API reference for up.audio across 34 modules and 629 exported symbols.
 
 ## Modules
 
@@ -17,7 +17,7 @@ Complete API reference for up.audio across 34 modules and 630 exported symbols.
 | [ITU-R BS.1770-4 Loudness & True Peak](#dsp_loudness) | `src/dsp/loudness.up` | 14 | K-weighted dual-gating EBU R128 LUFS metering, 4x oversampled inter-sample true peak, LUFS normalization, SNR, THD, and SINAD. |
 | [Spectral Noise Reduction](#dsp_denoise) | `src/dsp/denoise.up` | 6 | STFT noise-profile estimation and Wiener / spectral-subtraction denoiser with temporal smoothing and COLA reconstruction. |
 | [Waveform & Spectrogram SVG](#dsp_viz) | `src/dsp/viz.up` | 2 | Vector SVG renderers for audio waveforms and log-magnitude spectrograms. |
-| [Audio Metadata & MD5](#codec_metadata) | `src/codec_metadata.up` | 24 | Pure-up RFC 1321 MD5 checksums, ID3v2.3/v2.4, VorbisComment, WAV LIST/INFO, and Broadcast Wave Format (BWF) bext codecs. |
+| [Audio Metadata & MD5](#codec_metadata) | `src/codec_metadata.up` | 23 | Pure-up RFC 1321 MD5 checksums, ID3v2.3/v2.4, VorbisComment, WAV LIST/INFO, and Broadcast Wave Format (BWF) bext codecs. |
 | [FLAC Bitstream & CRCs](#codec_bitstream) | `src/codec_bitstream.up` | 18 | MSB-first BitWriter/BitReader, FLAC CRC-8/CRC-16 checksums, and FlacStreamInfo descriptor. |
 | [FLAC RFC 9639 Lossless Codec](#codec_flac) | `src/codec_flac.up` | 12 | Pure-up RFC 9639 FLAC encoder/decoder with real PCM MD5 verification, 16/24-bit PCM, Mid-Side/Left-Side/Right-Side decorrelation, LPC, and VorbisComment. |
 | [WAV, RF64, BWF & G.711 Codecs](#codec_wav) | `src/codec_wav.up` | 25 | RIFF WAV (8/16/24-bit PCM, 32-bit IEEE float), EBU RF64 (4GB+ ds64), BWF bext, LIST/INFO, and ITU-T G.711 mu-Law/A-Law codecs. |
@@ -2257,20 +2257,6 @@ class BwfMetadata
 
 Broadcast Wave Format (EBU Tech 3285 BWF) `bext` chunk metadata.
 
-### `md5RotL`
-
-```text
-func md5RotL(x: int, s: int) -> int
-```
-
-Rotate a 32-bit unsigned integer left by s bits.
-
-Parameters:
-- `x`: 32-bit unsigned integer.
-- `s`: Shift amount in [0, 31].
-
-Returns: Rotated 32-bit unsigned integer.
-
 ### `md5Digest`
 
 ```text
@@ -2292,10 +2278,10 @@ Returns: 16-byte MD5 digest as Bytes.
 func bytesToHex(digest: Bytes) -> str
 ```
 
-Format a 16-byte digest Bytes buffer as a lowercase 32-character hexadecimal string.
+Format a digest Bytes buffer as a lowercase hexadecimal string.
 
 Parameters:
-- `digest`: 16-byte digest buffer.
+- `digest`: Digest buffer.
 
 Returns: Lowercase hexadecimal string.
 
