@@ -348,7 +348,8 @@ export func BiquadExplorer() {
             return
         }
         const bins = new Uint8Array(64)
-        const tick = () => {
+        let tick = null
+        tick = () => {
             const ctx = getAudioContext()
             const dur = activeDurRef.current
             if ctx && dur > 0 {

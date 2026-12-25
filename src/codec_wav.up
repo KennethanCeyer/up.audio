@@ -14,8 +14,7 @@ import AudioMetadata, BwfMetadata, wavBextEncode, wavBextDecode, wavListInfoEnco
 ## @param v Integer value whose lower 16 bits are written.
 ## @return nil
 func writeU16Be(b: Bytes, off: int, v: int) -> nil {
-    _ = b.set(off, (v >> 8) & 255)
-    _ = b.set(off + 1, v & 255)
+    _ = b.writeU16Be(off, v)
 }
 
 ## Read an unsigned 16 bit big endian integer from a Bytes buffer.
@@ -24,7 +23,7 @@ func writeU16Be(b: Bytes, off: int, v: int) -> nil {
 ## @param off Byte offset to read from.
 ## @return Unsigned integer in [0, 65535].
 func readU16Be(b: Bytes, off: int) -> int {
-    return (b.get(off) << 8) | b.get(off + 1)
+    return b.readU16Be(off)
 }
 
 ## Read a signed 16 bit two's complement big endian integer from a Bytes buffer.
@@ -33,9 +32,7 @@ func readU16Be(b: Bytes, off: int) -> int {
 ## @param off Byte offset to read from.
 ## @return Signed integer in [-32768, 32767].
 func readI16Be(b: Bytes, off: int) -> int {
-    u = readU16Be(b, off)
-    if u >= 32768 { return u - 65536 }
-    return u
+    return b.readI16Be(off)
 }
 
 ## Write a 24 bit signed integer in little endian byte order into a Bytes buffer.
@@ -291,7 +288,7 @@ func wavDecodePayload(data: Bytes, body: int, csz: int, audioFmt: int, channels:
             p = data.ptr().offset(body)
             for i in range(n) {
                 v = p.readF32(i * 4)
-                if v != v { v = 0.0 }
+                if math.isNaN(v) { v = 0.0 }
                 samples[i] = v
             }
         }

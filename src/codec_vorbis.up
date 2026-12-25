@@ -2,7 +2,7 @@
 
 import bytes
 import math
-import AudioBuffer, AUDIO_PI, AUDIO_TAU, clampI from buffer
+import AudioBuffer, AUDIO_TAU, clampI from buffer
 import audioFftInPlace from dsp.stft
 import oggExtractPackets, OggBitReader, VorbisCodebook, vorbisIlog, vorbisReadCodebook from codec_ogg
 
@@ -561,7 +561,7 @@ func vorbisImdct(spec: List<float>, n: int) -> List<float> {
     n4 = n >> 2
     re = listFill(n4, 0.0)
     im = listFill(n4, 0.0)
-    step = AUDIO_PI / float(n2)
+    step = math.pi() / float(n2)
     for k in range(n4) {
         xr = spec[2 * k]
         xi = spec[n2 - 1 - 2 * k]
@@ -606,13 +606,13 @@ func vorbisApplyWindow(block: List<float>, n: int, leftN: int, rightN: int) -> n
     for i in range(lStart) { block[i] = 0.0 }
     halfL = float(leftN >> 1)
     for i in range(lStart, lEnd) {
-        s = math.sin(AUDIO_PI * (float(i - lStart) + 0.5) / (2.0 * halfL))
-        block[i] *= math.sin(0.5 * AUDIO_PI * s * s)
+        s = math.sin(math.pi() * (float(i - lStart) + 0.5) / (2.0 * halfL))
+        block[i] *= math.sin(0.5 * math.pi() * s * s)
     }
     halfR = float(rightN >> 1)
     for i in range(rStart, rEnd) {
-        s = math.sin(AUDIO_PI * (float(i - rStart) + 0.5) / (2.0 * halfR) + 0.5 * AUDIO_PI)
-        block[i] *= math.sin(0.5 * AUDIO_PI * s * s)
+        s = math.sin(math.pi() * (float(i - rStart) + 0.5) / (2.0 * halfR) + 0.5 * math.pi())
+        block[i] *= math.sin(0.5 * math.pi() * s * s)
     }
     for i in range(rEnd, n) { block[i] = 0.0 }
 }

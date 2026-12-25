@@ -125,7 +125,7 @@ export const REFERENCE_MODULES = [
         "name": "dbToLinear",
         "owner": "",
         "signature": "func dbToLinear(db: float) -> float",
-        "line": 43,
+        "line": 41,
         "summary": "Convert a decibel value to a linear amplitude multiplier.",
         "details": "",
         "params": [
@@ -144,7 +144,7 @@ export const REFERENCE_MODULES = [
         "name": "linearToDb",
         "owner": "",
         "signature": "func linearToDb(lin: float) -> float",
-        "line": 53,
+        "line": 51,
         "summary": "Convert a linear amplitude value to decibels.",
         "details": "Values below 1e-12 clamp to -240.0 dB to avoid undefined logarithms.",
         "params": [
@@ -163,7 +163,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioArray",
         "owner": "",
         "signature": "class AudioArray",
-        "line": 63,
+        "line": 61,
         "summary": "N-dimensional float64 tensor container matching up.num NdArray row-major layout.",
         "details": "Enables seamless zero-dependency interoperability between AudioBuffer, Spectrogram, and up.num numerical arrays using identical shape, strides, and flat data fields.",
         "params": [],
@@ -177,7 +177,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioArray.init",
         "owner": "AudioArray",
         "signature": "func AudioArray.init(shape: List<int>, data: List<float>)",
-        "line": 72,
+        "line": 70,
         "summary": "Construct an AudioArray from a shape and contiguous row-major float64 data.",
         "details": "",
         "params": [
@@ -200,7 +200,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioArray.ndim",
         "owner": "AudioArray",
         "signature": "func AudioArray.ndim() -> int",
-        "line": 92,
+        "line": 90,
         "summary": "Return the number of dimensions (rank) of this array.",
         "details": "",
         "params": [],
@@ -214,7 +214,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioArray.size",
         "owner": "AudioArray",
         "signature": "func AudioArray.size() -> int",
-        "line": 99,
+        "line": 97,
         "summary": "Return the total number of scalar elements stored in this array.",
         "details": "",
         "params": [],
@@ -228,7 +228,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioArray.at2d",
         "owner": "AudioArray",
         "signature": "func AudioArray.at2d(row: int, col: int) -> float",
-        "line": 108,
+        "line": 106,
         "summary": "Read a 2D element at (row, col) using row-major strides.",
         "details": "",
         "params": [
@@ -251,7 +251,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioArray.reshape",
         "owner": "AudioArray",
         "signature": "func AudioArray.reshape(newShape: List<int>) -> AudioArray",
-        "line": 117,
+        "line": 115,
         "summary": "Return a reshaped AudioArray view sharing a cloned data buffer.",
         "details": "",
         "params": [
@@ -270,7 +270,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer",
         "owner": "",
         "signature": "class AudioBuffer",
-        "line": 131,
+        "line": 129,
         "summary": "Interleaved multi-channel floating-point PCM audio buffer.",
         "details": "Samples are stored as 64 bit floats in interleaved frame order (frame * channels + channel), typically normalized to [-1.0, 1.0].",
         "params": [],
@@ -284,7 +284,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.init",
         "owner": "AudioBuffer",
         "signature": "func AudioBuffer.init(frames: int, channels: int, sampleRate: int, samples: List<float>)",
-        "line": 143,
+        "line": 141,
         "summary": "Construct an AudioBuffer from explicit dimensions and an interleaved sample list.",
         "details": "",
         "params": [
@@ -315,7 +315,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.duration",
         "owner": "AudioBuffer",
         "signature": "func AudioBuffer.duration() -> float",
-        "line": 153,
+        "line": 151,
         "summary": "Return the total playback duration of the buffer in seconds.",
         "details": "",
         "params": [],
@@ -329,7 +329,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.get",
         "owner": "AudioBuffer",
         "signature": "func AudioBuffer.get(frame: int, ch: int) -> float",
-        "line": 165,
+        "line": 163,
         "summary": "Read a single sample at the given frame and channel index.",
         "details": "Out of bounds coordinates return 0.0 without throwing.",
         "params": [
@@ -352,7 +352,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.set",
         "owner": "AudioBuffer",
         "signature": "func AudioBuffer.set(frame: int, ch: int, v: float) -> nil",
-        "line": 178,
+        "line": 176,
         "summary": "Write a single sample at the given frame and channel index.",
         "details": "Out of bounds writes are ignored safely.",
         "params": [
@@ -379,7 +379,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.clone",
         "owner": "AudioBuffer",
         "signature": "func AudioBuffer.clone() -> AudioBuffer",
-        "line": 186,
+        "line": 184,
         "summary": "Return an independent deep copy of this AudioBuffer.",
         "details": "",
         "params": [],
@@ -393,7 +393,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.toMono",
         "owner": "AudioBuffer",
         "signature": "func AudioBuffer.toMono() -> AudioBuffer",
-        "line": 193,
+        "line": 191,
         "summary": "Downmix all channels to a single mono channel by averaging per frame.",
         "details": "",
         "params": [],
@@ -407,7 +407,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.toStereo",
         "owner": "AudioBuffer",
         "signature": "func AudioBuffer.toStereo(pan: float = 0.0) -> AudioBuffer",
-        "line": 211,
+        "line": 209,
         "summary": "Convert the buffer to stereo using constant power panning.",
         "details": "",
         "params": [
@@ -426,7 +426,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.toChannels",
         "owner": "AudioBuffer",
         "signature": "func AudioBuffer.toChannels(targetChannels: int) -> AudioBuffer",
-        "line": 231,
+        "line": 229,
         "summary": "Convert the buffer to an arbitrary channel count by downmixing or replicating/zero-padding channels.",
         "details": "",
         "params": [
@@ -445,7 +445,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.slice",
         "owner": "AudioBuffer",
         "signature": "func AudioBuffer.slice(startFrame: int, endFrame: int) -> AudioBuffer",
-        "line": 253,
+        "line": 251,
         "summary": "Extract a contiguous range of frames [startFrame, endFrame).",
         "details": "",
         "params": [
@@ -468,7 +468,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.concat",
         "owner": "AudioBuffer",
         "signature": "func AudioBuffer.concat(other: AudioBuffer) -> AudioBuffer",
-        "line": 270,
+        "line": 268,
         "summary": "Concatenate another AudioBuffer directly after this buffer.",
         "details": "Throws an Error if channel counts or sample rates do not match.",
         "params": [
@@ -487,7 +487,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.mixAt",
         "owner": "AudioBuffer",
         "signature": "func AudioBuffer.mixAt(other: AudioBuffer, offsetFrames: int = 0, gain: float = 1.0) -> AudioBuffer",
-        "line": 291,
+        "line": 289,
         "summary": "Mix another AudioBuffer into this buffer at a frame offset with a linear gain.",
         "details": "Automatically expands output length and channel count to fit both inputs.",
         "params": [
@@ -514,7 +514,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.applyGain",
         "owner": "AudioBuffer",
         "signature": "func AudioBuffer.applyGain(gain: float) -> AudioBuffer",
-        "line": 318,
+        "line": 316,
         "summary": "Scale every sample in the buffer by a constant linear gain factor.",
         "details": "",
         "params": [
@@ -533,7 +533,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.peak",
         "owner": "AudioBuffer",
         "signature": "func AudioBuffer.peak() -> float",
-        "line": 327,
+        "line": 325,
         "summary": "Compute the maximum absolute sample amplitude across all channels.",
         "details": "",
         "params": [],
@@ -547,7 +547,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.rms",
         "owner": "AudioBuffer",
         "signature": "func AudioBuffer.rms() -> float",
-        "line": 339,
+        "line": 337,
         "summary": "Compute the root mean square (RMS) amplitude across all samples.",
         "details": "",
         "params": [],
@@ -561,7 +561,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.rmsDb",
         "owner": "AudioBuffer",
         "signature": "func AudioBuffer.rmsDb() -> float",
-        "line": 353,
+        "line": 351,
         "summary": "Compute the root mean square (RMS) loudness in decibels.",
         "details": "",
         "params": [],
@@ -575,7 +575,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.normalize",
         "owner": "AudioBuffer",
         "signature": "func AudioBuffer.normalize(targetPeak: float = 0.95) -> AudioBuffer",
-        "line": 361,
+        "line": 359,
         "summary": "Peak normalize the buffer so its highest sample equals targetPeak.",
         "details": "",
         "params": [
@@ -594,7 +594,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.fadeIn",
         "owner": "AudioBuffer",
         "signature": "func AudioBuffer.fadeIn(seconds: float) -> AudioBuffer",
-        "line": 371,
+        "line": 369,
         "summary": "Apply a linear fade in ramp over the leading duration in seconds.",
         "details": "",
         "params": [
@@ -613,7 +613,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.fadeOut",
         "owner": "AudioBuffer",
         "signature": "func AudioBuffer.fadeOut(seconds: float) -> AudioBuffer",
-        "line": 390,
+        "line": 388,
         "summary": "Apply a linear fade out ramp over the trailing duration in seconds.",
         "details": "",
         "params": [
@@ -632,7 +632,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.resampleLinear",
         "owner": "AudioBuffer",
         "signature": "func AudioBuffer.resampleLinear(targetSr: int) -> AudioBuffer",
-        "line": 411,
+        "line": 409,
         "summary": "Resample the buffer to a new sample rate using linear interpolation.",
         "details": "",
         "params": [
@@ -651,7 +651,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.trimSilence",
         "owner": "AudioBuffer",
         "signature": "func AudioBuffer.trimSilence(threshDb: float = -50.0) -> AudioBuffer",
-        "line": 439,
+        "line": 437,
         "summary": "Remove leading and trailing frames whose amplitude stays below threshDb.",
         "details": "",
         "params": [
@@ -670,7 +670,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.resampleSinc",
         "owner": "AudioBuffer",
         "signature": "func AudioBuffer.resampleSinc(targetSr: int, halfWidth: int = 8) -> AudioBuffer",
-        "line": 470,
+        "line": 468,
         "summary": "Resample the buffer using a Hann windowed sinc interpolation kernel.",
         "details": "Provides lower aliasing than linear interpolation when downsampling or upsampling.",
         "params": [
@@ -693,7 +693,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.normalizeRms",
         "owner": "AudioBuffer",
         "signature": "func AudioBuffer.normalizeRms(targetDb: float = -16.0) -> AudioBuffer",
-        "line": 518,
+        "line": 516,
         "summary": "Normalize the buffer so its RMS loudness matches targetDb in dBFS.",
         "details": "",
         "params": [
@@ -712,7 +712,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.reverse",
         "owner": "AudioBuffer",
         "signature": "func AudioBuffer.reverse() -> AudioBuffer",
-        "line": 528,
+        "line": 526,
         "summary": "Reverse the temporal order of all audio frames while preserving channel layout.",
         "details": "",
         "params": [],
@@ -726,7 +726,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.pan",
         "owner": "AudioBuffer",
         "signature": "func AudioBuffer.pan(position: float = 0.0) -> AudioBuffer",
-        "line": 543,
+        "line": 541,
         "summary": "Apply constant power stereo panning to a mono or stereo AudioBuffer.",
         "details": "",
         "params": [
@@ -745,7 +745,7 @@ export const REFERENCE_MODULES = [
         "name": "audioNew",
         "owner": "",
         "signature": "func audioNew(frames: int, channels: int, sampleRate: int) -> AudioBuffer",
-        "line": 560,
+        "line": 558,
         "summary": "Allocate a silent zero filled AudioBuffer with the given geometry.",
         "details": "",
         "params": [
@@ -772,7 +772,7 @@ export const REFERENCE_MODULES = [
         "name": "audioFromMono",
         "owner": "",
         "signature": "func audioFromMono(samples: List<float>, sampleRate: int = 48000) -> AudioBuffer",
-        "line": 572,
+        "line": 570,
         "summary": "Create a mono AudioBuffer by cloning a list of floating point samples.",
         "details": "",
         "params": [
@@ -795,7 +795,7 @@ export const REFERENCE_MODULES = [
         "name": "monoToStereo",
         "owner": "",
         "signature": "func monoToStereo(buf: AudioBuffer, panPos: float = 0.0) -> AudioBuffer",
-        "line": 581,
+        "line": 579,
         "summary": "Convert an AudioBuffer to stereo using constant power panning.",
         "details": "",
         "params": [
@@ -818,7 +818,7 @@ export const REFERENCE_MODULES = [
         "name": "stereoToMono",
         "owner": "",
         "signature": "func stereoToMono(buf: AudioBuffer) -> AudioBuffer",
-        "line": 589,
+        "line": 587,
         "summary": "Downmix a multi-channel AudioBuffer to mono by averaging channels.",
         "details": "",
         "params": [
@@ -837,7 +837,7 @@ export const REFERENCE_MODULES = [
         "name": "normalizePeak",
         "owner": "",
         "signature": "func normalizePeak(buf: AudioBuffer, targetPeak: float = 0.95) -> AudioBuffer",
-        "line": 598,
+        "line": 596,
         "summary": "Peak normalize an AudioBuffer to a target linear amplitude.",
         "details": "",
         "params": [
@@ -860,7 +860,7 @@ export const REFERENCE_MODULES = [
         "name": "[float].toAudio",
         "owner": "",
         "signature": "func [float].toAudio(sampleRate: int = 48000, channels: int = 1) -> AudioBuffer",
-        "line": 615,
+        "line": 613,
         "summary": "Convert a float sample list directly into an AudioBuffer via a receiver extension.",
         "details": "",
         "params": [
@@ -883,7 +883,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.toNdArray",
         "owner": "",
         "signature": "func AudioBuffer.toNdArray() -> AudioArray",
-        "line": 624,
+        "line": 622,
         "summary": "Convert an AudioBuffer into an up.num-compatible AudioArray of shape [frames, channels].",
         "details": "",
         "params": [],
@@ -897,7 +897,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioArray.toAudio",
         "owner": "",
         "signature": "func AudioArray.toAudio(sampleRate: int = 48000) -> AudioBuffer",
-        "line": 635,
+        "line": 633,
         "summary": "Convert an up.num-compatible AudioArray back into an AudioBuffer.",
         "details": "",
         "params": [
@@ -916,7 +916,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.gain",
         "owner": "",
         "signature": "func AudioBuffer.gain(factor: float) -> AudioBuffer",
-        "line": 649,
+        "line": 647,
         "summary": "Multiply all samples in an AudioBuffer by a linear gain factor and return a new AudioBuffer.",
         "details": "",
         "params": [
@@ -935,7 +935,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.gainDb",
         "owner": "",
         "signature": "func AudioBuffer.gainDb(db: float) -> AudioBuffer",
-        "line": 657,
+        "line": 655,
         "summary": "Adjust an AudioBuffer level by gainDb decibels and return a new AudioBuffer.",
         "details": "",
         "params": [
@@ -3608,7 +3608,7 @@ export const REFERENCE_MODULES = [
         "name": "asciiUpper",
         "owner": "",
         "signature": "func asciiUpper(s: str) -> str",
-        "line": 194,
+        "line": 196,
         "summary": "Convert an ASCII string to uppercase for case-insensitive tag key comparison.",
         "details": "",
         "params": [
@@ -3627,7 +3627,7 @@ export const REFERENCE_MODULES = [
         "name": "bytesSliceStr",
         "owner": "",
         "signature": "func bytesSliceStr(data: Bytes, start: int, end: int) -> str",
-        "line": 211,
+        "line": 213,
         "summary": "Decode a byte subrange [start, end) into a UTF-8 string.",
         "details": "",
         "params": [
@@ -3654,7 +3654,7 @@ export const REFERENCE_MODULES = [
         "name": "strSub",
         "owner": "",
         "signature": "func strSub(s: str, start: int, end: int) -> str",
-        "line": 222,
+        "line": 224,
         "summary": "Extract a substring [start, end) from a string.",
         "details": "",
         "params": [
@@ -3681,7 +3681,7 @@ export const REFERENCE_MODULES = [
         "name": "vorbisCommentDecode",
         "owner": "",
         "signature": "func vorbisCommentDecode(data: Bytes) -> AudioMetadata",
-        "line": 231,
+        "line": 233,
         "summary": "Decode a standard VorbisComment binary payload (FLAC block type 4 or OGG Vorbis packet 1 body) into AudioMetadata.",
         "details": "",
         "params": [
@@ -3700,7 +3700,7 @@ export const REFERENCE_MODULES = [
         "name": "pushId3TextFrame",
         "owner": "",
         "signature": "func pushId3TextFrame(dst: List<int>, frameId: str, text: str) -> nil",
-        "line": 271,
+        "line": 273,
         "summary": "Append one ID3v2.4 UTF-8 text frame (4-byte frame ID + synchsafe size + 2 flag bytes + encoding 3 + text).",
         "details": "",
         "params": [
@@ -3727,7 +3727,7 @@ export const REFERENCE_MODULES = [
         "name": "id3v2Encode",
         "owner": "",
         "signature": "func id3v2Encode(meta: AudioMetadata) -> Bytes",
-        "line": 290,
+        "line": 292,
         "summary": "Encode an AudioMetadata record into a standard ID3v2.4 tag header + frames block.",
         "details": "",
         "params": [
@@ -3746,7 +3746,7 @@ export const REFERENCE_MODULES = [
         "name": "id3v2SkipOffset",
         "owner": "",
         "signature": "func id3v2SkipOffset(data: Bytes) -> int",
-        "line": 342,
+        "line": 344,
         "summary": "Return the total byte length of a leading ID3v2 tag if present at offset 0, or 0 otherwise.",
         "details": "",
         "params": [
@@ -3765,7 +3765,7 @@ export const REFERENCE_MODULES = [
         "name": "trimNulSlice",
         "owner": "",
         "signature": "func trimNulSlice(data: Bytes, start: int, end: int) -> str",
-        "line": 355,
+        "line": 357,
         "summary": "Trim trailing NUL (0x00) bytes from a decoded metadata string slice.",
         "details": "",
         "params": [
@@ -3792,7 +3792,7 @@ export const REFERENCE_MODULES = [
         "name": "id3v2Decode",
         "owner": "",
         "signature": "func id3v2Decode(data: Bytes) -> AudioMetadata",
-        "line": 366,
+        "line": 368,
         "summary": "Decode an ID3v2.3 or ID3v2.4 metadata tag from the beginning of a Bytes buffer.",
         "details": "",
         "params": [
@@ -3811,7 +3811,7 @@ export const REFERENCE_MODULES = [
         "name": "wavBextEncode",
         "owner": "",
         "signature": "func wavBextEncode(bwf: BwfMetadata) -> Bytes",
-        "line": 417,
+        "line": 419,
         "summary": "Encode a Broadcast Wave Format (BWF) `bext` chunk body (602 bytes, version 1).",
         "details": "",
         "params": [
@@ -3830,7 +3830,7 @@ export const REFERENCE_MODULES = [
         "name": "wavBextDecode",
         "owner": "",
         "signature": "func wavBextDecode(body: Bytes) -> BwfMetadata",
-        "line": 442,
+        "line": 444,
         "summary": "Decode a Broadcast Wave Format (BWF) `bext` chunk payload into BwfMetadata.",
         "details": "",
         "params": [
@@ -3849,7 +3849,7 @@ export const REFERENCE_MODULES = [
         "name": "wavListInfoEncode",
         "owner": "",
         "signature": "func wavListInfoEncode(meta: AudioMetadata) -> Bytes",
-        "line": 458,
+        "line": 460,
         "summary": "Encode an AudioMetadata record as a RIFF WAV `LIST` chunk body starting with `INFO`.",
         "details": "",
         "params": [
@@ -3868,7 +3868,7 @@ export const REFERENCE_MODULES = [
         "name": "wavListInfoDecode",
         "owner": "",
         "signature": "func wavListInfoDecode(body: Bytes) -> AudioMetadata",
-        "line": 483,
+        "line": 485,
         "summary": "Decode a RIFF WAV `LIST` chunk body (beginning with `INFO`) into an AudioMetadata record.",
         "details": "",
         "params": [
@@ -4582,7 +4582,7 @@ export const REFERENCE_MODULES = [
         "name": "readU16Be",
         "owner": "",
         "signature": "func readU16Be(b: Bytes, off: int) -> int",
-        "line": 26,
+        "line": 25,
         "summary": "Read an unsigned 16 bit big endian integer from a Bytes buffer.",
         "details": "",
         "params": [
@@ -4605,7 +4605,7 @@ export const REFERENCE_MODULES = [
         "name": "readI16Be",
         "owner": "",
         "signature": "func readI16Be(b: Bytes, off: int) -> int",
-        "line": 35,
+        "line": 34,
         "summary": "Read a signed 16 bit two's complement big endian integer from a Bytes buffer.",
         "details": "",
         "params": [
@@ -4628,7 +4628,7 @@ export const REFERENCE_MODULES = [
         "name": "writeI24Le",
         "owner": "",
         "signature": "func writeI24Le(b: Bytes, off: int, v: int) -> nil",
-        "line": 47,
+        "line": 44,
         "summary": "Write a 24 bit signed integer in little endian byte order into a Bytes buffer.",
         "details": "",
         "params": [
@@ -4655,7 +4655,7 @@ export const REFERENCE_MODULES = [
         "name": "readI24Le",
         "owner": "",
         "signature": "func readI24Le(b: Bytes, off: int) -> int",
-        "line": 59,
+        "line": 56,
         "summary": "Read a 24 bit signed integer in little endian byte order from a Bytes buffer.",
         "details": "",
         "params": [
@@ -4678,7 +4678,7 @@ export const REFERENCE_MODULES = [
         "name": "readI24Be",
         "owner": "",
         "signature": "func readI24Be(b: Bytes, off: int) -> int",
-        "line": 70,
+        "line": 67,
         "summary": "Read a 24 bit signed integer in big endian byte order from a Bytes buffer.",
         "details": "",
         "params": [
@@ -4701,7 +4701,7 @@ export const REFERENCE_MODULES = [
         "name": "wavEncode8",
         "owner": "",
         "signature": "func wavEncode8(buf: AudioBuffer) -> Bytes",
-        "line": 82,
+        "line": 79,
         "summary": "Encode an AudioBuffer into RIFF WAVE 8 bit unsigned linear PCM bytes.",
         "details": "",
         "params": [
@@ -4720,7 +4720,7 @@ export const REFERENCE_MODULES = [
         "name": "wavEncode16",
         "owner": "",
         "signature": "func wavEncode16(buf: AudioBuffer) -> Bytes",
-        "line": 111,
+        "line": 108,
         "summary": "Encode an AudioBuffer into RIFF WAVE 16 bit signed linear PCM bytes.",
         "details": "",
         "params": [
@@ -4739,7 +4739,7 @@ export const REFERENCE_MODULES = [
         "name": "wavEncode24",
         "owner": "",
         "signature": "func wavEncode24(buf: AudioBuffer) -> Bytes",
-        "line": 156,
+        "line": 153,
         "summary": "Encode an AudioBuffer into RIFF WAVE 24 bit signed linear PCM bytes.",
         "details": "",
         "params": [
@@ -4758,7 +4758,7 @@ export const REFERENCE_MODULES = [
         "name": "wavEncodeF32",
         "owner": "",
         "signature": "func wavEncodeF32(buf: AudioBuffer) -> Bytes",
-        "line": 185,
+        "line": 182,
         "summary": "Encode an AudioBuffer into RIFF WAVE 32 bit IEEE floating point bytes.",
         "details": "",
         "params": [
@@ -4777,7 +4777,7 @@ export const REFERENCE_MODULES = [
         "name": "writeU64Le",
         "owner": "",
         "signature": "func writeU64Le(b: Bytes, off: int, v: int) -> nil",
-        "line": 217,
+        "line": 214,
         "summary": "Write a 64-bit unsigned integer in little-endian byte order into Bytes b at offset off.",
         "details": "",
         "params": [
@@ -4804,7 +4804,7 @@ export const REFERENCE_MODULES = [
         "name": "readU64Le",
         "owner": "",
         "signature": "func readU64Le(b: Bytes, off: int) -> int",
-        "line": 228,
+        "line": 225,
         "summary": "Read a 64-bit unsigned integer in little-endian byte order from Bytes b at offset off.",
         "details": "",
         "params": [
@@ -4827,7 +4827,7 @@ export const REFERENCE_MODULES = [
         "name": "wavDecodePayload",
         "owner": "",
         "signature": "func wavDecodePayload(data: Bytes, body: int, csz: int, audioFmt: int, channels: int, sr: int, bits: int) -> AudioBuffer",
-        "line": 246,
+        "line": 243,
         "summary": "Decode WAV PCM/Float/G.711 payload bytes into an AudioBuffer given validated format parameters.",
         "details": "",
         "params": [
@@ -4870,7 +4870,7 @@ export const REFERENCE_MODULES = [
         "name": "wavDecode",
         "owner": "",
         "signature": "func wavDecode(data: Bytes) -> AudioBuffer",
-        "line": 311,
+        "line": 308,
         "summary": "Decode a RIFF WAV or EBU RF64 (4GB+) byte buffer (8/16/24-bit PCM, 32-bit IEEE float, G.711 mu-Law/A-Law) into an AudioBuffer.",
         "details": "Automatically handles RF64 `ds64` 64-bit chunk sizes as well as BWF `bext` and `LIST/INFO` metadata chunks.",
         "params": [
@@ -4889,7 +4889,7 @@ export const REFERENCE_MODULES = [
         "name": "wavEncodeBwf",
         "owner": "",
         "signature": "func wavEncodeBwf(buf: AudioBuffer, bwf: BwfMetadata, meta: AudioMetadata = AudioMetadata(), bitDepth: int = 16) -> Bytes",
-        "line": 451,
+        "line": 448,
         "summary": "Encode an AudioBuffer into a Broadcast Wave Format (BWF) RIFF WAV container with `bext` and optional `LIST/INFO` chunks.",
         "details": "",
         "params": [
@@ -4920,7 +4920,7 @@ export const REFERENCE_MODULES = [
         "name": "wavDecodeListChunk",
         "owner": "",
         "signature": "func wavDecodeListChunk(data: Bytes, body: int, csz: int) -> AudioMetadata",
-        "line": 513,
+        "line": 510,
         "summary": "Decode a `LIST/INFO` chunk slice from a WAV/RF64 byte buffer.",
         "details": "",
         "params": [
@@ -4947,7 +4947,7 @@ export const REFERENCE_MODULES = [
         "name": "wavDecodeBextChunk",
         "owner": "",
         "signature": "func wavDecodeBextChunk(data: Bytes, body: int, csz: int) -> BwfMetadata",
-        "line": 523,
+        "line": 520,
         "summary": "Decode a BWF `bext` chunk slice from a WAV/RF64 byte buffer.",
         "details": "",
         "params": [
@@ -4974,7 +4974,7 @@ export const REFERENCE_MODULES = [
         "name": "wavReadMetadata",
         "owner": "",
         "signature": "func wavReadMetadata(data: Bytes) -> AudioMetadata",
-        "line": 531,
+        "line": 528,
         "summary": "Read `LIST/INFO` metadata tags from a RIFF WAV or RF64 byte buffer.",
         "details": "",
         "params": [
@@ -4993,7 +4993,7 @@ export const REFERENCE_MODULES = [
         "name": "wavReadBwf",
         "owner": "",
         "signature": "func wavReadBwf(data: Bytes) -> BwfMetadata",
-        "line": 556,
+        "line": 553,
         "summary": "Read Broadcast Wave Format (BWF) `bext` metadata from a RIFF WAV or RF64 byte buffer.",
         "details": "",
         "params": [
@@ -5012,7 +5012,7 @@ export const REFERENCE_MODULES = [
         "name": "muLawEncode",
         "owner": "",
         "signature": "func muLawEncode(buf: AudioBuffer) -> Bytes",
-        "line": 583,
+        "line": 580,
         "summary": "Encode an AudioBuffer into raw 8-bit ITU-T G.711 mu-law companded bytes.",
         "details": "",
         "params": [
@@ -5031,7 +5031,7 @@ export const REFERENCE_MODULES = [
         "name": "muLawDecode",
         "owner": "",
         "signature": "func muLawDecode(data: Bytes, sr: int = 8000, channels: int = 1, offset: int = 0, length: int = -1) -> AudioBuffer",
-        "line": 619,
+        "line": 616,
         "summary": "Decode raw 8-bit ITU-T G.711 mu-law bytes into an AudioBuffer.",
         "details": "",
         "params": [
@@ -5066,7 +5066,7 @@ export const REFERENCE_MODULES = [
         "name": "aLawEncode",
         "owner": "",
         "signature": "func aLawEncode(buf: AudioBuffer) -> Bytes",
-        "line": 649,
+        "line": 646,
         "summary": "Encode an AudioBuffer into raw 8-bit ITU-T G.711 A-law companded bytes.",
         "details": "",
         "params": [
@@ -5085,7 +5085,7 @@ export const REFERENCE_MODULES = [
         "name": "aLawDecode",
         "owner": "",
         "signature": "func aLawDecode(data: Bytes, sr: int = 8000, channels: int = 1, offset: int = 0, length: int = -1) -> AudioBuffer",
-        "line": 690,
+        "line": 687,
         "summary": "Decode raw 8-bit ITU-T G.711 A-law bytes into an AudioBuffer.",
         "details": "",
         "params": [
@@ -5120,7 +5120,7 @@ export const REFERENCE_MODULES = [
         "name": "wavEncodeMuLaw",
         "owner": "",
         "signature": "func wavEncodeMuLaw(buf: AudioBuffer) -> Bytes",
-        "line": 723,
+        "line": 720,
         "summary": "Encode an AudioBuffer into a RIFF WAVE container using 8-bit G.711 mu-law (format 7).",
         "details": "",
         "params": [
@@ -5139,7 +5139,7 @@ export const REFERENCE_MODULES = [
         "name": "wavEncodeALaw",
         "owner": "",
         "signature": "func wavEncodeALaw(buf: AudioBuffer) -> Bytes",
-        "line": 748,
+        "line": 745,
         "summary": "Encode an AudioBuffer into a RIFF WAVE container using 8-bit G.711 A-law (format 6).",
         "details": "",
         "params": [
@@ -9981,7 +9981,7 @@ export const REFERENCE_MODULES = [
         "name": "tempo",
         "owner": "",
         "signature": "func tempo(buf: AudioBuffer, nFft: int = 1024, hopSize: int = 256, minBpm: float = 60.0, maxBpm: float = 180.0) -> float",
-        "line": 311,
+        "line": 302,
         "summary": "Estimate global musical tempo in BPM via onset-strength autocorrelation with Gaussian tempo prior.",
         "details": "",
         "params": [
@@ -10016,7 +10016,7 @@ export const REFERENCE_MODULES = [
         "name": "beatTrack",
         "owner": "",
         "signature": "func beatTrack(buf: AudioBuffer, nFft: int = 1024, hopSize: int = 256, minBpm: float = 60.0, maxBpm: float = 180.0) -> BeatResult",
-        "line": 347,
+        "line": 338,
         "summary": "Estimate tempo and track beat locations using Ellis dynamic programming over onset strength.",
         "details": "",
         "params": [
@@ -10051,7 +10051,7 @@ export const REFERENCE_MODULES = [
         "name": "medianFloat",
         "owner": "",
         "signature": "func medianFloat(vals: List<float>) -> float",
-        "line": 404,
+        "line": 395,
         "summary": "Compute the median value of a small float list via insertion sort.",
         "details": "",
         "params": [
@@ -10070,7 +10070,7 @@ export const REFERENCE_MODULES = [
         "name": "hpss",
         "owner": "",
         "signature": "func hpss(buf: AudioBuffer, nFft: int = 1024, hopSize: int = 256, kernelSize: int = 17, power: float = 2.0) -> HpssResult",
-        "line": 427,
+        "line": 410,
         "summary": "Separate an AudioBuffer into harmonic (sustained) and percussive (transient) components via FitzGerald median-filter HPSS.",
         "details": "",
         "params": [
@@ -10105,7 +10105,7 @@ export const REFERENCE_MODULES = [
         "name": "timeStretch",
         "owner": "",
         "signature": "func timeStretch(buf: AudioBuffer, rate: float, nFft: int = 1024, hopSize: int = 256) -> AudioBuffer",
-        "line": 492,
+        "line": 475,
         "summary": "Time-stretch an AudioBuffer without changing pitch using a phase vocoder.",
         "details": "Rate > 1.0 speeds up playback (shorter duration); rate < 1.0 slows down playback (longer duration).",
         "params": [
@@ -10136,7 +10136,7 @@ export const REFERENCE_MODULES = [
         "name": "pitchShift",
         "owner": "",
         "signature": "func pitchShift(buf: AudioBuffer, semitones: float, nFft: int = 1024, hopSize: int = 256) -> AudioBuffer",
-        "line": 547,
+        "line": 530,
         "summary": "Pitch-shift an AudioBuffer by semitones while preserving original duration using phase vocoder + resampling.",
         "details": "",
         "params": [
@@ -10167,7 +10167,7 @@ export const REFERENCE_MODULES = [
         "name": "yin",
         "owner": "",
         "signature": "func yin(buf: AudioBuffer, frameLen: int = 2048, hopSize: int = 512, minHz: float = 60.0, maxHz: float = 1000.0, threshold: float = 0.15) -> PitchTrack",
-        "line": 578,
+        "line": 561,
         "summary": "Track frame-by-frame fundamental frequency (F0) across an AudioBuffer using the YIN estimator.",
         "details": "",
         "params": [
@@ -10206,7 +10206,7 @@ export const REFERENCE_MODULES = [
         "name": "pyin",
         "owner": "",
         "signature": "func pyin(buf: AudioBuffer, frameLen: int = 2048, hopSize: int = 512, minHz: float = 60.0, maxHz: float = 1000.0) -> PitchTrack",
-        "line": 612,
+        "line": 595,
         "summary": "Probabilistic YIN (pYIN) pitch tracker evaluating multi-threshold voicing probabilities and median contour smoothing.",
         "details": "",
         "params": [

@@ -1,7 +1,7 @@
 # up.audio: Music Information Retrieval (MIR), Constant-Q, Chroma, HPSS, Phase Vocoder, Beat Tracking, YIN/pYIN, and VAD
 
 import math
-import AudioBuffer, AUDIO_PI, AUDIO_TAU, clampF, linearToDb from buffer
+import AudioBuffer, AUDIO_TAU, clampF, linearToDb from buffer
 import windowHann from dsp.window
 import Spectrogram, stft, istft from dsp.stft
 import onsetStrength, detectOnsets, pitchEstimateYin, zeroCrossingRate from dsp.features
@@ -260,17 +260,8 @@ func spectralContrast(buf: AudioBuffer, nFft: int = 1024, hopSize: int = 256, nB
             for b in range(lo, min(hi, sp.bins)) {
                 vals.push(sp.mag[base + b])
             }
-            # Simple insertion sort on small band slice
+            vals.sort()
             nv = len(vals)
-            for i in range(1, nv) {
-                key = vals[i]
-                j = i - 1
-                while j >= 0 && vals[j] > key {
-                    vals[j + 1] = vals[j]
-                    j -= 1
-                }
-                vals[j + 1] = key
-            }
             if nv > 0 {
                 q = max(1, nv / 5)
                 vMean = 0.0
@@ -404,15 +395,7 @@ func beatTrack(buf: AudioBuffer, nFft: int = 1024, hopSize: int = 256, minBpm: f
 func medianFloat(vals: List<float>) -> float {
     n = len(vals)
     if n == 0 { return 0.0 }
-    for i in range(1, n) {
-        key = vals[i]
-        j = i - 1
-        while j >= 0 && vals[j] > key {
-            vals[j + 1] = vals[j]
-            j -= 1
-        }
-        vals[j + 1] = key
-    }
+    vals.sort()
     return vals[n / 2]
 }
 
@@ -523,7 +506,7 @@ func timeStretch(buf: AudioBuffer, rate: float, nFft: int = 1024, hopSize: int =
             expStep = omegaStep * float(b)
             dp = p1 - p0 - expStep
             # Wrap dp into [-pi, pi]
-            dp = dp - AUDIO_TAU * math.floor((dp + AUDIO_PI) / AUDIO_TAU)
+            dp = dp - AUDIO_TAU * math.floor((dp + math.pi()) / AUDIO_TAU)
             if of > 0 {
                 phaseAcc[b] += expStep + dp
             }

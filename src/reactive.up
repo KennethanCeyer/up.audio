@@ -1,7 +1,7 @@
 # up.audio: Reactive watched DSP parameters (watch / .stream() / .subscribe()), zipper-free smoothing, and live AudioMeter streams
 
 import math
-import AudioBuffer, AUDIO_PI, AUDIO_TAU, dbToLinear, linearToDb, clampF from buffer
+import AudioBuffer, AUDIO_TAU, dbToLinear, linearToDb, clampF from buffer
 import SvfFilter from filter_eq
 import bs1770Stage1Coeffs, bs1770Stage2Coeffs, measureTruePeakLinear from dsp.loudness
 
@@ -383,7 +383,7 @@ class AudioMeter {
                 if effCh >= 6 && c == 3 { gW = 0.0 }
                 if effCh >= 6 && (c == 4 || c == 5) { gW = 1.41 }
                 x = samples[base + c]
-                if x != x { x = 0.0 }
+                if math.isNaN(x) { x = 0.0 }
                 y1 = b10 * x + this.z1a[c]
                 this.z1a[c] = b11 * x - a11 * y1 + this.z2a[c]
                 this.z2a[c] = b12 * x - a12 * y1

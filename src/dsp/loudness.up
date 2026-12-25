@@ -1,7 +1,7 @@
 # up.audio: ITU-R BS.1770-4 / EBU R128 loudness metering, 4x true-peak detection, LUFS normalization, SNR, and THD/THD+N
 
 import math
-import AudioBuffer, AUDIO_PI, AUDIO_TAU, clampF, clampI, dbToLinear, linearToDb from buffer
+import AudioBuffer, AUDIO_TAU, clampF, clampI, dbToLinear, linearToDb from buffer
 import besselI0 from dsp.window
 
 ## ITU-R BS.1770-4 / EBU R128 loudness and true-peak measurement report.
@@ -43,7 +43,7 @@ func bs1770Stage1Coeffs(sr: int) -> List<float> {
     f0 = 1681.974450955533
     gDb = 3.999843853973347
     q = 0.7071752369554196
-    k = math.tan(AUDIO_PI * f0 / float(safeSr))
+    k = math.tan(math.pi() * f0 / float(safeSr))
     vh = pow(10.0, gDb / 20.0)
     vb = pow(vh, 0.4996667741545416)
     a0 = 1.0 + k / q + k * k
@@ -66,7 +66,7 @@ func bs1770Stage2Coeffs(sr: int) -> List<float> {
     safeSr = max(4000, sr)
     f0 = 38.13547087602444
     q = 0.5003270373238773
-    k = math.tan(AUDIO_PI * f0 / float(safeSr))
+    k = math.tan(math.pi() * f0 / float(safeSr))
     a0 = 1.0 + k / q + k * k
     b0 = 1.0 / a0
     b1 = -2.0 / a0
@@ -91,7 +91,7 @@ func buildTruePeakKernels() -> List<List<float>> {
         for t in range(12) {
             d = float(t - 5) - frac
             sinc = 1.0
-            if abs(d) > 1e-9 { sinc = math.sin(AUDIO_PI * d) / (AUDIO_PI * d) }
+            if abs(d) > 1e-9 { sinc = math.sin(math.pi() * d) / (math.pi() * d) }
             r = d / 6.0
             arg = 1.0 - r * r
             win = 0.0
@@ -162,7 +162,7 @@ func bs1770PrefixEnergy(buf: AudioBuffer) -> List<float> {
         z1b = 0.0; z2b = 0.0
         for f in range(frames) {
             x = buf.samples[f * ch + c]
-            if x != x { x = 0.0 }
+            if math.isNaN(x) { x = 0.0 }
             y1 = b10 * x + z1a
             z1a = b11 * x - a11 * y1 + z2a
             z2a = b12 * x - a12 * y1

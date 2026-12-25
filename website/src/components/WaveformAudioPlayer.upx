@@ -201,7 +201,8 @@ export func WaveformAudioPlayer({ demo, activeId, onActivate, compact }) {
         }
 
         const bins = new Uint8Array(64)
-        const tick = () => {
+        let tick = null
+        tick = () => {
             const ctx = getAudioContext()
             const buf = bufferRef.current
             if ctx && buf && !scrubbingRef.current {

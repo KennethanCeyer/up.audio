@@ -16,7 +16,7 @@ func midiToFreq(note: float) -> float {
 ## @param hz Frequency in Hz (must be positive).
 ## @return MIDI note number (440.0 Hz maps to 69.0).
 func freqToMidi(hz: float) -> float {
-    if hz <= 0.0 || hz != hz { return 0.0 }
+    if hz <= 0.0 || math.isNaN(hz) { return 0.0 }
     return 69.0 + 12.0 * math.log2(hz / 440.0)
 }
 
@@ -26,7 +26,7 @@ func freqToMidi(hz: float) -> float {
 ## @param dt Phase increment per sample (frequency / sampleRate).
 ## @return Correction term to subtract from or add to naive waveform transitions.
 func polyBlep(t: float, dt: float) -> float {
-    if dt <= 0.0 || dt >= 0.5 || dt != dt || t != t { return 0.0 }
+    if dt <= 0.0 || dt >= 0.5 || math.isNaN(dt) || math.isNaN(t) { return 0.0 }
     if t < dt {
         u = t / dt
         return u + u - u * u - 1.0

@@ -25,9 +25,7 @@ func clampF(x: float, lo: float, hi: float) -> float {
 ## @param hi Upper bound.
 ## @return Integer clamped to [lo, hi].
 func clampI(x: int, lo: int, hi: int) -> int {
-    if x < lo { return lo }
-    if x > hi { return hi }
-    return x
+    return clamp(x, lo, hi)
 }
 
 ## Convert a decibel value to a linear amplitude multiplier.
@@ -211,7 +209,7 @@ class AudioBuffer {
     func toStereo(pan: float = 0.0) -> AudioBuffer {
         if this.frames <= 0 { return AudioBuffer(0, 2, this.sampleRate, List<float>()) }
         p = clampF(pan, -1.0, 1.0)
-        ang = (p + 1.0) * 0.25 * AUDIO_PI
+        ang = (p + 1.0) * 0.25 * math.pi()
         gl = math.cos(ang)
         gr = math.sin(ang)
         mono = this.toMono()
@@ -494,7 +492,7 @@ class AudioBuffer {
                     x = d * cutoff
                     sinc = 1.0
                     if abs(x) > 1e-9 {
-                        sinc = math.sin(AUDIO_PI * x) / (AUDIO_PI * x)
+                        sinc = math.sin(math.pi() * x) / (math.pi() * x)
                     }
                     winArg = (d + float(hw)) / float(2 * hw)
                     if winArg < 0.0 || winArg > 1.0 { continue }

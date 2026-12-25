@@ -1,7 +1,7 @@
 # up.audio: Window functions and modified Bessel I0 helper for spectral analysis and FIR/resampler design
 
 import math
-import AUDIO_PI, AUDIO_TAU from buffer
+import AUDIO_TAU from buffer
 
 ## Evaluate the modified Bessel function of the first kind of order zero I0(x).
 ##

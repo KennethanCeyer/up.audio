@@ -178,13 +178,15 @@ func vorbisCommentEncode(meta: AudioMetadata, vendor: str = "up.audio 0.1.0") ->
     for i in range(len(meta.customKeys)) {
         entries.push(meta.customKeys[i] + "=" + meta.customVals[i])
     }
-    buf = List<int>()
-    pushVorbisStr(buf, vendor)
-    pushU32Le(buf, len(entries))
-    for i in range(len(entries)) { pushVorbisStr(buf, entries[i]) }
-    out = bytes.alloc(len(buf))
-    for i in range(len(buf)) { _ = out.set(i, buf[i]) }
-    return out
+    out = bytes.buf(64)
+    vBytes = bytes.fromStr(vendor)
+    _ = out.pushU32Le(vBytes.len()).pushBytes(vBytes)
+    _ = out.pushU32Le(len(entries))
+    for i in range(len(entries)) {
+        eb = bytes.fromStr(entries[i])
+        _ = out.pushU32Le(eb.len()).pushBytes(eb)
+    }
+    return out.toBytes()
 }
 
 ## Convert an ASCII string to uppercase for case-insensitive tag key comparison.
@@ -196,7 +198,7 @@ func asciiUpper(s: str) -> str {
     out = bytes.alloc(raw.len())
     for i in range(raw.len()) {
         b = raw.get(i)
-        if b >= 97 && b <= 122 { b -= 32 }
+        if b >= b'a' && b <= b'z' { b -= 32 }
         _ = out.set(i, b)
     }
     return out.toStr()
@@ -304,7 +306,7 @@ func id3v2Encode(meta: AudioMetadata) -> Bytes {
         frames.push((fSize >> 7) & 127); frames.push(fSize & 127)
         frames.push(0); frames.push(0)
         frames.push(3) # UTF-8
-        frames.push(101); frames.push(110); frames.push(103) # "eng"
+        frames.push(b'e'); frames.push(b'n'); frames.push(b'g') # "eng"
         frames.push(0) # empty short description
         for i in range(cB.len()) { frames.push(cB.get(i)) }
     }
@@ -324,15 +326,15 @@ func id3v2Encode(meta: AudioMetadata) -> Bytes {
     }
 
     bodyLen = len(frames)
-    out = bytes.alloc(10 + bodyLen)
-    _ = out.set(0, 73); _ = out.set(1, 68); _ = out.set(2, 51) # "ID3"
-    _ = out.set(3, 4); _ = out.set(4, 0); _ = out.set(5, 0)    # v2.4.0, flags=0
-    _ = out.set(6, (bodyLen >> 21) & 127)
-    _ = out.set(7, (bodyLen >> 14) & 127)
-    _ = out.set(8, (bodyLen >> 7) & 127)
-    _ = out.set(9, bodyLen & 127)
-    for i in range(bodyLen) { _ = out.set(10 + i, frames[i]) }
-    return out
+    out = bytes.buf(10 + bodyLen)
+    _ = out.push(b'I').push(b'D').push(b'3') # "ID3"
+    _ = out.push(4).push(0).push(0)          # v2.4.0, flags=0
+    _ = out.push((bodyLen >> 21) & 127)
+    _ = out.push((bodyLen >> 14) & 127)
+    _ = out.push((bodyLen >> 7) & 127)
+    _ = out.push(bodyLen & 127)
+    for i in range(bodyLen) { _ = out.push(frames[i]) }
+    return out.toBytes()
 }
 
 ## Return the total byte length of a leading ID3v2 tag if present at offset 0, or 0 otherwise.
@@ -341,7 +343,7 @@ func id3v2Encode(meta: AudioMetadata) -> Bytes {
 ## @return Total byte size of leading ID3v2 header + body, or 0 if no ID3v2 header is present.
 func id3v2SkipOffset(data: Bytes) -> int {
     if data.len() < 10 { return 0 }
-    if data.get(0) != 73 || data.get(1) != 68 || data.get(2) != 51 { return 0 }
+    if data.get(0) != b'I' || data.get(1) != b'D' || data.get(2) != b'3' { return 0 }
     sz = ((data.get(6) & 127) << 21) | ((data.get(7) & 127) << 14) | ((data.get(8) & 127) << 7) | (data.get(9) & 127)
     return min(data.len(), 10 + sz)
 }

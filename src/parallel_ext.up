@@ -2,7 +2,7 @@
 
 import c
 import math
-import AudioBuffer, AUDIO_PI, AUDIO_TAU from buffer
+import AudioBuffer, AUDIO_TAU from buffer
 import Spectrogram from dsp.stft
 import floatsToCmem, ptrToFloats, chunkOffsetStream, stftParallel, istftParallel from parallel
 

@@ -1,7 +1,7 @@
 # up.audio: Lazy block-fused DSP pipelines (DspChain) and modular node-based AudioGraph
 
 import math
-import AudioBuffer, audioNew, AUDIO_PI, AUDIO_TAU, dbToLinear, linearToDb, clampF from buffer
+import AudioBuffer, audioNew, AUDIO_TAU, dbToLinear, linearToDb, clampF from buffer
 import BiquadFilter, biquadLowpass, biquadHighpass, biquadBandpass, biquadNotch, biquadPeaking, biquadLowShelf, biquadHighShelf from filter
 import SosSection from filter_eq
 
@@ -226,7 +226,7 @@ class DspChain {
             g = st.p0
             for i in range(curLen * outCh) { blk[i] = blk[i] * g }
         } else if kind == 2 {
-            ang = (st.p0 + 1.0) * 0.25 * AUDIO_PI
+            ang = (st.p0 + 1.0) * 0.25 * math.pi()
             gL = math.cos(ang); gR = math.sin(ang)
             for f in range(curLen) {
                 blk[f * outCh] = blk[f * outCh] * gL

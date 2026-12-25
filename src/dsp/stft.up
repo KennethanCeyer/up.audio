@@ -1,7 +1,7 @@
 # up.audio: Radix-2 FFT/IFFT, complex STFT, COLA-verified ISTFT, Griffin-Lim, and streaming overlap-add
 
 import math
-import AudioBuffer, AUDIO_PI, AUDIO_TAU from buffer
+import AudioBuffer, AUDIO_TAU from buffer
 import RfftPlan from rfft
 import AudioRingBuffer from ringbuffer
 import windowHann from dsp.window

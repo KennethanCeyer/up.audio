@@ -1,7 +1,7 @@
 # up.audio: Scientific IIR/FIR filter design (Butterworth, Chebyshev1/2, Bessel, Elliptic), SOS/zero-phase filtering, Hilbert analytic signal, and FFT convolution
 
 import math
-import AudioBuffer, AUDIO_PI, AUDIO_TAU, clampF from buffer
+import AudioBuffer, AUDIO_TAU, clampF from buffer
 import applyFir from filter
 import SosSection, SosFilter from filter_eq
 import besselI0 from dsp.window
@@ -167,7 +167,7 @@ func pushPrototypeSection(pr: float, pi: float, hasZero: bool, wz: float, ftype:
 ## @return Reference digital radian frequency in [0, pi].
 func passbandRefOmega(ftype: str, fc1: float, fc2: float, sr: int) -> float {
     if ftype == "lowpass" || ftype == "bandstop" { return 0.0 }
-    if ftype == "highpass" { return AUDIO_PI }
+    if ftype == "highpass" { return math.pi() }
     fMid = math.sqrt(max(1.0, fc1 * max(fc1 + 1.0, fc2)))
     return AUDIO_TAU * clampF(fMid, 1.0, float(sr) * 0.49) / float(sr)
 }
@@ -185,12 +185,12 @@ func butterworth(order: int, cutoffHz: float, sr: int = 48000, ftype: str = "low
     srf = float(max(1, sr))
     fc1 = clampF(cutoffHz, 1.0, srf * 0.49)
     fc2 = clampF(highHz, fc1 + 1.0, srf * 0.495)
-    w1 = 2.0 * math.tan(AUDIO_PI * fc1 / srf)
-    w2 = 2.0 * math.tan(AUDIO_PI * fc2 / srf)
+    w1 = 2.0 * math.tan(math.pi() * fc1 / srf)
+    w2 = 2.0 * math.tan(math.pi() * fc2 / srf)
     out = List<SosSection>()
     pairs = n / 2
     for k in range(pairs) {
-        theta = AUDIO_PI * (2.0 * float(k) + 1.0 + float(n)) / (2.0 * float(n))
+        theta = math.pi() * (2.0 * float(k) + 1.0 + float(n)) / (2.0 * float(n))
         pushPrototypeSection(math.cos(theta), math.sin(theta), false, 0.0, ftype, w1, w2, out)
     }
     if (n & 1) == 1 {
@@ -219,12 +219,12 @@ func chebyshev1(order: int, rippleDb: float, cutoffHz: float, sr: int = 48000, f
     srf = float(max(1, sr))
     fc1 = clampF(cutoffHz, 1.0, srf * 0.49)
     fc2 = clampF(highHz, fc1 + 1.0, srf * 0.495)
-    w1 = 2.0 * math.tan(AUDIO_PI * fc1 / srf)
-    w2 = 2.0 * math.tan(AUDIO_PI * fc2 / srf)
+    w1 = 2.0 * math.tan(math.pi() * fc1 / srf)
+    w2 = 2.0 * math.tan(math.pi() * fc2 / srf)
     out = List<SosSection>()
     pairs = n / 2
     for k in range(pairs) {
-        phi = AUDIO_PI * (2.0 * float(k) + 1.0) / (2.0 * float(n))
+        phi = math.pi() * (2.0 * float(k) + 1.0) / (2.0 * float(n))
         pushPrototypeSection(-sh * math.sin(phi), ch * math.cos(phi), false, 0.0, ftype, w1, w2, out)
     }
     if (n & 1) == 1 {
@@ -257,12 +257,12 @@ func chebyshev2(order: int, stopAttenDb: float, cutoffHz: float, sr: int = 48000
     srf = float(max(1, sr))
     fc1 = clampF(cutoffHz, 1.0, srf * 0.49)
     fc2 = clampF(highHz, fc1 + 1.0, srf * 0.495)
-    w1 = 2.0 * math.tan(AUDIO_PI * fc1 / srf)
-    w2 = 2.0 * math.tan(AUDIO_PI * fc2 / srf)
+    w1 = 2.0 * math.tan(math.pi() * fc1 / srf)
+    w2 = 2.0 * math.tan(math.pi() * fc2 / srf)
     out = List<SosSection>()
     pairs = n / 2
     for k in range(pairs) {
-        phi = AUDIO_PI * (2.0 * float(k) + 1.0) / (2.0 * float(n))
+        phi = math.pi() * (2.0 * float(k) + 1.0) / (2.0 * float(n))
         # Invert Chebyshev I pole
         cr = -sh * math.sin(phi)
         ci = ch * math.cos(phi)
@@ -293,8 +293,8 @@ func bessel(order: int, cutoffHz: float, sr: int = 48000, ftype: str = "lowpass"
     srf = float(max(1, sr))
     fc1 = clampF(cutoffHz, 1.0, srf * 0.49)
     fc2 = clampF(highHz, fc1 + 1.0, srf * 0.495)
-    w1 = 2.0 * math.tan(AUDIO_PI * fc1 / srf)
-    w2 = 2.0 * math.tan(AUDIO_PI * fc2 / srf)
+    w1 = 2.0 * math.tan(math.pi() * fc1 / srf)
+    w2 = 2.0 * math.tan(math.pi() * fc2 / srf)
     out = List<SosSection>()
     if n == 1 {
         pushPrototypeSection(-1.0, 0.0, false, 0.0, ftype, w1, w2, out)
@@ -346,12 +346,12 @@ func elliptic(order: int, rippleDb: float, stopAttenDb: float, cutoffHz: float, 
     srf = float(max(1, sr))
     fc1 = clampF(cutoffHz, 1.0, srf * 0.49)
     fc2 = clampF(highHz, fc1 + 1.0, srf * 0.495)
-    w1 = 2.0 * math.tan(AUDIO_PI * fc1 / srf)
-    w2 = 2.0 * math.tan(AUDIO_PI * fc2 / srf)
+    w1 = 2.0 * math.tan(math.pi() * fc1 / srf)
+    w2 = 2.0 * math.tan(math.pi() * fc2 / srf)
     out = List<SosSection>()
     pairs = n / 2
     for k in range(pairs) {
-        phi = AUDIO_PI * (2.0 * float(k) + 1.0) / (2.0 * float(n))
+        phi = math.pi() * (2.0 * float(k) + 1.0) / (2.0 * float(n))
         pr = -sh * math.sin(phi)
         pi = ch * math.cos(phi)
         wz = ws / max(0.05, abs(math.cos(phi)))
@@ -494,9 +494,9 @@ func firwin(taps: int, cutoffHz: float, sr: int = 48000, window: str = "hann", p
         v = 0.0
         if fc2 > 0.0 {
             s1 = 2.0 * fc1
-            if abs(n) > 1e-12 { s1 = math.sin(AUDIO_TAU * fc1 * n) / (AUDIO_PI * n) }
+            if abs(n) > 1e-12 { s1 = math.sin(AUDIO_TAU * fc1 * n) / (math.pi() * n) }
             s2 = 2.0 * fc2
-            if abs(n) > 1e-12 { s2 = math.sin(AUDIO_TAU * fc2 * n) / (AUDIO_PI * n) }
+            if abs(n) > 1e-12 { s2 = math.sin(AUDIO_TAU * fc2 * n) / (math.pi() * n) }
             if passZero {
                 # Bandstop: delta - (lp2 - lp1)
                 d = 0.0
@@ -508,7 +508,7 @@ func firwin(taps: int, cutoffHz: float, sr: int = 48000, window: str = "hann", p
             }
         } else {
             lp = 2.0 * fc1
-            if abs(n) > 1e-12 { lp = math.sin(AUDIO_TAU * fc1 * n) / (AUDIO_PI * n) }
+            if abs(n) > 1e-12 { lp = math.sin(AUDIO_TAU * fc1 * n) / (math.pi() * n) }
             if passZero {
                 v = lp
             } else {
@@ -596,8 +596,8 @@ class AnalyticSignal {
         for i in range(1, n) {
             cur = math.atan2(this.imag[i], this.real[i])
             diff = cur - prev
-            if diff > AUDIO_PI { offset -= AUDIO_TAU }
-            else if diff < -AUDIO_PI { offset += AUDIO_TAU }
+            if diff > math.pi() { offset -= AUDIO_TAU }
+            else if diff < -math.pi() { offset += AUDIO_TAU }
             ph[i] = cur + offset
             prev = cur
         }

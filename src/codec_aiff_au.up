@@ -46,7 +46,7 @@ func readIeee80Sr(b: Bytes, off: int) -> int {
     e = exp - 16383 - 31
     if e < -60 || e > 20 { return 0 }
     val = float(mantHi) * pow(2.0, float(e))
-    if val != val || val < 1.0 || val > 768000.0 { return 0 }
+    if math.isNaN(val) || val < 1.0 || val > 768000.0 { return 0 }
     return int(round(val))
 }
 

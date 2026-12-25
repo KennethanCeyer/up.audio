@@ -1,7 +1,7 @@
 # up.audio: Advanced studio dynamics (Compressor with sidechain/lookahead, MultibandCompressor, True-Peak Limiter, NoiseGate, DeEsser), Phaser, M/S StereoWidener, TubeSaturation, FdnReverb, and ConvolutionReverb
 
 import math
-import AudioBuffer, audioNew, AUDIO_PI, AUDIO_TAU, dbToLinear, linearToDb, clampF from buffer
+import AudioBuffer, audioNew, AUDIO_TAU, dbToLinear, linearToDb, clampF from buffer
 import biquadLowpass, biquadHighpass, biquadBandpass from filter
 import PartitionedConvolver, fftConvolve from convolution
 import fxDelay, fxReverb, fxChorus, fxFlanger, fxCompressor, fxLimiter, fxSoftLimiter, fxDistortion, fxBitcrush from fx
@@ -363,13 +363,13 @@ func fxPhaser(buf: AudioBuffer, rateHz: float = 0.5, minHz: float = 300.0, maxHz
     for c in range(ch) {
         zm = listFill(nStages, 0.0)
         fbSample = 0.0
-        phaseOff = float(c) * 0.5 * AUDIO_PI
+        phaseOff = float(c) * 0.5 * math.pi()
         for f in range(frames) {
             idx = f * ch + c
             x = buf.samples[idx]
             lfo = 0.5 * (1.0 + math.sin(AUDIO_TAU * rateHz * float(f) / sr + phaseOff))
             fc = minHz + lfo * (maxHz - minHz)
-            w = math.tan(AUDIO_PI * clampF(fc, 20.0, sr * 0.45) / sr)
+            w = math.tan(math.pi() * clampF(fc, 20.0, sr * 0.45) / sr)
             apCoeff = (w - 1.0) / (w + 1.0)
             y = x + fbSample * fb
             for s in range(nStages) {
@@ -600,7 +600,7 @@ func fxTremolo(buf: AudioBuffer, rateHz: float = 5.0, depth: float = 0.6, stereo
     out = listFill(frames * ch, 0.0)
     d = clampF(depth, 0.0, 1.0)
     inc = AUDIO_TAU * max(0.05, rateHz) / float(max(1, buf.sampleRate))
-    phaseSpread = stereoPhaseDeg * AUDIO_PI / 180.0
+    phaseSpread = stereoPhaseDeg * math.pi() / 180.0
     inS = buf.samples
     for c in range(ch) {
         ph = float(c) * phaseSpread
@@ -677,7 +677,7 @@ func fxAutoWah(buf: AudioBuffer, minHz: float = 350.0, maxHz: float = 2800.0, q:
             else { env = rel * env + (1.0 - rel) * ax }
             sweep = clampF(env * sensitivity, 0.0, 1.0)
             fc = loHz + (hiHz - loHz) * sweep
-            g = math.tan(AUDIO_PI * fc / sr)
+            g = math.tan(math.pi() * fc / sr)
             a1 = 1.0 / (1.0 + g * (g + kDamp))
             a2 = g * a1
             a3 = g * a2

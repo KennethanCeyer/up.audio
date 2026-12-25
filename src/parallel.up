@@ -3,7 +3,7 @@
 import c
 import math
 import pipe
-import AudioBuffer, audioNew, AUDIO_PI, AUDIO_TAU, clampF from buffer
+import AudioBuffer, audioNew, AUDIO_TAU, clampF from buffer
 import windowHann from dsp.window
 import Spectrogram, stft, istft from dsp.stft
 import melSpectrogram, mfcc, pitchEstimateYin from dsp.features
@@ -487,8 +487,8 @@ class AudioFlowPool {
             _ = pipe.recv(outP)
             completed += 1
         }
-        _ = pipe.close(inP)
-        _ = pipe.close(outP)
+        _ = pipe.close(inP); pipe.free(inP)
+        _ = pipe.close(outP); pipe.free(outP)
         return completed
     }
 
@@ -588,7 +588,7 @@ class AudioFlowGroup {
 
         for i in range(nStems) {
             st = this.stems[i]
-            ang = (this.pans[i] + 1.0) * 0.25 * AUDIO_PI
+            ang = (this.pans[i] + 1.0) * 0.25 * math.pi()
             gL = this.gains[i] * math.cos(ang)
             gR = this.gains[i] * math.sin(ang)
             srcMem = floatsToCmem(st.samples)
@@ -665,8 +665,8 @@ func streamProcessFile(inputPath: str, outputPath: str, blockSize: int = 512, ga
     }
     _ = pipe.send(inP, -1)
     _ = down w
-    _ = pipe.close(inP)
-    _ = pipe.close(outP)
+    _ = pipe.close(inP); pipe.free(inP)
+    _ = pipe.close(outP); pipe.free(outP)
     _ = writer.close()
     return totalOut
 }

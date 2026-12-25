@@ -1,7 +1,7 @@
 # up.audio: Second-order section cascades (SosSection, SosFilter), Cytomic TPT SvfFilter, multi-band ParametricEq with frequency/phase response, and fluent filter receivers
 
 import math
-import AudioBuffer, AUDIO_PI, AUDIO_TAU, clampF from buffer
+import AudioBuffer, AUDIO_TAU, clampF from buffer
 import BiquadFilter, biquadLowpass, biquadHighpass, biquadBandpass, biquadNotch, biquadPeaking, biquadLowShelf, biquadHighShelf, eqThreeBand, moogLadderLowpass, dcBlock, preEmphasis, deEmphasis from filter
 
 
@@ -97,14 +97,14 @@ class SosFilter {
     ## @return Filtered output sample.
     func processSample(x: float) -> float {
         y = x
-        if y != y || abs(y) > 1e6 { y = 0.0 }
+        if math.isNaN(y) || abs(y) > 1e6 { y = 0.0 }
         n = len(this.sections)
         for i in range(n) {
             s = this.sections[i]
             out = s.b0 * y + this.z1[i]
             z1n = s.b1 * y - s.a1 * out + this.z2[i]
             z2n = s.b2 * y - s.a2 * out
-            if out != out || abs(out) > 1e6 {
+            if math.isNaN(out) || abs(out) > 1e6 {
                 out = 0.0
                 z1n = 0.0
                 z2n = 0.0
@@ -185,14 +185,14 @@ class SvfFilter {
         maxFc = max(1e-3, sr * 0.49)
         minFc = min(5.0, maxFc * 0.5)
         rawCut = cutoffHz
-        if rawCut != rawCut { rawCut = min(1000.0, maxFc) }
+        if math.isNaN(rawCut) { rawCut = min(1000.0, maxFc) }
         rawQ = q
-        if rawQ != rawQ { rawQ = 0.70710678 }
+        if math.isNaN(rawQ) { rawQ = 0.70710678 }
         fc = clampF(rawCut, max(1e-3, minFc), maxFc)
         qv = clampF(rawQ, 0.05, 100.0)
         this.cutoffHz = fc
         this.q = qv
-        g = math.tan(AUDIO_PI * fc / sr)
+        g = math.tan(math.pi() * fc / sr)
         k = 1.0 / qv
         this.g = g
         this.k = k
@@ -215,13 +215,13 @@ class SvfFilter {
     ## @return Filtered output sample for the active mode.
     func processSample(v0: float) -> float {
         x0 = v0
-        if x0 != x0 || abs(x0) > 1e6 { x0 = 0.0 }
+        if math.isNaN(x0) || abs(x0) > 1e6 { x0 = 0.0 }
         v3 = x0 - this.ic2eq
         v1 = this.a1 * this.ic1eq + this.a2 * v3
         v2 = this.ic2eq + this.a2 * this.ic1eq + this.a3 * v3
         n1 = 2.0 * v1 - this.ic1eq
         n2 = 2.0 * v2 - this.ic2eq
-        if n1 != n1 || n2 != n2 || abs(n1) > 1e6 || abs(n2) > 1e6 {
+        if math.isNaN(n1) || math.isNaN(n2) || abs(n1) > 1e6 || abs(n2) > 1e6 {
             this.ic1eq = 0.0
             this.ic2eq = 0.0
             return 0.0

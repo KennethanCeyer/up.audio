@@ -1,7 +1,7 @@
 # up.audio: Bandlimited Kaiser-windowed polyphase sinc resampler (SoX VHQ class), decimation, detrend, and correlation
 
 import math
-import AudioBuffer, AUDIO_PI, AUDIO_TAU, clampF, clampI from buffer
+import AudioBuffer, AUDIO_TAU, clampF, clampI from buffer
 import besselI0, kaiserBetaForAtten from dsp.window
 
 ## Precomputed Kaiser-windowed polyphase sinc resampler supporting SoX VHQ (>120 dB stopband) arbitrary-ratio conversion.
@@ -75,7 +75,7 @@ class PolyphaseResampler {
                 x = d * fc
                 sinc = 1.0
                 if abs(x) > 1e-9 {
-                    sinc = math.sin(AUDIO_PI * x) / (AUDIO_PI * x)
+                    sinc = math.sin(math.pi() * x) / (math.pi() * x)
                 }
                 r = d / float(hw)
                 arg = 1.0 - r * r

@@ -1,7 +1,7 @@
 # up.audio: Mel filterbanks, MFCC + deltas, spectral descriptors, onset/pitch analysis, and MelStreamProcessor
 
 import math
-import AudioBuffer, AUDIO_PI, AUDIO_TAU, linearToDb from buffer
+import AudioBuffer, AUDIO_TAU, linearToDb from buffer
 import RfftPlan from rfft
 import AudioRingBuffer from ringbuffer
 import Spectrogram, stft, stftMagnitude, audioFftInPlace from dsp.stft
@@ -224,7 +224,7 @@ func mfcc(buf: AudioBuffer, nFft: int, hopSize: int, nMels: int, nMfcc: int) -> 
         for k in range(nMfcc) {
             acc = 0.0
             for m in range(nMels) {
-                acc += mel.at(fi, m) * math.cos(AUDIO_PI * float(k) * (float(m) + 0.5) / float(nMels))
+                acc += mel.at(fi, m) * math.cos(math.pi() * float(k) * (float(m) + 0.5) / float(nMels))
             }
             row[k] = acc
         }

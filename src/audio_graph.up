@@ -1,7 +1,7 @@
 # up.audio: Modular node-based AudioGraph DAG with topological sorting, Plugin Delay Compensation (PDC), and sample-accurate automation
 
 import math
-import AudioBuffer, audioNew, AUDIO_PI, AUDIO_TAU, dbToLinear, linearToDb, clampF from buffer
+import AudioBuffer, audioNew, AUDIO_TAU, dbToLinear, linearToDb, clampF from buffer
 import BiquadFilter, biquadLowpass, biquadHighpass, biquadBandpass, biquadNotch, biquadPeaking, biquadLowShelf, biquadHighShelf from filter
 import SvfFilter, ParametricEq from filter_eq
 import oscSine, oscSaw, oscSquare, oscTriangle from synth
