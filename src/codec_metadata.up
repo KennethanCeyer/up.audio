@@ -138,27 +138,24 @@ func md5Hex(data: Bytes) -> str {
 
 # ==================== VorbisComment Codec (FLAC & OGG Vorbis) ====================
 
-## Append a 32-bit little-endian integer into a List<int> byte accumulator.
+## Append a 32-bit little-endian integer into a ByteBuf accumulator.
 ##
-## @param dst Destination byte list.
+## @param dst Destination ByteBuf.
 ## @param v Unsigned 32-bit integer value.
 ## @return nil
-func pushU32Le(dst: List<int>, v: int) -> nil {
-    dst.push(v & 255)
-    dst.push((v >> 8) & 255)
-    dst.push((v >> 16) & 255)
-    dst.push((v >> 24) & 255)
+func pushU32Le(dst: ByteBuf, v: int) -> nil {
+    _ = dst.pushU32Le(v)
 }
 
 ## Append a length-prefixed UTF-8 string (32-bit LE length + bytes) for VorbisComment encoding.
 ##
-## @param dst Destination byte list.
+## @param dst Destination ByteBuf.
 ## @param s String payload.
 ## @return nil
-func pushVorbisStr(dst: List<int>, s: str) -> nil {
+func pushVorbisStr(dst: ByteBuf, s: str) -> nil {
     raw = bytes.fromStr(s)
     pushU32Le(dst, raw.len())
-    for i in range(raw.len()) { dst.push(raw.get(i)) }
+    _ = dst.pushBytes(raw)
 }
 
 ## Encode an AudioMetadata record into a standard VorbisComment binary payload (used by FLAC and OGG Vorbis).
@@ -179,12 +176,10 @@ func vorbisCommentEncode(meta: AudioMetadata, vendor: str = "up.audio 0.1.0") ->
         entries.push(meta.customKeys[i] + "=" + meta.customVals[i])
     }
     out = bytes.buf(64)
-    vBytes = bytes.fromStr(vendor)
-    _ = out.pushU32Le(vBytes.len()).pushBytes(vBytes)
-    _ = out.pushU32Le(len(entries))
+    pushVorbisStr(out, vendor)
+    pushU32Le(out, len(entries))
     for i in range(len(entries)) {
-        eb = bytes.fromStr(entries[i])
-        _ = out.pushU32Le(eb.len()).pushBytes(eb)
+        pushVorbisStr(out, entries[i])
     }
     return out.toBytes()
 }
@@ -194,14 +189,7 @@ func vorbisCommentEncode(meta: AudioMetadata, vendor: str = "up.audio 0.1.0") ->
 ## @param s Input string.
 ## @return Uppercased ASCII string.
 func asciiUpper(s: str) -> str {
-    raw = bytes.fromStr(s)
-    out = bytes.alloc(raw.len())
-    for i in range(raw.len()) {
-        b = raw.get(i)
-        if b >= b'a' && b <= b'z' { b -= 32 }
-        _ = out.set(i, b)
-    }
-    return out.toStr()
+    return s.toUpper()
 }
 
 ## Decode a byte subrange [start, end) into a UTF-8 string.
@@ -266,23 +254,22 @@ func vorbisCommentDecode(data: Bytes) -> AudioMetadata {
 
 ## Append one ID3v2.4 UTF-8 text frame (4-byte frame ID + synchsafe size + 2 flag bytes + encoding 3 + text).
 ##
-## @param dst Destination byte accumulator.
+## @param dst Destination ByteBuf accumulator.
 ## @param frameId 4-character ID3v2 frame identifier (e.g. "TIT2", "TPE1").
 ## @param text UTF-8 text value.
 ## @return nil
-func pushId3TextFrame(dst: List<int>, frameId: str, text: str) -> nil {
+func pushId3TextFrame(dst: ByteBuf, frameId: str, text: str) -> nil {
     if len(text) == 0 { return }
-    idB = bytes.fromStr(frameId)
     valB = bytes.fromStr(text)
     fSize = 1 + valB.len()
-    for i in range(4) { dst.push(idB.get(i)) }
-    dst.push((fSize >> 21) & 127)
-    dst.push((fSize >> 14) & 127)
-    dst.push((fSize >> 7) & 127)
-    dst.push(fSize & 127)
-    dst.push(0); dst.push(0)
-    dst.push(3) # UTF-8 encoding
-    for i in range(valB.len()) { dst.push(valB.get(i)) }
+    _ = dst.pushStr(frameId)
+    _ = dst.push((fSize >> 21) & 127)
+    _ = dst.push((fSize >> 14) & 127)
+    _ = dst.push((fSize >> 7) & 127)
+    _ = dst.push(fSize & 127)
+    _ = dst.push(0).push(0)
+    _ = dst.push(3) # UTF-8 encoding
+    _ = dst.pushBytes(valB)
 }
 
 ## Encode an AudioMetadata record into a standard ID3v2.4 tag header + frames block.
@@ -290,7 +277,7 @@ func pushId3TextFrame(dst: List<int>, frameId: str, text: str) -> nil {
 ## @param meta Source AudioMetadata record.
 ## @return Complete ID3v2.4 Bytes block starting with "ID3".
 func id3v2Encode(meta: AudioMetadata) -> Bytes {
-    frames = List<int>()
+    frames = bytes.buf(64)
     pushId3TextFrame(frames, "TIT2", meta.title)
     pushId3TextFrame(frames, "TPE1", meta.artist)
     pushId3TextFrame(frames, "TALB", meta.album)
@@ -300,32 +287,31 @@ func id3v2Encode(meta: AudioMetadata) -> Bytes {
     if len(meta.comment) > 0 {
         cB = bytes.fromStr(meta.comment)
         fSize = 1 + 3 + 1 + cB.len()
-        idB = bytes.fromStr("COMM")
-        for i in range(4) { frames.push(idB.get(i)) }
-        frames.push((fSize >> 21) & 127); frames.push((fSize >> 14) & 127)
-        frames.push((fSize >> 7) & 127); frames.push(fSize & 127)
-        frames.push(0); frames.push(0)
-        frames.push(3) # UTF-8
-        frames.push(b'e'); frames.push(b'n'); frames.push(b'g') # "eng"
-        frames.push(0) # empty short description
-        for i in range(cB.len()) { frames.push(cB.get(i)) }
+        _ = frames.pushStr("COMM")
+        _ = frames.push((fSize >> 21) & 127).push((fSize >> 14) & 127)
+        _ = frames.push((fSize >> 7) & 127).push(fSize & 127)
+        _ = frames.push(0).push(0)
+        _ = frames.push(3) # UTF-8
+        _ = frames.push(b'e').push(b'n').push(b'g') # "eng"
+        _ = frames.push(0) # empty short description
+        _ = frames.pushBytes(cB)
     }
     for i in range(len(meta.customKeys)) {
         kB = bytes.fromStr(meta.customKeys[i])
         vB = bytes.fromStr(meta.customVals[i])
         fSize = 1 + kB.len() + 1 + vB.len()
-        idB = bytes.fromStr("TXXX")
-        for j in range(4) { frames.push(idB.get(j)) }
-        frames.push((fSize >> 21) & 127); frames.push((fSize >> 14) & 127)
-        frames.push((fSize >> 7) & 127); frames.push(fSize & 127)
-        frames.push(0); frames.push(0)
-        frames.push(3)
-        for j in range(kB.len()) { frames.push(kB.get(j)) }
-        frames.push(0)
-        for j in range(vB.len()) { frames.push(vB.get(j)) }
+        _ = frames.pushStr("TXXX")
+        _ = frames.push((fSize >> 21) & 127).push((fSize >> 14) & 127)
+        _ = frames.push((fSize >> 7) & 127).push(fSize & 127)
+        _ = frames.push(0).push(0)
+        _ = frames.push(3)
+        _ = frames.pushBytes(kB)
+        _ = frames.push(0)
+        _ = frames.pushBytes(vB)
     }
 
-    bodyLen = len(frames)
+    bodyBytes = frames.toBytes()
+    bodyLen = bodyBytes.len()
     out = bytes.buf(10 + bodyLen)
     _ = out.push(b'I').push(b'D').push(b'3') # "ID3"
     _ = out.push(4).push(0).push(0)          # v2.4.0, flags=0
@@ -333,7 +319,7 @@ func id3v2Encode(meta: AudioMetadata) -> Bytes {
     _ = out.push((bodyLen >> 14) & 127)
     _ = out.push((bodyLen >> 7) & 127)
     _ = out.push(bodyLen & 127)
-    for i in range(bodyLen) { _ = out.push(frames[i]) }
+    _ = out.pushBytes(bodyBytes)
     return out.toBytes()
 }
 
@@ -460,22 +446,19 @@ func wavBextDecode(body: Bytes) -> BwfMetadata {
 func wavListInfoEncode(meta: AudioMetadata) -> Bytes {
     ids = ["INAM", "IART", "IPRD", "ITRK", "ICRD", "IGNR", "ICMT"]
     vals = [meta.title, meta.artist, meta.album, meta.track, meta.year, meta.genre, meta.comment]
-    buf = List<int>()
-    buf.push(73); buf.push(78); buf.push(70); buf.push(79) # "INFO"
+    buf = bytes.buf(64)
+    _ = buf.pushStr("INFO")
     for i in range(len(ids)) {
         if len(vals[i]) == 0 { continue }
-        idB = bytes.fromStr(ids[i])
         vB = bytes.fromStr(vals[i])
         cLen = vB.len() + 1 # NUL-terminated
-        for j in range(4) { buf.push(idB.get(j)) }
+        _ = buf.pushStr(ids[i])
         pushU32Le(buf, cLen)
-        for j in range(vB.len()) { buf.push(vB.get(j)) }
-        buf.push(0)
-        if (cLen & 1) == 1 { buf.push(0) }
+        _ = buf.pushBytes(vB)
+        _ = buf.push(0)
+        if (cLen & 1) == 1 { _ = buf.push(0) }
     }
-    out = bytes.alloc(len(buf))
-    for i in range(len(buf)) { _ = out.set(i, buf[i]) }
-    return out
+    return buf.toBytes()
 }
 
 ## Decode a RIFF WAV `LIST` chunk body (beginning with `INFO`) into an AudioMetadata record.

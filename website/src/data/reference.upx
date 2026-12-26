@@ -3538,14 +3538,14 @@ export const REFERENCE_MODULES = [
         "kind": "func",
         "name": "pushU32Le",
         "owner": "",
-        "signature": "func pushU32Le(dst: List<int>, v: int) -> nil",
+        "signature": "func pushU32Le(dst: ByteBuf, v: int) -> nil",
         "line": 146,
-        "summary": "Append a 32-bit little-endian integer into a List<int> byte accumulator.",
+        "summary": "Append a 32-bit little-endian integer into a ByteBuf accumulator.",
         "details": "",
         "params": [
           {
             "name": "dst",
-            "desc": "Destination byte list."
+            "desc": "Destination ByteBuf."
           },
           {
             "name": "v",
@@ -3561,14 +3561,14 @@ export const REFERENCE_MODULES = [
         "kind": "func",
         "name": "pushVorbisStr",
         "owner": "",
-        "signature": "func pushVorbisStr(dst: List<int>, s: str) -> nil",
-        "line": 158,
+        "signature": "func pushVorbisStr(dst: ByteBuf, s: str) -> nil",
+        "line": 155,
         "summary": "Append a length-prefixed UTF-8 string (32-bit LE length + bytes) for VorbisComment encoding.",
         "details": "",
         "params": [
           {
             "name": "dst",
-            "desc": "Destination byte list."
+            "desc": "Destination ByteBuf."
           },
           {
             "name": "s",
@@ -3585,7 +3585,7 @@ export const REFERENCE_MODULES = [
         "name": "vorbisCommentEncode",
         "owner": "",
         "signature": "func vorbisCommentEncode(meta: AudioMetadata, vendor: str = \"up.audio 0.1.0\") -> Bytes",
-        "line": 169,
+        "line": 166,
         "summary": "Encode an AudioMetadata record into a standard VorbisComment binary payload (used by FLAC and OGG Vorbis).",
         "details": "",
         "params": [
@@ -3608,7 +3608,7 @@ export const REFERENCE_MODULES = [
         "name": "asciiUpper",
         "owner": "",
         "signature": "func asciiUpper(s: str) -> str",
-        "line": 196,
+        "line": 191,
         "summary": "Convert an ASCII string to uppercase for case-insensitive tag key comparison.",
         "details": "",
         "params": [
@@ -3627,7 +3627,7 @@ export const REFERENCE_MODULES = [
         "name": "bytesSliceStr",
         "owner": "",
         "signature": "func bytesSliceStr(data: Bytes, start: int, end: int) -> str",
-        "line": 213,
+        "line": 201,
         "summary": "Decode a byte subrange [start, end) into a UTF-8 string.",
         "details": "",
         "params": [
@@ -3654,7 +3654,7 @@ export const REFERENCE_MODULES = [
         "name": "strSub",
         "owner": "",
         "signature": "func strSub(s: str, start: int, end: int) -> str",
-        "line": 224,
+        "line": 212,
         "summary": "Extract a substring [start, end) from a string.",
         "details": "",
         "params": [
@@ -3681,7 +3681,7 @@ export const REFERENCE_MODULES = [
         "name": "vorbisCommentDecode",
         "owner": "",
         "signature": "func vorbisCommentDecode(data: Bytes) -> AudioMetadata",
-        "line": 233,
+        "line": 221,
         "summary": "Decode a standard VorbisComment binary payload (FLAC block type 4 or OGG Vorbis packet 1 body) into AudioMetadata.",
         "details": "",
         "params": [
@@ -3699,14 +3699,14 @@ export const REFERENCE_MODULES = [
         "kind": "func",
         "name": "pushId3TextFrame",
         "owner": "",
-        "signature": "func pushId3TextFrame(dst: List<int>, frameId: str, text: str) -> nil",
-        "line": 273,
+        "signature": "func pushId3TextFrame(dst: ByteBuf, frameId: str, text: str) -> nil",
+        "line": 261,
         "summary": "Append one ID3v2.4 UTF-8 text frame (4-byte frame ID + synchsafe size + 2 flag bytes + encoding 3 + text).",
         "details": "",
         "params": [
           {
             "name": "dst",
-            "desc": "Destination byte accumulator."
+            "desc": "Destination ByteBuf accumulator."
           },
           {
             "name": "frameId",
@@ -3727,7 +3727,7 @@ export const REFERENCE_MODULES = [
         "name": "id3v2Encode",
         "owner": "",
         "signature": "func id3v2Encode(meta: AudioMetadata) -> Bytes",
-        "line": 292,
+        "line": 279,
         "summary": "Encode an AudioMetadata record into a standard ID3v2.4 tag header + frames block.",
         "details": "",
         "params": [
@@ -3746,7 +3746,7 @@ export const REFERENCE_MODULES = [
         "name": "id3v2SkipOffset",
         "owner": "",
         "signature": "func id3v2SkipOffset(data: Bytes) -> int",
-        "line": 344,
+        "line": 330,
         "summary": "Return the total byte length of a leading ID3v2 tag if present at offset 0, or 0 otherwise.",
         "details": "",
         "params": [
@@ -3765,7 +3765,7 @@ export const REFERENCE_MODULES = [
         "name": "trimNulSlice",
         "owner": "",
         "signature": "func trimNulSlice(data: Bytes, start: int, end: int) -> str",
-        "line": 357,
+        "line": 343,
         "summary": "Trim trailing NUL (0x00) bytes from a decoded metadata string slice.",
         "details": "",
         "params": [
@@ -3792,7 +3792,7 @@ export const REFERENCE_MODULES = [
         "name": "id3v2Decode",
         "owner": "",
         "signature": "func id3v2Decode(data: Bytes) -> AudioMetadata",
-        "line": 368,
+        "line": 354,
         "summary": "Decode an ID3v2.3 or ID3v2.4 metadata tag from the beginning of a Bytes buffer.",
         "details": "",
         "params": [
@@ -3811,7 +3811,7 @@ export const REFERENCE_MODULES = [
         "name": "wavBextEncode",
         "owner": "",
         "signature": "func wavBextEncode(bwf: BwfMetadata) -> Bytes",
-        "line": 419,
+        "line": 405,
         "summary": "Encode a Broadcast Wave Format (BWF) `bext` chunk body (602 bytes, version 1).",
         "details": "",
         "params": [
@@ -3830,7 +3830,7 @@ export const REFERENCE_MODULES = [
         "name": "wavBextDecode",
         "owner": "",
         "signature": "func wavBextDecode(body: Bytes) -> BwfMetadata",
-        "line": 444,
+        "line": 430,
         "summary": "Decode a Broadcast Wave Format (BWF) `bext` chunk payload into BwfMetadata.",
         "details": "",
         "params": [
@@ -3849,7 +3849,7 @@ export const REFERENCE_MODULES = [
         "name": "wavListInfoEncode",
         "owner": "",
         "signature": "func wavListInfoEncode(meta: AudioMetadata) -> Bytes",
-        "line": 460,
+        "line": 446,
         "summary": "Encode an AudioMetadata record as a RIFF WAV `LIST` chunk body starting with `INFO`.",
         "details": "",
         "params": [
@@ -3868,7 +3868,7 @@ export const REFERENCE_MODULES = [
         "name": "wavListInfoDecode",
         "owner": "",
         "signature": "func wavListInfoDecode(body: Bytes) -> AudioMetadata",
-        "line": 485,
+        "line": 468,
         "summary": "Decode a RIFF WAV `LIST` chunk body (beginning with `INFO`) into an AudioMetadata record.",
         "details": "",
         "params": [
@@ -4110,7 +4110,7 @@ export const REFERENCE_MODULES = [
         "name": "BitReader",
         "owner": "",
         "signature": "class BitReader",
-        "line": 151,
+        "line": 148,
         "summary": "Bitstream reader helper for RFC 9639 FLAC frame decoding.",
         "details": "",
         "params": [],
@@ -4124,7 +4124,7 @@ export const REFERENCE_MODULES = [
         "name": "BitReader.init",
         "owner": "BitReader",
         "signature": "func BitReader.init(data: Bytes, startByte: int)",
-        "line": 160,
+        "line": 157,
         "summary": "Construct a BitReader starting at a byte offset in data.",
         "details": "",
         "params": [
@@ -4147,7 +4147,7 @@ export const REFERENCE_MODULES = [
         "name": "BitReader.readBits",
         "owner": "BitReader",
         "signature": "func BitReader.readBits(nBits: int) -> int",
-        "line": 170,
+        "line": 167,
         "summary": "Read nBits unsigned bits in MSB-first order.",
         "details": "",
         "params": [
@@ -4166,7 +4166,7 @@ export const REFERENCE_MODULES = [
         "name": "BitReader.readSignedBits",
         "owner": "BitReader",
         "signature": "func BitReader.readSignedBits(nBits: int) -> int",
-        "line": 189,
+        "line": 186,
         "summary": "Read nBits signed two's complement bits in MSB-first order.",
         "details": "",
         "params": [
@@ -4185,7 +4185,7 @@ export const REFERENCE_MODULES = [
         "name": "BitReader.alignByte",
         "owner": "BitReader",
         "signature": "func BitReader.alignByte() -> nil",
-        "line": 200,
+        "line": 197,
         "summary": "Advance to the next byte boundary if currently mid-byte.",
         "details": "",
         "params": [],
@@ -4199,7 +4199,7 @@ export const REFERENCE_MODULES = [
         "name": "BitReader.readUtf8Num",
         "owner": "BitReader",
         "signature": "func BitReader.readUtf8Num() -> int",
-        "line": 210,
+        "line": 207,
         "summary": "Read a FLAC UTF-8 style variable-length frame/sample number.",
         "details": "",
         "params": [],
@@ -4213,7 +4213,7 @@ export const REFERENCE_MODULES = [
         "name": "BitReader.readUnary",
         "owner": "BitReader",
         "signature": "func BitReader.readUnary() -> int",
-        "line": 228,
+        "line": 225,
         "summary": "Read a unary-coded quotient (count of leading zeros terminated by a 1 bit).",
         "details": "",
         "params": [],
@@ -4555,7 +4555,7 @@ export const REFERENCE_MODULES = [
         "name": "writeU16Be",
         "owner": "",
         "signature": "func writeU16Be(b: Bytes, off: int, v: int) -> nil",
-        "line": 16,
+        "line": 15,
         "summary": "Write an unsigned 16 bit integer in big endian byte order into a Bytes buffer.",
         "details": "",
         "params": [
@@ -4582,7 +4582,7 @@ export const REFERENCE_MODULES = [
         "name": "readU16Be",
         "owner": "",
         "signature": "func readU16Be(b: Bytes, off: int) -> int",
-        "line": 25,
+        "line": 24,
         "summary": "Read an unsigned 16 bit big endian integer from a Bytes buffer.",
         "details": "",
         "params": [
@@ -4605,7 +4605,7 @@ export const REFERENCE_MODULES = [
         "name": "readI16Be",
         "owner": "",
         "signature": "func readI16Be(b: Bytes, off: int) -> int",
-        "line": 34,
+        "line": 33,
         "summary": "Read a signed 16 bit two's complement big endian integer from a Bytes buffer.",
         "details": "",
         "params": [
@@ -4628,7 +4628,7 @@ export const REFERENCE_MODULES = [
         "name": "writeI24Le",
         "owner": "",
         "signature": "func writeI24Le(b: Bytes, off: int, v: int) -> nil",
-        "line": 44,
+        "line": 43,
         "summary": "Write a 24 bit signed integer in little endian byte order into a Bytes buffer.",
         "details": "",
         "params": [
@@ -4655,7 +4655,7 @@ export const REFERENCE_MODULES = [
         "name": "readI24Le",
         "owner": "",
         "signature": "func readI24Le(b: Bytes, off: int) -> int",
-        "line": 56,
+        "line": 55,
         "summary": "Read a 24 bit signed integer in little endian byte order from a Bytes buffer.",
         "details": "",
         "params": [
@@ -4678,7 +4678,7 @@ export const REFERENCE_MODULES = [
         "name": "readI24Be",
         "owner": "",
         "signature": "func readI24Be(b: Bytes, off: int) -> int",
-        "line": 67,
+        "line": 66,
         "summary": "Read a 24 bit signed integer in big endian byte order from a Bytes buffer.",
         "details": "",
         "params": [
@@ -4701,7 +4701,7 @@ export const REFERENCE_MODULES = [
         "name": "wavEncode8",
         "owner": "",
         "signature": "func wavEncode8(buf: AudioBuffer) -> Bytes",
-        "line": 79,
+        "line": 78,
         "summary": "Encode an AudioBuffer into RIFF WAVE 8 bit unsigned linear PCM bytes.",
         "details": "",
         "params": [
@@ -4720,7 +4720,7 @@ export const REFERENCE_MODULES = [
         "name": "wavEncode16",
         "owner": "",
         "signature": "func wavEncode16(buf: AudioBuffer) -> Bytes",
-        "line": 108,
+        "line": 107,
         "summary": "Encode an AudioBuffer into RIFF WAVE 16 bit signed linear PCM bytes.",
         "details": "",
         "params": [
@@ -4739,7 +4739,7 @@ export const REFERENCE_MODULES = [
         "name": "wavEncode24",
         "owner": "",
         "signature": "func wavEncode24(buf: AudioBuffer) -> Bytes",
-        "line": 153,
+        "line": 152,
         "summary": "Encode an AudioBuffer into RIFF WAVE 24 bit signed linear PCM bytes.",
         "details": "",
         "params": [
@@ -4758,7 +4758,7 @@ export const REFERENCE_MODULES = [
         "name": "wavEncodeF32",
         "owner": "",
         "signature": "func wavEncodeF32(buf: AudioBuffer) -> Bytes",
-        "line": 182,
+        "line": 181,
         "summary": "Encode an AudioBuffer into RIFF WAVE 32 bit IEEE floating point bytes.",
         "details": "",
         "params": [
@@ -4777,7 +4777,7 @@ export const REFERENCE_MODULES = [
         "name": "writeU64Le",
         "owner": "",
         "signature": "func writeU64Le(b: Bytes, off: int, v: int) -> nil",
-        "line": 214,
+        "line": 213,
         "summary": "Write a 64-bit unsigned integer in little-endian byte order into Bytes b at offset off.",
         "details": "",
         "params": [
@@ -4804,7 +4804,7 @@ export const REFERENCE_MODULES = [
         "name": "readU64Le",
         "owner": "",
         "signature": "func readU64Le(b: Bytes, off: int) -> int",
-        "line": 225,
+        "line": 224,
         "summary": "Read a 64-bit unsigned integer in little-endian byte order from Bytes b at offset off.",
         "details": "",
         "params": [
@@ -4827,7 +4827,7 @@ export const REFERENCE_MODULES = [
         "name": "wavDecodePayload",
         "owner": "",
         "signature": "func wavDecodePayload(data: Bytes, body: int, csz: int, audioFmt: int, channels: int, sr: int, bits: int) -> AudioBuffer",
-        "line": 243,
+        "line": 242,
         "summary": "Decode WAV PCM/Float/G.711 payload bytes into an AudioBuffer given validated format parameters.",
         "details": "",
         "params": [
@@ -4870,7 +4870,7 @@ export const REFERENCE_MODULES = [
         "name": "wavDecode",
         "owner": "",
         "signature": "func wavDecode(data: Bytes) -> AudioBuffer",
-        "line": 308,
+        "line": 307,
         "summary": "Decode a RIFF WAV or EBU RF64 (4GB+) byte buffer (8/16/24-bit PCM, 32-bit IEEE float, G.711 mu-Law/A-Law) into an AudioBuffer.",
         "details": "Automatically handles RF64 `ds64` 64-bit chunk sizes as well as BWF `bext` and `LIST/INFO` metadata chunks.",
         "params": [
@@ -4889,7 +4889,7 @@ export const REFERENCE_MODULES = [
         "name": "wavEncodeBwf",
         "owner": "",
         "signature": "func wavEncodeBwf(buf: AudioBuffer, bwf: BwfMetadata, meta: AudioMetadata = AudioMetadata(), bitDepth: int = 16) -> Bytes",
-        "line": 448,
+        "line": 447,
         "summary": "Encode an AudioBuffer into a Broadcast Wave Format (BWF) RIFF WAV container with `bext` and optional `LIST/INFO` chunks.",
         "details": "",
         "params": [
@@ -4920,7 +4920,7 @@ export const REFERENCE_MODULES = [
         "name": "wavDecodeListChunk",
         "owner": "",
         "signature": "func wavDecodeListChunk(data: Bytes, body: int, csz: int) -> AudioMetadata",
-        "line": 510,
+        "line": 509,
         "summary": "Decode a `LIST/INFO` chunk slice from a WAV/RF64 byte buffer.",
         "details": "",
         "params": [
@@ -4947,7 +4947,7 @@ export const REFERENCE_MODULES = [
         "name": "wavDecodeBextChunk",
         "owner": "",
         "signature": "func wavDecodeBextChunk(data: Bytes, body: int, csz: int) -> BwfMetadata",
-        "line": 520,
+        "line": 519,
         "summary": "Decode a BWF `bext` chunk slice from a WAV/RF64 byte buffer.",
         "details": "",
         "params": [
@@ -4974,7 +4974,7 @@ export const REFERENCE_MODULES = [
         "name": "wavReadMetadata",
         "owner": "",
         "signature": "func wavReadMetadata(data: Bytes) -> AudioMetadata",
-        "line": 528,
+        "line": 527,
         "summary": "Read `LIST/INFO` metadata tags from a RIFF WAV or RF64 byte buffer.",
         "details": "",
         "params": [
@@ -4993,7 +4993,7 @@ export const REFERENCE_MODULES = [
         "name": "wavReadBwf",
         "owner": "",
         "signature": "func wavReadBwf(data: Bytes) -> BwfMetadata",
-        "line": 553,
+        "line": 552,
         "summary": "Read Broadcast Wave Format (BWF) `bext` metadata from a RIFF WAV or RF64 byte buffer.",
         "details": "",
         "params": [
@@ -5012,7 +5012,7 @@ export const REFERENCE_MODULES = [
         "name": "muLawEncode",
         "owner": "",
         "signature": "func muLawEncode(buf: AudioBuffer) -> Bytes",
-        "line": 580,
+        "line": 579,
         "summary": "Encode an AudioBuffer into raw 8-bit ITU-T G.711 mu-law companded bytes.",
         "details": "",
         "params": [
@@ -5031,7 +5031,7 @@ export const REFERENCE_MODULES = [
         "name": "muLawDecode",
         "owner": "",
         "signature": "func muLawDecode(data: Bytes, sr: int = 8000, channels: int = 1, offset: int = 0, length: int = -1) -> AudioBuffer",
-        "line": 616,
+        "line": 615,
         "summary": "Decode raw 8-bit ITU-T G.711 mu-law bytes into an AudioBuffer.",
         "details": "",
         "params": [
@@ -5066,7 +5066,7 @@ export const REFERENCE_MODULES = [
         "name": "aLawEncode",
         "owner": "",
         "signature": "func aLawEncode(buf: AudioBuffer) -> Bytes",
-        "line": 646,
+        "line": 645,
         "summary": "Encode an AudioBuffer into raw 8-bit ITU-T G.711 A-law companded bytes.",
         "details": "",
         "params": [
@@ -5085,7 +5085,7 @@ export const REFERENCE_MODULES = [
         "name": "aLawDecode",
         "owner": "",
         "signature": "func aLawDecode(data: Bytes, sr: int = 8000, channels: int = 1, offset: int = 0, length: int = -1) -> AudioBuffer",
-        "line": 687,
+        "line": 686,
         "summary": "Decode raw 8-bit ITU-T G.711 A-law bytes into an AudioBuffer.",
         "details": "",
         "params": [
@@ -5120,7 +5120,7 @@ export const REFERENCE_MODULES = [
         "name": "wavEncodeMuLaw",
         "owner": "",
         "signature": "func wavEncodeMuLaw(buf: AudioBuffer) -> Bytes",
-        "line": 720,
+        "line": 719,
         "summary": "Encode an AudioBuffer into a RIFF WAVE container using 8-bit G.711 mu-law (format 7).",
         "details": "",
         "params": [
@@ -5139,7 +5139,7 @@ export const REFERENCE_MODULES = [
         "name": "wavEncodeALaw",
         "owner": "",
         "signature": "func wavEncodeALaw(buf: AudioBuffer) -> Bytes",
-        "line": 745,
+        "line": 744,
         "summary": "Encode an AudioBuffer into a RIFF WAVE container using 8-bit G.711 A-law (format 6).",
         "details": "",
         "params": [

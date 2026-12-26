@@ -2301,13 +2301,13 @@ Returns: 32-character lowercase hex MD5 string.
 ### `pushU32Le`
 
 ```text
-func pushU32Le(dst: List<int>, v: int) -> nil
+func pushU32Le(dst: ByteBuf, v: int) -> nil
 ```
 
-Append a 32-bit little-endian integer into a List<int> byte accumulator.
+Append a 32-bit little-endian integer into a ByteBuf accumulator.
 
 Parameters:
-- `dst`: Destination byte list.
+- `dst`: Destination ByteBuf.
 - `v`: Unsigned 32-bit integer value.
 
 Returns: nil
@@ -2315,13 +2315,13 @@ Returns: nil
 ### `pushVorbisStr`
 
 ```text
-func pushVorbisStr(dst: List<int>, s: str) -> nil
+func pushVorbisStr(dst: ByteBuf, s: str) -> nil
 ```
 
 Append a length-prefixed UTF-8 string (32-bit LE length + bytes) for VorbisComment encoding.
 
 Parameters:
-- `dst`: Destination byte list.
+- `dst`: Destination ByteBuf.
 - `s`: String payload.
 
 Returns: nil
@@ -2399,13 +2399,13 @@ Returns: Parsed AudioMetadata.
 ### `pushId3TextFrame`
 
 ```text
-func pushId3TextFrame(dst: List<int>, frameId: str, text: str) -> nil
+func pushId3TextFrame(dst: ByteBuf, frameId: str, text: str) -> nil
 ```
 
 Append one ID3v2.4 UTF-8 text frame (4-byte frame ID + synchsafe size + 2 flag bytes + encoding 3 + text).
 
 Parameters:
-- `dst`: Destination byte accumulator.
+- `dst`: Destination ByteBuf accumulator.
 - `frameId`: 4-character ID3v2 frame identifier (e.g. "TIT2", "TPE1").
 - `text`: UTF-8 text value.
 

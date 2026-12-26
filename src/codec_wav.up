@@ -1,7 +1,6 @@
 # up.audio: RIFF WAV, RF64 (4GB+), Broadcast Wave Format (BWF), G.711 mu-Law/A-Law codecs, and WAV metadata
 
 import bytes
-import c
 import math
 import AudioBuffer, clampF, clampI from buffer
 import AudioMetadata, BwfMetadata, wavBextEncode, wavBextDecode, wavListInfoEncode, wavListInfoDecode from codec_metadata
@@ -581,7 +580,7 @@ func muLawEncode(buf: AudioBuffer) -> Bytes {
     n = buf.frames * buf.channels
     out = bytes.alloc(n)
     dstP = out.ptr()
-    srcP = c.listPtr(buf.samples)
+    srcP = buf.samples.cPtr()
     for i in range(n) {
         s = max(-1.0, min(1.0, srcP.readF64(i << 3)))
         pcm = int(round(s * 32767.0))
@@ -624,7 +623,7 @@ func muLawDecode(data: Bytes, sr: int = 8000, channels: int = 1, offset: int = 0
     samples = listFill(n, 0.0)
     if n == 0 { return AudioBuffer(0, ch, max(0, sr), samples) }
     srcP = data.ptr().offset(off)
-    dstP = c.listPtr(samples)
+    dstP = samples.cPtr()
     inv = 1.0 / 32768.0
     for i in range(n) {
         u = (~srcP.readU8(i)) & 0xFF
@@ -647,7 +646,7 @@ func aLawEncode(buf: AudioBuffer) -> Bytes {
     n = buf.frames * buf.channels
     out = bytes.alloc(n)
     dstP = out.ptr()
-    srcP = c.listPtr(buf.samples)
+    srcP = buf.samples.cPtr()
     for i in range(n) {
         s = max(-1.0, min(1.0, srcP.readF64(i << 3)))
         pcm = int(round(s * 32767.0))
@@ -695,7 +694,7 @@ func aLawDecode(data: Bytes, sr: int = 8000, channels: int = 1, offset: int = 0,
     samples = listFill(n, 0.0)
     if n == 0 { return AudioBuffer(0, ch, max(0, sr), samples) }
     srcP = data.ptr().offset(off)
-    dstP = c.listPtr(samples)
+    dstP = samples.cPtr()
     inv = 1.0 / 32768.0
     for i in range(n) {
         u = (srcP.readU8(i) ^ 0x55) & 0xFF

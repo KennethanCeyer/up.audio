@@ -65,13 +65,13 @@ func flacCrc16(data: Bytes, start: int, end: int) -> int {
 
 ## Bitstream writer helper for RFC 9639 FLAC frame encoding.
 class BitWriter {
-    buf: List<int>
+    buf: ByteBuf
     cur: int
     bits: int
 
     ## Initialize an empty BitWriter.
     func init() {
-        this.buf = List<int>()
+        this.buf = bytes.buf(64)
         this.cur = 0
         this.bits = 0
     }
@@ -87,7 +87,7 @@ class BitWriter {
             this.cur = (this.cur << 1) | ((val >> i) & 1)
             this.bits += 1
             if this.bits == 8 {
-                this.buf.push(this.cur & 255)
+                _ = this.buf.push(this.cur & 255)
                 this.cur = 0
                 this.bits = 0
             }
@@ -100,7 +100,7 @@ class BitWriter {
     ## @return nil
     func alignByte() -> nil {
         if this.bits > 0 {
-            this.buf.push((this.cur << (8 - this.bits)) & 255)
+            _ = this.buf.push((this.cur << (8 - this.bits)) & 255)
             this.cur = 0
             this.bits = 0
         }
@@ -132,7 +132,7 @@ class BitWriter {
     ##
     ## @return Bit count.
     func bitLen() -> int {
-        return len(this.buf) * 8 + this.bits
+        return this.buf.len() * 8 + this.bits
     }
 
     ## Materialize all written bytes into a Bytes buffer.
@@ -140,10 +140,7 @@ class BitWriter {
     ## @return Bytes containing the encoded bitstream.
     func toBytes() -> Bytes {
         this.alignByte()
-        n = len(this.buf)
-        out = bytes.alloc(n)
-        for i in range(n) { _ = out.set(i, this.buf[i]) }
-        return out
+        return this.buf.toBytes()
     }
 }
 
