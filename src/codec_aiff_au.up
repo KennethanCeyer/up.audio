@@ -252,7 +252,8 @@ func upaudDecode(data: Bytes) -> AudioBuffer {
     if sr <= 0 || sr > 768000 || ch <= 0 || ch > 64 || frames < 0 {
         throw Error("upaudDecode: invalid UPAU metadata")
     }
-    raw = compress.zlibDecompress(data.slice(16, data.len()))
+    maxRaw = min(frames * ch * 2 + 65536, 268435456)
+    raw = compress.zlibDecompressBounded(data.slice(16, data.len()), maxRaw)
     if frames > raw.len() / (ch * 2) {
         throw Error("upaudDecode: decompressed payload smaller than declared frames")
     }
