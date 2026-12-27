@@ -40,7 +40,7 @@ export func CodeBlock({
     const runSeqRef = useRef(0)
     const audioKeyRef = useRef("")
     if audioKeyRef.current === "" {
-        codeAudioSeq = codeAudioSeq + 1
+        codeAudioSeq += 1
         audioKeyRef.current = "codeblock-audio:" + String(codeAudioSeq)
     }
     const audioSrcRef = useRef(null)

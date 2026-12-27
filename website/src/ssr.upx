@@ -4,7 +4,7 @@ import { AUDIO_DOC_CHAPTERS } from './data/docs.upx'
 
 export func getPrerenderRoutes() {
     const paths = ["/", "/docs", "/examples", "/playground", "/reference", "/benchmarks"]
-    for (let i = 0; i < AUDIO_DOC_CHAPTERS.length; i = i + 1) {
+    for (let i = 0; i < AUDIO_DOC_CHAPTERS.length; i += 1) {
         paths.push("/docs/" + AUDIO_DOC_CHAPTERS[i].slug)
     }
     return paths.map((p) => {
