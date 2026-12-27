@@ -1,6 +1,7 @@
 # up.audio: RFC 3533 OGG bitstream container framing, CRC-32, LSB bitreader, and Vorbis Huffman codebook parser
 
 import bytes
+import compress
 import math
 import clampI from buffer
 import AudioMetadata, vorbisCommentDecode from codec_metadata
@@ -14,20 +15,13 @@ import AudioMetadata, vorbisCommentDecode from codec_metadata
 ## @param length Total byte length of the page.
 ## @return Unsigned 32-bit CRC integer.
 func oggCrc32(data: Bytes, start: int, length: int) -> int {
-    crc = 0
-    for i in range(length) {
-        b = 0
-        if i < 22 || i > 25 { b = data.get(start + i) }
-        crc = crc ^ (b << 24)
-        for _ in range(8) {
-            if (crc & 2147483648) != 0 {
-                crc = ((crc << 1) ^ 79764919) & 4294967295
-            } else {
-                crc = (crc << 1) & 4294967295
-            }
-        }
+    page = data.slice(start, start + length)
+    if page.len() >= 26 {
+        _ = page.writeU32Le(22, 0)
+    } else {
+        for i in range(22, page.len()) { _ = page.set(i, 0) }
     }
-    return crc & 4294967295
+    return compress.crc32Ogg(page)
 }
 
 ## Extract logical packets from an RFC 3533 Ogg container (`OggS`) while verifying page CRC-32 checksums.
@@ -40,7 +34,7 @@ func oggExtractPackets(data: Bytes) -> List<Bytes> {
         throw Error("oggExtractPackets: invalid OggS magic")
     }
     packets = List<Bytes>()
-    curAcc = List<int>()
+    curAcc = bytes.buf()
     pos = 0
     while pos + 27 <= total {
         if data.readU32Be(pos) != 0x4F676753 { break }
@@ -58,21 +52,17 @@ func oggExtractPackets(data: Bytes) -> List<Bytes> {
         bPos = pos + 27 + nSeg
         for s in range(nSeg) {
             segLen = data.get(pos + 27 + s)
-            for k in range(segLen) { curAcc.push(data.get(bPos + k)) }
+            for k in range(segLen) { _ = curAcc.pushU8(data.get(bPos + k)) }
             bPos += segLen
             if segLen < 255 {
-                pkt = bytes.alloc(len(curAcc))
-                for k in range(len(curAcc)) { _ = pkt.set(k, curAcc[k]) }
-                packets.push(pkt)
-                curAcc = List<int>()
+                packets.push(curAcc.toBytes())
+                _ = curAcc.clear()
             }
         }
         pos += pageLen
     }
-    if len(curAcc) > 0 {
-        pkt = bytes.alloc(len(curAcc))
-        for k in range(len(curAcc)) { _ = pkt.set(k, curAcc[k]) }
-        packets.push(pkt)
+    if !curAcc.isEmpty() {
+        packets.push(curAcc.toBytes())
     }
     return packets
 }
@@ -83,7 +73,7 @@ func oggExtractPackets(data: Bytes) -> List<Bytes> {
 ## @param serial Bitstream serial number (default 1).
 ## @return Complete RFC 3533 Ogg container Bytes.
 func oggWrapPackets(packets: List<Bytes>, serial: int = 1) -> Bytes {
-    allBytes = List<int>()
+    allBytes = bytes.buf()
     nPkt = len(packets)
     for pi in range(nPkt) {
         pkt = packets[pi]
@@ -104,14 +94,12 @@ func oggWrapPackets(packets: List<Bytes>, serial: int = 1) -> Bytes {
         _ = pg.writeU32Le(18, pi)
         _ = pg.set(26, len(segs))
         for s in range(len(segs)) { _ = pg.set(27 + s, segs[s]) }
-        for k in range(pLen) { _ = pg.set(27 + len(segs) + k, pkt.get(k)) }
-        crc = oggCrc32(pg, 0, pageLen)
+        if pLen > 0 { _ = pg.copyFrom(27 + len(segs), pkt, 0, pLen) }
+        crc = compress.crc32Ogg(pg)
         _ = pg.writeU32Le(22, crc)
-        for k in range(pageLen) { allBytes.push(pg.get(k)) }
+        _ = allBytes.pushBytes(pg)
     }
-    out = bytes.alloc(len(allBytes))
-    for i in range(len(allBytes)) { _ = out.set(i, allBytes[i]) }
-    return out
+    return allBytes.toBytes()
 }
 
 ## Read VorbisComment metadata tags from an Ogg Vorbis byte buffer (packet 1).

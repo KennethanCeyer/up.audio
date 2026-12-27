@@ -41,10 +41,7 @@ func readI16Be(b: Bytes, off: int) -> int {
 ## @param v Signed integer in [-8388608, 8388607].
 ## @return nil
 func writeI24Le(b: Bytes, off: int, v: int) -> nil {
-    u = v & 16777215
-    _ = b.set(off, u & 255)
-    _ = b.set(off + 1, (u >> 8) & 255)
-    _ = b.set(off + 2, (u >> 16) & 255)
+    _ = b.writeI24Le(off, v)
 }
 
 ## Read a 24 bit signed integer in little endian byte order from a Bytes buffer.
@@ -53,9 +50,7 @@ func writeI24Le(b: Bytes, off: int, v: int) -> nil {
 ## @param off Byte offset to read from.
 ## @return Signed integer in [-8388608, 8388607].
 func readI24Le(b: Bytes, off: int) -> int {
-    u = b.get(off) | (b.get(off + 1) << 8) | (b.get(off + 2) << 16)
-    if u >= 8388608 { return u - 16777216 }
-    return u
+    return b.readI24Le(off)
 }
 
 ## Read a 24 bit signed integer in big endian byte order from a Bytes buffer.
@@ -169,7 +164,7 @@ func wavEncode24(buf: AudioBuffer) -> Bytes {
     for i in range(n) {
         s = clampF(buf.samples[i], -1.0, 1.0)
         iv = int(round(s * 8388607.0))
-        writeI24Le(out, 44 + i * 3, iv)
+        _ = out.writeI24Le(44 + i * 3, iv)
     }
     return out
 }
@@ -270,7 +265,7 @@ func wavDecodePayload(data: Bytes, body: int, csz: int, audioFmt: int, channels:
         n = frames * channels
         samples = listFill(n, 0.0)
         inv24 = 1.0 / 8388608.0
-        for i in range(n) { samples[i] = float(readI24Le(data, body + i * 3)) * inv24 }
+        for i in range(n) { samples[i] = float(data.readI24Le(body + i * 3)) * inv24 }
         return AudioBuffer(frames, channels, sr, samples)
     }
     if audioFmt == 3 && bits == 32 {
@@ -411,12 +406,12 @@ func wavEncodeRf64(
     if bits == 16 {
         for i in range(n) {
             iv = clampI(int(round(clampF(buf.samples[i], -1.0, 1.0) * 32767.0)), -32768, 32767)
-            _ = out.writeU16Le(dStart + i * 2, iv & 65535)
+            _ = out.writeI16Le(dStart + i * 2, iv)
         }
     } else if bits == 24 {
         for i in range(n) {
             iv = clampI(int(round(clampF(buf.samples[i], -1.0, 1.0) * 8388607.0)), -8388608, 8388607)
-            writeI24Le(out, dStart + i * 3, iv)
+            _ = out.writeI24Le(dStart + i * 3, iv)
         }
     } else {
         p = out.ptr().offset(dStart)
@@ -477,12 +472,12 @@ func wavEncodeBwf(buf: AudioBuffer, bwf: BwfMetadata, meta: AudioMetadata = Audi
     if bits == 16 {
         for i in range(n) {
             iv = clampI(int(round(clampF(buf.samples[i], -1.0, 1.0) * 32767.0)), -32768, 32767)
-            _ = out.writeU16Le(dStart + i * 2, iv & 65535)
+            _ = out.writeI16Le(dStart + i * 2, iv)
         }
     } else {
         for i in range(n) {
             iv = clampI(int(round(clampF(buf.samples[i], -1.0, 1.0) * 8388607.0)), -8388608, 8388607)
-            writeI24Le(out, dStart + i * 3, iv)
+            _ = out.writeI24Le(dStart + i * 3, iv)
         }
     }
     pos = dStart + dataBytes + dataPad

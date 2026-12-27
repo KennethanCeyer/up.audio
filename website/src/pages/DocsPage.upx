@@ -15,7 +15,7 @@ name = "my-audio-app"
 version = "0.1.0"
 
 [toolchain]
-up = "0.5.4"
+up = "0.5.7"
 
 [dependencies]
 "up.audio" = "0.1.0"`,

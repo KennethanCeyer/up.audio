@@ -13,8 +13,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  UP_VERSION: "0.5.5"
-  UPTRANS_VERSION: "0.3.5"
+  UP_VERSION: "0.5.7"
+  UPTRANS_VERSION: "0.3.7"
 
 jobs:
   build-and-test:
@@ -44,10 +44,10 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: KennethanCeyer/up
-          ref: v0.5.5
+          ref: v0.5.7
           path: up
 
-      - name: Install standalone up v0.5.5 toolchain (Unix)
+      - name: Install standalone up v0.5.7 toolchain (Unix)
         if: runner.os != 'Windows'
         shell: bash
         run: |
@@ -61,22 +61,9 @@ jobs:
           printf '%s\n' "$VER_OUT"
           printf '%s\n' "$VER_OUT" | grep -q "up ${UP_VERSION}"
           if [ "${{ runner.os }}" = "Linux" ]; then
-            printf '%s\n' "$VER_OUT" | grep -q "libLLVM 18 in-process"
-          elif printf '%s\n' "$VER_OUT" | grep -q "driver (zig cc)"; then
-            mkdir -p "$HOME/.local/opt" "$HOME/.local/bin"
-            ARCH="$(uname -m)"
-            if [ "$ARCH" = "arm64" ] || [ "$ARCH" = "aarch64" ]; then
-              ZIG_ARCH="aarch64"
-            else
-              ZIG_ARCH="x86_64"
-            fi
-            curl -fsSL "https://ziglang.org/download/0.13.0/zig-macos-${ZIG_ARCH}-0.13.0.tar.xz" \
-              | tar -xJ -C "$HOME/.local/opt"
-            ln -sf "$HOME/.local/opt/zig-macos-${ZIG_ARCH}-0.13.0/zig" "$HOME/.local/bin/zig"
-            "$HOME/.local/bin/zig" version
-          fi
+            printf '%s\n' "$VER_OUT" | grep -q "libLLVM 18 in-process"          fi
 
-      - name: Install standalone up v0.5.5 toolchain (Windows, zero Zig required)
+      - name: Install standalone up v0.5.7 toolchain (Windows, zero Zig required)
         if: runner.os == 'Windows'
         shell: pwsh
         env:
@@ -93,8 +80,8 @@ jobs:
           $env:UP_NO_AUTO_DISPATCH = "1"
           $ver = & (Join-Path $UpBinDir "up.exe") version --verbose
           Write-Host ($ver -join "`n")
-          if (($ver -join "`n") -notmatch "up 0\.5\.4") {
-            throw "Expected up 0.5.5 on Windows"
+          if (($ver -join "`n") -notmatch "up 0\.5\.6") {
+            throw "Expected up 0.5.7 on Windows"
           }
           if (($ver -join "`n") -notmatch "libLLVM 18 in-process") {
             throw "Expected embedded libLLVM 18 backend on Windows"
@@ -149,17 +136,6 @@ jobs:
         run: |
           set -euo pipefail
           UP_NO_AUTO_DISPATCH=1 UP_BACKEND=embedded node scripts/sync-examples.mjs --run --check
-
-      - name: Install Zig 0.13.0 for Linux 0-byte malloc leak wrapper & Alpine musl artifact
-        if: matrix.coverage_gate
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$HOME/.local/opt" "$HOME/.local/bin"
-          curl -fsSL "https://ziglang.org/download/0.13.0/zig-linux-x86_64-0.13.0.tar.xz" \
-            | tar -xJ -C "$HOME/.local/opt"
-          ln -sf "$HOME/.local/opt/zig-linux-x86_64-0.13.0/zig" "$HOME/.local/bin/zig"
-          "$HOME/.local/bin/zig" version
 
       - name: Strict 0-byte memory leak check (Linux)
         if: matrix.coverage_gate
@@ -254,13 +230,24 @@ jobs:
         run: |
           set -eu
           case "${{ matrix.distro }}" in
-            ubuntu|debian)
+            ubuntu)
               export DEBIAN_FRONTEND=noninteractive
               apt-get update -qq
               apt-get install -y -qq --no-install-recommends bash ca-certificates curl tar gzip xz-utils coreutils libstdc++6 libzstd1 zlib1g
               ;;
+            debian)
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update -qq
+              apt-get install -y -qq --no-install-recommends bash ca-certificates curl tar gzip xz-utils coreutils libstdc++6 libzstd1 zlib1g gnupg
+              curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | gpg --dearmor -o /usr/share/keyrings/llvm-archive-keyring.gpg
+              echo "deb [signed-by=/usr/share/keyrings/llvm-archive-keyring.gpg] http://apt.llvm.org/bookworm/ llvm-toolchain-bookworm-18 main" > /etc/apt/sources.list.d/llvm-18.list
+              apt-get update -qq
+              apt-get install -y -qq --no-install-recommends libllvm18 lld-18
+              ln -sf /usr/bin/ld.lld-18 /usr/local/bin/ld.lld
+              ln -sf /usr/lib/x86_64-linux-gnu/libLLVM-18.so.1 /usr/local/lib/libLLVM-18.so
+              ;;
             alpine)
-              apk add --no-cache bash ca-certificates curl git tar xz coreutils
+              apk add --no-cache bash ca-certificates curl git tar xz coreutils llvm18-libs lld gcc musl-dev
               ;;
             fedora)
               dnf install -y -q bash ca-certificates curl-minimal tar gzip coreutils findutils
@@ -280,7 +267,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: KennethanCeyer/up
-          ref: v0.5.5
+          ref: v0.5.7
           path: up
 
       - name: Download musl up compiler (Alpine)
@@ -289,17 +276,6 @@ jobs:
         with:
           name: up-musl-x86_64
           path: /tmp/up-musl-boot
-
-      - name: Install Zig 0.13.0 (Alpine musl only)
-        if: matrix.musl
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$HOME/.local/opt" "$HOME/.local/bin"
-          curl -fsSL "https://ziglang.org/download/0.13.0/zig-linux-x86_64-0.13.0.tar.xz" \
-            | tar -xJ -C "$HOME/.local/opt"
-          ln -sf "$HOME/.local/opt/zig-linux-x86_64-0.13.0/zig" "$HOME/.local/bin/zig"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Run up.audio tests & coverage (${{ matrix.label }})
         shell: bash
@@ -317,14 +293,7 @@ jobs:
             printf '%s\n' "$VER_OUT"
             printf '%s\n' "$VER_OUT" | grep -q "up ${UP_VERSION}"
             if printf '%s\n' "$VER_OUT" | grep -q "libLLVM 18 in-process"; then
-              export UP_BACKEND=embedded
-            else
-              mkdir -p "$HOME/.local/opt" "$HOME/.local/bin"
-              curl -fsSL "https://ziglang.org/download/0.13.0/zig-linux-x86_64-0.13.0.tar.xz" \
-                | tar -xJ -C "$HOME/.local/opt"
-              ln -sf "$HOME/.local/opt/zig-linux-x86_64-0.13.0/zig" "$HOME/.local/bin/zig"
-              "$HOME/.local/bin/zig" version
-            fi
+              export UP_BACKEND=embedded            fi
           fi
           chmod +x "$HOME/.local/bin/up"
           cd pkg

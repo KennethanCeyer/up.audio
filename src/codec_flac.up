@@ -44,18 +44,9 @@ func flacPcmMd5(pcm: List<int>, bitsPerSample: int) -> Bytes {
     if bps == 1 {
         for i in range(n) { _ = raw.set(i, pcm[i] & 255) }
     } else if bps == 2 {
-        for i in range(n) {
-            v = pcm[i]
-            _ = raw.set(i * 2, v & 255)
-            _ = raw.set(i * 2 + 1, (v >> 8) & 255)
-        }
+        for i in range(n) { _ = raw.writeI16Le(i * 2, pcm[i]) }
     } else {
-        for i in range(n) {
-            v = pcm[i]
-            _ = raw.set(i * 3, v & 255)
-            _ = raw.set(i * 3 + 1, (v >> 8) & 255)
-            _ = raw.set(i * 3 + 2, (v >> 16) & 255)
-        }
+        for i in range(n) { _ = raw.writeI24Le(i * 3, pcm[i]) }
     }
     return md5Digest(raw)
 }

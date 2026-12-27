@@ -388,7 +388,7 @@ func beatTrack(buf: AudioBuffer, nFft: int = 1024, hopSize: int = 256, minBpm: f
     return BeatResult(bpm, times, frames)
 }
 
-## Compute the median value of a small float list via insertion sort.
+## Compute the median value of a float list using native sorting.
 ##
 ## @param vals Input list of floats.
 ## @return Median value.

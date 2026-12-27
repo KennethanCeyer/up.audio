@@ -1,6 +1,6 @@
 # API Reference
 
-Complete API reference for up.audio across 34 modules and 629 exported symbols.
+Complete API reference for up.audio across 34 modules and 628 exported symbols.
 
 ## Modules
 
@@ -37,7 +37,7 @@ Complete API reference for up.audio across 34 modules and 629 exported symbols.
 | [Studio FX Fluent Receivers](#fx_receivers) | `src/fx_receivers.up` | 21 | Fluent AudioBuffer studio effect chaining extensions. |
 | [Lazy Pipelines & Automation Curves](#pipeline) | `src/pipeline.up` | 29 | Single-pass cache-resident lazy block-fused DspChain (buf.lazy()) and sample-accurate linear/exponential/step AutomationCurve. |
 | [AudioGraph DAG & PDC](#audio_graph) | `src/audio_graph.up` | 28 | Modular node-based AudioGraph DAG with topological sorting, automatic Plugin Delay Compensation (PDC), automated gain, and Analyzer nodes. |
-| [upflow Parallelism & Streaming](#parallel) | `src/parallel.up` | 18 | Multi-core AudioFlowPool and AudioFlowGroup backed by up/down OS threads and Pipe queues, parallel STFT/ISTFT/batch/stem mixing, and cooperative side-routine streaming. |
+| [upflow Parallelism & Streaming](#parallel) | `src/parallel.up` | 17 | Multi-core AudioFlowPool and AudioFlowGroup backed by up/down OS threads and Pipe queues, parallel STFT/ISTFT/batch/stem mixing, and cooperative side-routine streaming. |
 | [Parallel CQT & Chunking Receivers](#parallel_ext) | `src/parallel_ext.up` | 5 | Multi-core cqtParallel, AudioBuffer.chunks() cooperative chunking, and fluent parallel Spectrogram receivers. |
 | [Reactive Automation & K-Weighted Metering](#reactive) | `src/reactive.up` | 30 | Watched DSP parameters (WatchParam / .stream() / .subscribe()), zipper-free linear/exponential ParamSmoother, ReactiveDspProcessor, and ITU-R BS.1770-4 K-weighted AudioMeter streams. |
 
@@ -6130,7 +6130,7 @@ Returns: BeatResult containing BPM, beat times in seconds, and beat frame indice
 func medianFloat(vals: List<float>) -> float
 ```
 
-Compute the median value of a small float list via insertion sort.
+Compute the median value of a float list using native sorting.
 
 Parameters:
 - `vals`: Input list of floats.
@@ -8090,26 +8090,13 @@ Returns: Configured AudioGraph ready for .render(durationSec).
 
 Multi-core AudioFlowPool and AudioFlowGroup backed by up/down OS threads and Pipe queues, parallel STFT/ISTFT/batch/stem mixing, and cooperative side-routine streaming. Source file: `src/parallel.up`.
 
-### `floatsToCmem`
-
-```text
-func floatsToCmem(xs: List<float>) -> CMem
-```
-
-Copy a List<float> into a scope-owned CMem raw float64 buffer.
-
-Parameters:
-- `xs`: Source float list.
-
-Returns: Scope-owned CMem containing len(xs) * 8 bytes.
-
 ### `stftFrameWorker`
 
 ```text
 func stftFrameWorker(sigPtr: Ptr, totalFrames: int, winPtr: Ptr, revPtr: Ptr, twRePtr: Ptr, twImPtr: Ptr, outMagPtr: Ptr, outRePtr: Ptr, outImPtr: Ptr, nFft: int, hopSize: int, fStart: int, fEnd: int) -> int
 ```
 
-Parallel upflow worker computing STFT frames [fStart, fEnd) directly into raw CMem magnitude/real/imag buffers.
+Parallel upflow worker computing STFT frames [fStart, fEnd) directly into native List<float> magnitude/real/imag buffers.
 
 Parameters:
 - `sigPtr`: Raw float64 pointer to mono input samples.
