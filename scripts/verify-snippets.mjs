@@ -278,7 +278,7 @@ function detectUpVersionLabel() {
   const res = spawnSync(UP_BIN, ["version"], { encoding: "utf8" });
   const raw = (res.stdout || "").trim();
   const m = raw.match(/up\s+([0-9]+\.[0-9]+\.[0-9]+)/);
-  return m ? `up ${m[1]} (-O3)` : "up 0.5.7 (-O3)";
+  return m ? `up ${m[1]} (-O3)` : "up 0.5.8 (-O3)";
 }
 
 function runOneSnippet(s, idx, tmpRoot) {

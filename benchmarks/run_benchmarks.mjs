@@ -227,7 +227,7 @@ function main() {
       cores: cpus.length,
       os: `${os.platform()} ${os.arch()}`,
       upVersion: `${upVer} (LLVM 18 embedded -O3)`,
-      cCompiler: "C99 (Clang/Zig cc -O3)",
+      cCompiler: "C99 (cc -O3)",
       pythonVersion: `Python ${pyVer} (pure stdlib)`,
       upRssMb: upRes.meta.rss_mb || 0,
       sampleRate: 44100,
