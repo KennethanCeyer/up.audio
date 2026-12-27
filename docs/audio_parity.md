@@ -90,7 +90,7 @@ up run -O3 benchmarks/bench_architecture.up
 
 ## `up` Compiler & Runtime Engineering Notes
 
-During this overhaul (verified through `up 0.5.8`), 6 concrete compiler/runtime behaviors were verified and cleanly handled:
+During this overhaul (verified through `up 0.5.10`), 6 concrete compiler/runtime behaviors were verified and cleanly handled:
 
 1. **Sendable thread boundaries in `upflow`**: `up worker(...)` enforces `Sendable` parameters and return types (`List<T>` cannot cross thread boundaries directly). `src/parallel.up` marshals buffers cleanly via scope-owned `CMem` (`c.alloc` / `Ptr`) and coordinates workers via `import pipe`, while copying read-only tables once into thread-local `List<float>` inside workers for full LLVM vectorization speed.
 2. **Closure capture of mutable scalars**: Capturing a `List<T>` or class instance (e.g. `log.push(val)` or `smoother.setTarget(v)`) rather than mutating a captured primitive scalar guarantees portable LLVM IR and 0 leaks across compiler releases.

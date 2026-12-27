@@ -506,7 +506,7 @@ func timeStretch(buf: AudioBuffer, rate: float, nFft: int = 1024, hopSize: int =
             expStep = omegaStep * float(b)
             dp = p1 - p0 - expStep
             # Wrap dp into [-pi, pi]
-            dp = dp - AUDIO_TAU * math.floor((dp + math.pi()) / AUDIO_TAU)
+            dp -= AUDIO_TAU * math.floor((dp + math.pi()) / AUDIO_TAU)
             if of > 0 {
                 phaseAcc[b] += expStep + dp
             }

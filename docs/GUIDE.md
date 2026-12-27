@@ -18,13 +18,13 @@ name = "my-audio-app"
 version = "0.1.0"
 
 [toolchain]
-up = "0.5.8"
+up = "0.5.10"
 
 [dependencies]
 "up.audio" = "0.1.0"
 ```
 
-Requires `up` 0.5.8 or newer (see [uplang.dev](https://uplang.dev)). Compile DSP chains with `-O3` (`up run -O3` / `up build -O3`).
+Requires `up` 0.5.10 or newer (see [uplang.dev](https://uplang.dev)). Compile DSP chains with `-O3` (`up run -O3` / `up build -O3`).
 
 ```up
 import { upAudioVersion } from up.audio
