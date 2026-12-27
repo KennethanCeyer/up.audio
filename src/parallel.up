@@ -1,6 +1,6 @@
 # up.audio: Multi-core upflow parallelism (AudioFlowPool, AudioFlowGroup, parallel STFT/ISTFT/batch/convolution) and Pipe + side-routine streaming audio
 
-import c
+import bytes
 import math
 import pipe
 import AudioBuffer, audioNew, AUDIO_TAU, clampF from buffer
@@ -10,38 +10,7 @@ import melSpectrogram, mfcc, pitchEstimateYin from dsp.features
 import fftConvolve from convolution
 import AudioReader, AudioWriter from codec_aiff_au
 
-## Copy a List<float> into a scope-owned CMem raw float64 buffer.
-##
-## @param xs Source float list.
-## @return Scope-owned CMem containing len(xs) * 8 bytes.
-func floatsToCmem(xs: List<float>) -> CMem {
-    n = len(xs)
-    mem = c.alloc(max(8, n * 8))
-    p = mem.ptr()
-    i = 0
-    while i < n {
-        p.writeF64(i * 8, xs[i])
-        i += 1
-    }
-    return mem
-}
-
-## Copy n float64 elements from a raw Ptr back into a List<float>.
-##
-## @param ptr Source Ptr containing float64 values.
-## @param n Number of elements to read.
-## @return Newly allocated List<float> of length n.
-func ptrToFloats(ptr: Ptr, n: int) -> List<float> {
-    out = listFill(max(0, n), 0.0)
-    i = 0
-    while i < n {
-        out[i] = ptr.readF64(i * 8)
-        i += 1
-    }
-    return out
-}
-
-## Parallel upflow worker computing STFT frames [fStart, fEnd) directly into raw CMem magnitude/real/imag buffers.
+## Parallel upflow worker computing STFT frames [fStart, fEnd) directly into native List<float> magnitude/real/imag buffers.
 ##
 ## @param sigPtr Raw float64 pointer to mono input samples.
 ## @param totalFrames Total number of input samples.
@@ -167,10 +136,8 @@ func stftParallel(buf: AudioBuffer, nFft: int = 1024, hopSize: int = 256, worker
     }
 
     win = windowHann(nFft)
-    sigMem = floatsToCmem(mono.samples)
-    winMem = floatsToCmem(win)
-    revMem = c.alloc(nFft * 4)
-    revP = revMem.ptr()
+    revBuf = bytes.alloc(nFft * 4)
+    revP = revBuf.ptr()
     revP.writeI32(0, 0)
     j = 0
     for i in range(1, nFft) {
@@ -179,28 +146,28 @@ func stftParallel(buf: AudioBuffer, nFft: int = 1024, hopSize: int = 256, worker
         j = j ^ bit
         revP.writeI32(i * 4, j)
     }
-    twReMem = c.alloc(nFft * 8)
-    twImMem = c.alloc(nFft * 8)
-    twReP = twReMem.ptr()
-    twImP = twImMem.ptr()
+    twRe = listFill(nFft, 0.0)
+    twIm = listFill(nFft, 0.0)
     sz = 8
     while sz <= nFft {
         half = sz >> 1
         ang = -AUDIO_TAU / float(sz)
         for k in range(half) {
             a = ang * float(k)
-            twReP.writeF64((half + k) * 8, math.cos(a))
-            twImP.writeF64((half + k) * 8, math.sin(a))
+            twRe[half + k] = math.cos(a)
+            twIm[half + k] = math.sin(a)
         }
         sz = sz << 1
     }
+    twReP = twRe.cPtr()
+    twImP = twIm.cPtr()
 
     totalBins = nFrames * bins
-    outMagMem = c.alloc(max(8, totalBins * 8))
-    outReMem = c.alloc(max(8, totalBins * 8))
-    outImMem = c.alloc(max(8, totalBins * 8))
-    sp = sigMem.ptr(); wp = winMem.ptr()
-    mp = outMagMem.ptr(); rp = outReMem.ptr(); ip = outImMem.ptr()
+    outMag = listFill(max(1, totalBins), 0.0)
+    outRe = listFill(max(1, totalBins), 0.0)
+    outIm = listFill(max(1, totalBins), 0.0)
+    sp = mono.samples.cPtr(); wp = win.cPtr()
+    mp = outMag.cPtr(); rp = outRe.cPtr(); ip = outIm.cPtr()
 
     if workers <= 2 {
         mid = nFrames / 2
@@ -216,9 +183,9 @@ func stftParallel(buf: AudioBuffer, nFft: int = 1024, hopSize: int = 256, worker
         _ = (down f0) + (down f1) + (down f2) + (down f3)
     }
 
-    spec = Spectrogram(nFrames, bins, mono.sampleRate, nFft, hopSize, ptrToFloats(mp, totalBins))
-    spec.re = ptrToFloats(rp, totalBins)
-    spec.im = ptrToFloats(ip, totalBins)
+    spec = Spectrogram(nFrames, bins, mono.sampleRate, nFft, hopSize, outMag)
+    spec.re = outRe
+    spec.im = outIm
     return spec
 }
 
@@ -310,11 +277,8 @@ func istftParallel(spec: Spectrogram, hopSize: int = 0, workers: int = 4) -> Aud
     }
 
     win = windowHann(nFft)
-    winMem = floatsToCmem(win)
-    inReMem = floatsToCmem(spec.re)
-    inImMem = floatsToCmem(spec.im)
-    revMem = c.alloc(nFft * 4)
-    revP = revMem.ptr()
+    revBuf = bytes.alloc(nFft * 4)
+    revP = revBuf.ptr()
     revP.writeI32(0, 0)
     j = 0
     for i in range(1, nFft) {
@@ -323,25 +287,25 @@ func istftParallel(spec: Spectrogram, hopSize: int = 0, workers: int = 4) -> Aud
         j = j ^ bit
         revP.writeI32(i * 4, j)
     }
-    twReMem = c.alloc(nFft * 8)
-    twImMem = c.alloc(nFft * 8)
-    twReP = twReMem.ptr()
-    twImP = twImMem.ptr()
+    twRe = listFill(nFft, 0.0)
+    twIm = listFill(nFft, 0.0)
     sz = 2
     while sz <= nFft {
         half = sz >> 1
         ang = AUDIO_TAU / float(sz)
         for k in range(half) {
             a = ang * float(k)
-            twReP.writeF64((half + k) * 8, math.cos(a))
-            twImP.writeF64((half + k) * 8, math.sin(a))
+            twRe[half + k] = math.cos(a)
+            twIm[half + k] = math.sin(a)
         }
         sz = sz << 1
     }
+    twReP = twRe.cPtr()
+    twImP = twIm.cPtr()
 
-    frameOutMem = c.alloc(max(8, nFrames * nFft * 8))
-    foP = frameOutMem.ptr()
-    rp = inReMem.ptr(); ip = inImMem.ptr(); wp = winMem.ptr()
+    frameOut = listFill(max(1, nFrames * nFft), 0.0)
+    foP = frameOut.cPtr()
+    rp = spec.re.cPtr(); ip = spec.im.cPtr(); wp = win.cPtr()
 
     if workers <= 2 {
         mid = nFrames / 2
@@ -582,17 +546,15 @@ class AudioFlowGroup {
         for i in range(nStems) {
             if this.stems[i].frames > maxFrames { maxFrames = this.stems[i].frames }
         }
-        dstMem = c.alloc(max(16, maxFrames * 2 * 8))
-        dp = dstMem.ptr()
-        for i in range(maxFrames * 2) { dp.writeF64(i * 8, 0.0) }
+        dst = listFill(max(2, maxFrames * 2), 0.0)
+        dp = dst.cPtr()
 
         for i in range(nStems) {
             st = this.stems[i]
             ang = (this.pans[i] + 1.0) * 0.25 * math.pi()
             gL = this.gains[i] * math.cos(ang)
             gR = this.gains[i] * math.sin(ang)
-            srcMem = floatsToCmem(st.samples)
-            sp = srcMem.ptr()
+            sp = st.samples.cPtr()
             nf = st.frames
             if nf < 256 || workers <= 1 {
                 _ = mixStemStripWorker(sp, st.channels, nf, dp, gL, gR, 0, nf)
@@ -610,7 +572,7 @@ class AudioFlowGroup {
                 _ = (down f0) + (down f1) + (down f2) + (down f3)
             }
         }
-        return AudioBuffer(maxFrames, 2, this.sampleRate, ptrToFloats(dp, maxFrames * 2))
+        return AudioBuffer(maxFrames, 2, this.sampleRate, dst)
     }
 }
 

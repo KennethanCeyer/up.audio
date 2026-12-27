@@ -9,15 +9,7 @@ func medianFloatList(xs: List<float>) -> float {
     n = len(xs)
     if n == 0 { return 0.0 }
     cp = xs.clone()
-    for i in range(1, n) {
-        key = cp[i]
-        j = i - 1
-        while j >= 0 && cp[j] > key {
-            cp[j + 1] = cp[j]
-            j -= 1
-        }
-        cp[j + 1] = key
-    }
+    cp.sort()
     return cp[n / 2]
 }
 
