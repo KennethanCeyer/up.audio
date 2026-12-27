@@ -3,10 +3,10 @@
 import math
 
 ## Ratio of a circle's circumference to its diameter (pi).
-const AUDIO_PI: float = 3.14159265358979323846
+const AUDIO_PI: float = math.pi()
 
 ## Full turn in radians (2 * pi).
-const AUDIO_TAU: float = 6.28318530717958647692
+const AUDIO_TAU: float = 2.0 * math.pi()
 
 ## Clamp a floating-point value to the inclusive interval [lo, hi].
 ##

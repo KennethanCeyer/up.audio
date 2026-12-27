@@ -211,9 +211,7 @@ func wavEncodeF32(buf: AudioBuffer) -> Bytes {
 ## @param v Non-negative integer value.
 ## @return nil
 func writeU64Le(b: Bytes, off: int, v: int) -> nil {
-    for i in range(8) {
-        _ = b.set(off + i, (v >> (i * 8)) & 255)
-    }
+    _ = b.writeU64Le(off, v)
 }
 
 ## Read a 64-bit unsigned integer in little-endian byte order from Bytes b at offset off.
@@ -222,11 +220,7 @@ func writeU64Le(b: Bytes, off: int, v: int) -> nil {
 ## @param off Starting byte offset (reads 8 bytes).
 ## @return Decoded integer value.
 func readU64Le(b: Bytes, off: int) -> int {
-    res = 0
-    for i in range(8) {
-        res = res | (b.get(off + i) << (i * 8))
-    }
-    return res
+    return b.readU64Le(off)
 }
 
 ## Decode WAV PCM/Float/G.711 payload bytes into an AudioBuffer given validated format parameters.

@@ -42,7 +42,7 @@ export const REFERENCE_MODULES = [
         "kind": "const",
         "name": "AUDIO_PI",
         "owner": "",
-        "signature": "const AUDIO_PI: float = 3.14159265358979323846",
+        "signature": "const AUDIO_PI: float = math.pi()",
         "line": 6,
         "summary": "Ratio of a circle's circumference to its diameter (pi).",
         "details": "",
@@ -56,7 +56,7 @@ export const REFERENCE_MODULES = [
         "kind": "const",
         "name": "AUDIO_TAU",
         "owner": "",
-        "signature": "const AUDIO_TAU: float = 6.28318530717958647692",
+        "signature": "const AUDIO_TAU: float = 2.0 * math.pi()",
         "line": 9,
         "summary": "Full turn in radians (2 * pi).",
         "details": "",
@@ -4804,7 +4804,7 @@ export const REFERENCE_MODULES = [
         "name": "readU64Le",
         "owner": "",
         "signature": "func readU64Le(b: Bytes, off: int) -> int",
-        "line": 224,
+        "line": 222,
         "summary": "Read a 64-bit unsigned integer in little-endian byte order from Bytes b at offset off.",
         "details": "",
         "params": [
@@ -4827,7 +4827,7 @@ export const REFERENCE_MODULES = [
         "name": "wavDecodePayload",
         "owner": "",
         "signature": "func wavDecodePayload(data: Bytes, body: int, csz: int, audioFmt: int, channels: int, sr: int, bits: int) -> AudioBuffer",
-        "line": 242,
+        "line": 236,
         "summary": "Decode WAV PCM/Float/G.711 payload bytes into an AudioBuffer given validated format parameters.",
         "details": "",
         "params": [
@@ -4870,7 +4870,7 @@ export const REFERENCE_MODULES = [
         "name": "wavDecode",
         "owner": "",
         "signature": "func wavDecode(data: Bytes) -> AudioBuffer",
-        "line": 307,
+        "line": 301,
         "summary": "Decode a RIFF WAV or EBU RF64 (4GB+) byte buffer (8/16/24-bit PCM, 32-bit IEEE float, G.711 mu-Law/A-Law) into an AudioBuffer.",
         "details": "Automatically handles RF64 `ds64` 64-bit chunk sizes as well as BWF `bext` and `LIST/INFO` metadata chunks.",
         "params": [
@@ -4889,7 +4889,7 @@ export const REFERENCE_MODULES = [
         "name": "wavEncodeBwf",
         "owner": "",
         "signature": "func wavEncodeBwf(buf: AudioBuffer, bwf: BwfMetadata, meta: AudioMetadata = AudioMetadata(), bitDepth: int = 16) -> Bytes",
-        "line": 447,
+        "line": 441,
         "summary": "Encode an AudioBuffer into a Broadcast Wave Format (BWF) RIFF WAV container with `bext` and optional `LIST/INFO` chunks.",
         "details": "",
         "params": [
@@ -4920,7 +4920,7 @@ export const REFERENCE_MODULES = [
         "name": "wavDecodeListChunk",
         "owner": "",
         "signature": "func wavDecodeListChunk(data: Bytes, body: int, csz: int) -> AudioMetadata",
-        "line": 509,
+        "line": 503,
         "summary": "Decode a `LIST/INFO` chunk slice from a WAV/RF64 byte buffer.",
         "details": "",
         "params": [
@@ -4947,7 +4947,7 @@ export const REFERENCE_MODULES = [
         "name": "wavDecodeBextChunk",
         "owner": "",
         "signature": "func wavDecodeBextChunk(data: Bytes, body: int, csz: int) -> BwfMetadata",
-        "line": 519,
+        "line": 513,
         "summary": "Decode a BWF `bext` chunk slice from a WAV/RF64 byte buffer.",
         "details": "",
         "params": [
@@ -4974,7 +4974,7 @@ export const REFERENCE_MODULES = [
         "name": "wavReadMetadata",
         "owner": "",
         "signature": "func wavReadMetadata(data: Bytes) -> AudioMetadata",
-        "line": 527,
+        "line": 521,
         "summary": "Read `LIST/INFO` metadata tags from a RIFF WAV or RF64 byte buffer.",
         "details": "",
         "params": [
@@ -4993,7 +4993,7 @@ export const REFERENCE_MODULES = [
         "name": "wavReadBwf",
         "owner": "",
         "signature": "func wavReadBwf(data: Bytes) -> BwfMetadata",
-        "line": 552,
+        "line": 546,
         "summary": "Read Broadcast Wave Format (BWF) `bext` metadata from a RIFF WAV or RF64 byte buffer.",
         "details": "",
         "params": [
@@ -5012,7 +5012,7 @@ export const REFERENCE_MODULES = [
         "name": "muLawEncode",
         "owner": "",
         "signature": "func muLawEncode(buf: AudioBuffer) -> Bytes",
-        "line": 579,
+        "line": 573,
         "summary": "Encode an AudioBuffer into raw 8-bit ITU-T G.711 mu-law companded bytes.",
         "details": "",
         "params": [
@@ -5031,7 +5031,7 @@ export const REFERENCE_MODULES = [
         "name": "muLawDecode",
         "owner": "",
         "signature": "func muLawDecode(data: Bytes, sr: int = 8000, channels: int = 1, offset: int = 0, length: int = -1) -> AudioBuffer",
-        "line": 615,
+        "line": 609,
         "summary": "Decode raw 8-bit ITU-T G.711 mu-law bytes into an AudioBuffer.",
         "details": "",
         "params": [
@@ -5066,7 +5066,7 @@ export const REFERENCE_MODULES = [
         "name": "aLawEncode",
         "owner": "",
         "signature": "func aLawEncode(buf: AudioBuffer) -> Bytes",
-        "line": 645,
+        "line": 639,
         "summary": "Encode an AudioBuffer into raw 8-bit ITU-T G.711 A-law companded bytes.",
         "details": "",
         "params": [
@@ -5085,7 +5085,7 @@ export const REFERENCE_MODULES = [
         "name": "aLawDecode",
         "owner": "",
         "signature": "func aLawDecode(data: Bytes, sr: int = 8000, channels: int = 1, offset: int = 0, length: int = -1) -> AudioBuffer",
-        "line": 686,
+        "line": 680,
         "summary": "Decode raw 8-bit ITU-T G.711 A-law bytes into an AudioBuffer.",
         "details": "",
         "params": [
@@ -5120,7 +5120,7 @@ export const REFERENCE_MODULES = [
         "name": "wavEncodeMuLaw",
         "owner": "",
         "signature": "func wavEncodeMuLaw(buf: AudioBuffer) -> Bytes",
-        "line": 719,
+        "line": 713,
         "summary": "Encode an AudioBuffer into a RIFF WAVE container using 8-bit G.711 mu-law (format 7).",
         "details": "",
         "params": [
@@ -5139,7 +5139,7 @@ export const REFERENCE_MODULES = [
         "name": "wavEncodeALaw",
         "owner": "",
         "signature": "func wavEncodeALaw(buf: AudioBuffer) -> Bytes",
-        "line": 744,
+        "line": 738,
         "summary": "Encode an AudioBuffer into a RIFF WAVE container using 8-bit G.711 A-law (format 6).",
         "details": "",
         "params": [
@@ -6081,7 +6081,7 @@ export const REFERENCE_MODULES = [
         "name": "decodeAudio",
         "owner": "",
         "signature": "func decodeAudio(data: Bytes) -> AudioBuffer",
-        "line": 283,
+        "line": 284,
         "summary": "Automatically detect the container format (RIFF WAV, RF64 WAV, FLAC, AIFF, Sun AU, .upaud, or Ogg Vorbis) and decode into an AudioBuffer.",
         "details": "Leading ID3v2 tags are automatically skipped before format detection.",
         "params": [
@@ -6100,7 +6100,7 @@ export const REFERENCE_MODULES = [
         "name": "loadOgg",
         "owner": "",
         "signature": "func loadOgg(path: str) -> AudioBuffer",
-        "line": 304,
+        "line": 305,
         "summary": "Load and decode an Ogg Vorbis (.ogg) file from disk into an AudioBuffer.",
         "details": "",
         "params": [
@@ -6119,7 +6119,7 @@ export const REFERENCE_MODULES = [
         "name": "loadAudio",
         "owner": "",
         "signature": "func loadAudio(path: str) -> AudioBuffer",
-        "line": 312,
+        "line": 313,
         "summary": "Read an audio file from disk and automatically decode its container format into an AudioBuffer.",
         "details": "",
         "params": [
@@ -6138,7 +6138,7 @@ export const REFERENCE_MODULES = [
         "name": "saveAudio",
         "owner": "",
         "signature": "func saveAudio(path: str, buf: AudioBuffer) -> int",
-        "line": 323,
+        "line": 324,
         "summary": "Encode and write an AudioBuffer to disk inferring the container format from the file extension.",
         "details": "Supports .wav (16-bit PCM), .aif/.aiff, .flac, .au, and .upaud.",
         "params": [
@@ -6161,7 +6161,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioReader",
         "owner": "",
         "signature": "class AudioReader",
-        "line": 333,
+        "line": 334,
         "summary": "Streaming chunked WAV audio reader that yields fixed-size AudioBuffer blocks on demand.",
         "details": "",
         "params": [],
@@ -6175,7 +6175,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioReader.init",
         "owner": "AudioReader",
         "signature": "func AudioReader.init(path: str)",
-        "line": 347,
+        "line": 348,
         "summary": "Open a WAV file path for chunked streaming reads.",
         "details": "",
         "params": [
@@ -6194,7 +6194,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioReader.eof",
         "owner": "AudioReader",
         "signature": "func AudioReader.eof() -> bool",
-        "line": 395,
+        "line": 396,
         "summary": "Return true when all frames have been read.",
         "details": "",
         "params": [],
@@ -6208,7 +6208,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioReader.readChunk",
         "owner": "AudioReader",
         "signature": "func AudioReader.readChunk(maxFrames: int = 512) -> AudioBuffer",
-        "line": 403,
+        "line": 404,
         "summary": "Read up to maxFrames frames from the stream into a new AudioBuffer chunk.",
         "details": "",
         "params": [
@@ -6227,7 +6227,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioWriter",
         "owner": "",
         "signature": "class AudioWriter",
-        "line": 430,
+        "line": 431,
         "summary": "Streaming chunked WAV audio writer that encodes incoming blocks sequentially to disk.",
         "details": "",
         "params": [],
@@ -6241,7 +6241,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioWriter.init",
         "owner": "AudioWriter",
         "signature": "func AudioWriter.init(path: str, sampleRate: int = 48000, channels: int = 2)",
-        "line": 443,
+        "line": 444,
         "summary": "Create a streaming WAV writer for the given destination path and PCM geometry.",
         "details": "",
         "params": [
@@ -6268,7 +6268,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioWriter.writeChunk",
         "owner": "AudioWriter",
         "signature": "func AudioWriter.writeChunk(chunk: AudioBuffer) -> int",
-        "line": 456,
+        "line": 457,
         "summary": "Encode and enqueue an AudioBuffer chunk as 16-bit PCM bytes.",
         "details": "",
         "params": [
@@ -6287,7 +6287,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioWriter.close",
         "owner": "AudioWriter",
         "signature": "func AudioWriter.close() -> int",
-        "line": 475,
+        "line": 476,
         "summary": "Finalize the RIFF/WAVE header with exact chunk sizes and flush the file to disk.",
         "details": "",
         "params": [],
@@ -6301,7 +6301,7 @@ export const REFERENCE_MODULES = [
         "name": "saveWav",
         "owner": "",
         "signature": "func saveWav(path: str, buf: AudioBuffer) -> int",
-        "line": 505,
+        "line": 506,
         "summary": "Encode and write an AudioBuffer to disk as a 16 bit PCM WAV file.",
         "details": "",
         "params": [
@@ -6324,7 +6324,7 @@ export const REFERENCE_MODULES = [
         "name": "saveWav24",
         "owner": "",
         "signature": "func saveWav24(path: str, buf: AudioBuffer) -> int",
-        "line": 512,
+        "line": 513,
         "summary": "Encode and write an AudioBuffer to disk as a 24 bit PCM WAV file.",
         "details": "",
         "params": [
@@ -6347,7 +6347,7 @@ export const REFERENCE_MODULES = [
         "name": "saveWavFloat",
         "owner": "",
         "signature": "func saveWavFloat(path: str, buf: AudioBuffer) -> int",
-        "line": 519,
+        "line": 520,
         "summary": "Encode and write an AudioBuffer to disk as a 32 bit IEEE float WAV file.",
         "details": "",
         "params": [
@@ -6370,7 +6370,7 @@ export const REFERENCE_MODULES = [
         "name": "loadWav",
         "owner": "",
         "signature": "func loadWav(path: str) -> AudioBuffer",
-        "line": 525,
+        "line": 526,
         "summary": "Read and decode a WAV file from disk into an AudioBuffer.",
         "details": "",
         "params": [
@@ -6389,7 +6389,7 @@ export const REFERENCE_MODULES = [
         "name": "saveAiff",
         "owner": "",
         "signature": "func saveAiff(path: str, buf: AudioBuffer) -> int",
-        "line": 532,
+        "line": 533,
         "summary": "Encode and write an AudioBuffer to disk as a 16 bit big endian AIFF file.",
         "details": "",
         "params": [
@@ -6412,7 +6412,7 @@ export const REFERENCE_MODULES = [
         "name": "loadAiff",
         "owner": "",
         "signature": "func loadAiff(path: str) -> AudioBuffer",
-        "line": 538,
+        "line": 539,
         "summary": "Read and decode an AIFF file from disk into an AudioBuffer.",
         "details": "",
         "params": [
@@ -6431,7 +6431,7 @@ export const REFERENCE_MODULES = [
         "name": "saveFlac",
         "owner": "",
         "signature": "func saveFlac(path: str, buf: AudioBuffer) -> int",
-        "line": 545,
+        "line": 546,
         "summary": "Encode and write an AudioBuffer to disk as a lossless RFC 9639 FLAC file.",
         "details": "",
         "params": [
@@ -6454,7 +6454,7 @@ export const REFERENCE_MODULES = [
         "name": "loadFlac",
         "owner": "",
         "signature": "func loadFlac(path: str) -> AudioBuffer",
-        "line": 551,
+        "line": 552,
         "summary": "Read and decode a lossless FLAC file from disk into an AudioBuffer.",
         "details": "",
         "params": [
@@ -6473,7 +6473,7 @@ export const REFERENCE_MODULES = [
         "name": "saveAu",
         "owner": "",
         "signature": "func saveAu(path: str, buf: AudioBuffer) -> int",
-        "line": 558,
+        "line": 559,
         "summary": "Encode and write an AudioBuffer to disk as a 16 bit PCM Sun/NeXT AU file.",
         "details": "",
         "params": [
@@ -6496,7 +6496,7 @@ export const REFERENCE_MODULES = [
         "name": "loadAu",
         "owner": "",
         "signature": "func loadAu(path: str) -> AudioBuffer",
-        "line": 564,
+        "line": 565,
         "summary": "Read and decode a Sun/NeXT AU file from disk into an AudioBuffer.",
         "details": "",
         "params": [
@@ -6515,7 +6515,7 @@ export const REFERENCE_MODULES = [
         "name": "saveUpaud",
         "owner": "",
         "signature": "func saveUpaud(path: str, buf: AudioBuffer) -> int",
-        "line": 571,
+        "line": 572,
         "summary": "Encode and write an AudioBuffer to disk in the lossless .upaud format.",
         "details": "",
         "params": [
@@ -6538,7 +6538,7 @@ export const REFERENCE_MODULES = [
         "name": "loadUpaud",
         "owner": "",
         "signature": "func loadUpaud(path: str) -> AudioBuffer",
-        "line": 577,
+        "line": 578,
         "summary": "Read and decode a lossless .upaud file from disk into an AudioBuffer.",
         "details": "",
         "params": [
@@ -6557,7 +6557,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.save",
         "owner": "",
         "signature": "func AudioBuffer.save(path: str) -> int",
-        "line": 585,
+        "line": 586,
         "summary": "Save this AudioBuffer to disk inferring the container format from the file extension.",
         "details": "",
         "params": [
@@ -6576,7 +6576,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.encodeWav",
         "owner": "",
         "signature": "func AudioBuffer.encodeWav(bitDepth: int = 16) -> Bytes",
-        "line": 593,
+        "line": 594,
         "summary": "Encode this AudioBuffer into WAV bytes at the requested bit depth (8, 16, 24, or 32 float).",
         "details": "",
         "params": [
@@ -6595,7 +6595,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.encodeFlac",
         "owner": "",
         "signature": "func AudioBuffer.encodeFlac(blockSize: int = 1024) -> Bytes",
-        "line": 604,
+        "line": 605,
         "summary": "Encode this AudioBuffer into RFC 9639 lossless FLAC bytes.",
         "details": "",
         "params": [

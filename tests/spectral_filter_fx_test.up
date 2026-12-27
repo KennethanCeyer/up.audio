@@ -57,8 +57,8 @@ test "Filter frequency response precision (-3 dB cutoff +-0.5 dB) and 10-band Pa
 
     # 2. Butterworth 4th-order SOS cascade: -3.01 dB at fc, steeper -24 dB/oct rolloff
     sos4 = butterworth(4, fc, sr, "lowpass")
-    wFc = 6.28318530717958647692 * fc / float(sr)
-    wStop = 6.28318530717958647692 * 8000.0 / float(sr)
+    wFc = 2.0 * math.pi() * fc / float(sr)
+    wStop = 2.0 * math.pi() * 8000.0 / float(sr)
     gFc = 1.0; gStop = 1.0
     for i in range(len(sos4)) {
         gFc *= sosSectionGainAt(sos4[i], wFc)

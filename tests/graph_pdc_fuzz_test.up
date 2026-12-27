@@ -148,10 +148,10 @@ test "Adversarial inputs: 0-frame, NaN/Inf sanitization, and deterministic codec
     filtP = biquadLowpass(1000.0, 0.707, 48000).process(pBuf)
     for i in range(filtP.frames) {
         v = filtP.samples[i]
-        assert(v == v && abs(v) < 1e6) # biquad sanitizes NaN/Inf without divergence
+        assert(!math.isNaN(v) && abs(v) < 1e6) # biquad sanitizes NaN/Inf without divergence
     }
     repP = measureLoudness(pBuf)
-    assert(repP.integratedLufs == repP.integratedLufs) # loudness finite on NaN input
+    assert(!math.isNaN(repP.integratedLufs)) # loudness finite on NaN input
 
     # 3. Deterministic PRNG fuzzing of truncated/corrupted container headers across WAV/RF64/FLAC/AIFF/AU/OGG
     magics = ["RIFF", "RF64", "fLaC", "FORM", ".snd", "OggS", "XXXX"]

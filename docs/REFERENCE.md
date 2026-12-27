@@ -73,7 +73,7 @@ Interleaved multi-channel PCM container, channel layout conversions, AudioArray 
 ### `AUDIO_PI`
 
 ```text
-const AUDIO_PI: float = 3.14159265358979323846
+const AUDIO_PI: float = math.pi()
 ```
 
 Ratio of a circle's circumference to its diameter (pi).
@@ -81,7 +81,7 @@ Ratio of a circle's circumference to its diameter (pi).
 ### `AUDIO_TAU`
 
 ```text
-const AUDIO_TAU: float = 6.28318530717958647692
+const AUDIO_TAU: float = 2.0 * math.pi()
 ```
 
 Full turn in radians (2 * pi).

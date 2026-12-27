@@ -89,7 +89,7 @@ import {
 func allFinite(xs: List<float>, maxAbs: float = 1e6) -> bool {
     for i in range(len(xs)) {
         v = xs[i]
-        if v != v || abs(v) > maxAbs { return false }
+        if math.isNaN(v) || abs(v) > maxAbs { return false }
     }
     return true
 }
