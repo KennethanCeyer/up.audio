@@ -127,6 +127,30 @@ func oscTriangle(freq: float, duration: float, sr: int, amp: float) -> AudioBuff
     return audioFromMono(out, sr)
 }
 
+var gAudioSinLut: List<float> = List<float>()
+var gAudioSinLutDiff: List<float> = List<float>()
+
+## Lazily initialize the 4096-entry sine lookup and forward-difference tables used by oscillators.
+##
+## @return nil
+func audioEnsureSinLut() -> nil {
+    if len(gAudioSinLut) == 4097 && len(gAudioSinLutDiff) == 4096 { return }
+    lut = listFill(4097, 0.0)
+    diff = listFill(4096, 0.0)
+    lutStep = AUDIO_TAU / 4096.0
+    for k in range(1025) {
+        v = math.sin(float(k) * lutStep)
+        lut[k] = v
+        lut[2048 - k] = v
+        lut[2048 + k] = -v
+        if k > 0 { lut[4096 - k] = -v }
+    }
+    lut[4096] = 0.0
+    for k in range(4096) { diff[k] = lut[k + 1] - lut[k] }
+    gAudioSinLut = lut
+    gAudioSinLutDiff = diff
+}
+
 ## Synthesize a 2 operator phase modulated (FM) voice with exponential index decay.
 ##
 ## @param carrierHz Carrier frequency in Hz.
@@ -147,13 +171,10 @@ func oscFm(carrierHz: float, modRatio: float, modIndex: float, duration: float, 
     n = max(0, int(round(duration * float(sr))))
     out = listFill(n, 0.0)
     if n <= 0 { return audioFromMono(out, sr) }
+    audioEnsureSinLut()
     lutN = 4096
     lutMask = 4095
-    lut = listFill(lutN + 1, 0.0)
-    lutStep = AUDIO_TAU / float(lutN)
-    for k in range(lutN + 1) {
-        lut[k] = math.sin(float(k) * lutStep)
-    }
+    lut = gAudioSinLut
     fsr = float(sr)
     fLut = float(lutN)
     carInc = carrierHz * fLut / fsr
@@ -313,23 +334,12 @@ func synthChordFm(midiNotes: List<float>, duration: float, sr: int, modRatio: fl
     nNotes = len(midiNotes)
     if n <= 0 || nNotes == 0 { return audioFromMono(acc, sr) }
 
-    # Quarter-wave symmetric 4096-entry sine LUT + slope table for 1-FMA linear interpolation
+    # Quarter-wave symmetric 4096-entry sine LUT + slope table (cached) for 1-FMA linear interpolation
+    audioEnsureSinLut()
     lutN = 4096
     lutMask = 4095
-    lut = listFill(lutN + 1, 0.0)
-    lutDiff = listFill(lutN, 0.0)
-    lutStep = AUDIO_TAU / float(lutN)
-    for k in range(1025) {
-        v = math.sin(float(k) * lutStep)
-        lut[k] = v
-        lut[2048 - k] = v
-        lut[2048 + k] = -v
-        if k > 0 { lut[4096 - k] = -v }
-    }
-    lut[4096] = 0.0
-    for k in range(lutN) {
-        lutDiff[k] = lut[k + 1] - lut[k]
-    }
+    lut = gAudioSinLut
+    lutDiff = gAudioSinLutDiff
 
     fsr = float(sr)
     fLut = float(lutN)

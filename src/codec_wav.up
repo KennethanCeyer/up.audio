@@ -59,7 +59,7 @@ func readI24Le(b: Bytes, off: int) -> int {
 ## @param off Byte offset to read from.
 ## @return Signed integer in [-8388608, 8388607].
 func readI24Be(b: Bytes, off: int) -> int {
-    u = (b.get(off) << 16) | (b.get(off + 1) << 8) | b.get(off + 2)
+    u = b.readU24Be(off)
     if u >= 8388608 { return u - 16777216 }
     return u
 }
@@ -387,7 +387,7 @@ func wavEncodeRf64(
     if bextBody.len() > 0 {
         _ = out.writeU32Be(pos, 0x62657874) # "bext"
         _ = out.writeU32Le(pos + 4, bextBody.len())
-        for i in range(bextBody.len()) { _ = out.set(pos + 8 + i, bextBody.get(i)) }
+        _ = out.copyFrom(pos + 8, bextBody, 0, bextBody.len())
         pos += bextTotal
     }
     _ = out.writeU32Be(pos, 0x666D7420) # "fmt "
@@ -421,7 +421,7 @@ func wavEncodeRf64(
     if hasList {
         _ = out.writeU32Be(pos, 0x4C495354) # "LIST"
         _ = out.writeU32Le(pos + 4, listBody.len())
-        for i in range(listBody.len()) { _ = out.set(pos + 8 + i, listBody.get(i)) }
+        _ = out.copyFrom(pos + 8, listBody, 0, listBody.len())
     }
     return out
 }
@@ -454,7 +454,7 @@ func wavEncodeBwf(buf: AudioBuffer, bwf: BwfMetadata, meta: AudioMetadata = Audi
     pos = 12
     _ = out.writeU32Be(pos, 0x62657874)
     _ = out.writeU32Le(pos + 4, bextBody.len())
-    for i in range(bextBody.len()) { _ = out.set(pos + 8 + i, bextBody.get(i)) }
+    _ = out.copyFrom(pos + 8, bextBody, 0, bextBody.len())
     pos += bextTotal
     _ = out.writeU32Be(pos, 0x666D7420)
     _ = out.writeU32Le(pos + 4, 16)
@@ -484,7 +484,7 @@ func wavEncodeBwf(buf: AudioBuffer, bwf: BwfMetadata, meta: AudioMetadata = Audi
     if hasList {
         _ = out.writeU32Be(pos, 0x4C495354)
         _ = out.writeU32Le(pos + 4, listBody.len())
-        for i in range(listBody.len()) { _ = out.set(pos + 8 + i, listBody.get(i)) }
+        _ = out.copyFrom(pos + 8, listBody, 0, listBody.len())
     }
     return out
 }

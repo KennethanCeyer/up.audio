@@ -6,12 +6,12 @@ export const DOCS_GETTING_STARTED = [
     group: "Getting Started",
     title: "Installation",
     subtitle: "Add up.audio with upkg, verify your toolchain, and configure project dependencies",
-    description: "Install up.audio into any up 0.5.11+ project via upkg CLI or upkg.toml, verify native embedded LLVM compilation, and resolve setup issues.",
+    description: "Install up.audio into any up 0.5.14+ project via upkg CLI or upkg.toml, verify native embedded LLVM compilation, and resolve setup issues.",
     sections: [
       {
         id: "toolchain-install",
         heading: "Install with upkg",
-        body: "up.audio is a pure-up audio DSP, synthesis, spectral analysis, and codec package with zero C/C++ or Python runtime dependencies. Add it to any up 0.5.11+ project using upkg (upkg.uplang.dev) via CLI or manifest.",
+        body: "up.audio is a pure-up audio DSP, synthesis, spectral analysis, and codec package with zero C/C++ or Python runtime dependencies. Add it to any up 0.5.14+ project using upkg (upkg.uplang.dev) via CLI or manifest.",
         widget: "os-install",
         callout: {
           tone: "info",

@@ -1,6 +1,6 @@
 # API Reference
 
-Complete API reference for up.audio across 34 modules and 628 exported symbols.
+Complete API reference for up.audio across 34 modules and 629 exported symbols.
 
 ## Modules
 
@@ -24,7 +24,7 @@ Complete API reference for up.audio across 34 modules and 628 exported symbols.
 | [OGG Container & Vorbis Codebooks](#codec_ogg) | `src/codec_ogg.up` | 15 | RFC 3533 OggS page framing, CRC-32 verification, LSB bitreader, and Vorbis I canonical Huffman/VQ codebook parser. |
 | [OGG Vorbis I Decoder](#codec_vorbis) | `src/codec_vorbis.up` | 15 | Pure-up Vorbis I audio decoder supporting Floor 1 synthesis, Residue 0/1/2, polar channel coupling, fast IMDCT, and overlap-add. |
 | [AIFF, AU, .upaud & Streaming I/O](#codec_aiff_au) | `src/codec_aiff_au.up` | 35 | Apple AIFF, Sun/NeXT AU, .upaud lossless codecs, unified decodeAudio/loadAudio/saveAudio, and streaming AudioReader/AudioWriter. |
-| [Oscillators, Envelopes & Music Theory](#synth) | `src/synth.up` | 23 | PolyBLEP oscillators, FM/wavetable/polyphonic chord synthesis, white/pink noise, Karplus-Strong, ADSR, LFO, and scale/chord/tempo helpers. |
+| [Oscillators, Envelopes & Music Theory](#synth) | `src/synth.up` | 24 | PolyBLEP oscillators, FM/wavetable/polyphonic chord synthesis, white/pink noise, Karplus-Strong, ADSR, LFO, and scale/chord/tempo helpers. |
 | [Object-Oriented Synthesizers](#synth_instruments) | `src/synth_instruments.up` | 21 | AhdsrEnvelope, Lfo, WavetableSynth, FmSynth, AdditiveSynth, GranularSynth, and KarplusStrong instrument classes. |
 | [Biquad, Moog & FIR Filters](#filter) | `src/filter.up` | 21 | RBJ Biquad IIR sections with magnitude/phase response, 4-pole Moog ladder, 3-band EQ, FIR filtering, DC block, and pre/de-emphasis. |
 | [SOS, SVF & Parametric EQ](#filter_eq) | `src/filter_eq.up` | 40 | SosSection/SosFilter cascades, Cytomic TPT SvfFilter, multi-band ParametricEq with frequency/phase curves, and fluent filter receivers. |
@@ -4249,6 +4249,16 @@ Parameters:
 - `amp`: Peak amplitude.
 
 Returns: Mono AudioBuffer containing the triangle wave.
+
+### `audioEnsureSinLut`
+
+```text
+func audioEnsureSinLut() -> nil
+```
+
+Lazily initialize the 4096-entry sine lookup and forward-difference tables used by oscillators.
+
+Returns: nil
 
 ### `oscFm`
 

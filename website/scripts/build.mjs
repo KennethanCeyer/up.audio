@@ -12,7 +12,7 @@ const SITE_URL = "https://audio.uplang.dev";
 
 function isExecutable(p) {
   try {
-    fs.accessSync(p, fs.constants.X_OK);
+    fs.accessSync(p, process.platform === "win32" ? fs.constants.F_OK : fs.constants.X_OK);
     return true;
   } catch {
     return false;
@@ -20,21 +20,27 @@ function isExecutable(p) {
 }
 
 async function resolveBundler() {
+  const isWin = process.platform === "win32";
+  const binName = isWin ? "uptrans.exe" : "uptrans";
   const candidates = [
     process.env.UPTRANS_BIN,
-    process.env.UPX_BIN,
-    path.join(os.homedir(), ".local/bin/uptrans"),
-    path.join(cacheDir, "uptrans"),
-    "/usr/local/bin/uptrans",
+    path.join(os.homedir(), ".local", "bin", binName),
+    isWin && process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "up", "bin", binName) : null,
+    path.join(cacheDir, binName),
+    isWin ? null : "/usr/local/bin/uptrans",
   ].filter(Boolean);
 
   for (const c of candidates) {
     if (isExecutable(c)) return c;
   }
+  try {
+    const found = execFileSync(isWin ? "where" : "which", [binName], { encoding: "utf8" }).split(/\r?\n/)[0].trim();
+    if (found && isExecutable(found)) return found;
+  } catch {}
 
   fs.mkdirSync(cacheDir, { recursive: true });
   const target = path.join(cacheDir, "uptrans");
-  const resp = await fetch("https://github.com/KennethanCeyer/uptrans/releases/download/v0.3.11/uptrans-linux-x86_64", {
+  const resp = await fetch("https://github.com/KennethanCeyer/uptrans/releases/download/v0.3.14/uptrans-linux-x86_64", {
     redirect: "follow",
   });
   if (!resp.ok) throw new Error("Failed to download uptrans: " + resp.status);

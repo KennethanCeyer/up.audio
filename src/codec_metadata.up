@@ -200,7 +200,7 @@ func asciiUpper(s: str) -> str {
 ## @return Decoded string slice.
 func bytesSliceStr(data: Bytes, start: int, end: int) -> str {
     if end <= start { return "" }
-    return data.slice(start, end).toStr()
+    return data.readStr(start, end - start)
 }
 
 ## Extract a substring [start, end) from a string.
@@ -221,18 +221,18 @@ func strSub(s: str, start: int, end: int) -> str {
 func vorbisCommentDecode(data: Bytes) -> AudioMetadata {
     meta = AudioMetadata()
     if data.len() < 8 { return meta }
-    vLen = data.get(0) | (data.get(1) << 8) | (data.get(2) << 16) | (data.get(3) << 24)
+    vLen = data.readU32Le(0)
     pos = 4 + vLen
     if vLen < 0 || pos + 4 > data.len() { return meta }
-    nComments = data.get(pos) | (data.get(pos + 1) << 8) | (data.get(pos + 2) << 16) | (data.get(pos + 3) << 24)
+    nComments = data.readU32Le(pos)
     pos += 4
     if nComments < 0 || nComments > 4096 { return meta }
     for _ in range(nComments) {
         if pos + 4 > data.len() { break }
-        cLen = data.get(pos) | (data.get(pos + 1) << 8) | (data.get(pos + 2) << 16) | (data.get(pos + 3) << 24)
+        cLen = data.readU32Le(pos)
         pos += 4
         if cLen < 0 || pos + cLen > data.len() { break }
-        entry = bytesSliceStr(data, pos, pos + cLen)
+        entry = data.readStr(pos, cLen)
         pos += cLen
         eq = entry.indexOf("=")
         if eq <= 0 { continue }
@@ -344,7 +344,7 @@ func trimNulSlice(data: Bytes, start: int, end: int) -> str {
     e = end
     while e > start && data.get(e - 1) == 0 { e -= 1 }
     if e <= start { return "" }
-    return data.slice(start, e).toStr()
+    return data.readStr(start, e - start)
 }
 
 ## Decode an ID3v2.3 or ID3v2.4 metadata tag from the beginning of a Bytes buffer.
@@ -365,7 +365,7 @@ func id3v2Decode(data: Bytes) -> AudioMetadata {
         if verMajor >= 4 {
             fSize = ((data.get(pos + 4) & 127) << 21) | ((data.get(pos + 5) & 127) << 14) | ((data.get(pos + 6) & 127) << 7) | (data.get(pos + 7) & 127)
         } else {
-            fSize = (data.get(pos + 4) << 24) | (data.get(pos + 5) << 16) | (data.get(pos + 6) << 8) | data.get(pos + 7)
+            fSize = data.readU32Be(pos + 4)
         }
         pos += 10
         if fSize <= 0 || pos + fSize > total { break }
@@ -413,12 +413,9 @@ func wavBextEncode(bwf: BwfMetadata) -> Bytes {
         cap = fields[fi][1]
         raw = bytes.fromStr(vals[fi])
         lim = min(cap, raw.len())
-        for i in range(lim) { _ = out.set(off + i, raw.get(i)) }
+        if lim > 0 { _ = out.copyFrom(off, raw, 0, lim) }
     }
-    tr = max(0, bwf.timeReference)
-    for i in range(8) {
-        _ = out.set(338 + i, (tr >> (i * 8)) & 255)
-    }
+    _ = out.writeU64Le(338, max(0, bwf.timeReference))
     _ = out.set(346, 1) # BWF version = 1
     return out
 }
@@ -434,8 +431,7 @@ func wavBextDecode(body: Bytes) -> BwfMetadata {
     oref = trimNulSlice(body, 288, 320)
     odate = trimNulSlice(body, 320, 330)
     otime = trimNulSlice(body, 330, 338)
-    tr = 0
-    for i in range(8) { tr = tr | (body.get(338 + i) << (i * 8)) }
+    tr = body.readU64Le(338)
     return BwfMetadata(desc, orig, oref, odate, otime, tr)
 }
 
@@ -467,11 +463,11 @@ func wavListInfoEncode(meta: AudioMetadata) -> Bytes {
 ## @return Parsed AudioMetadata.
 func wavListInfoDecode(body: Bytes) -> AudioMetadata {
     meta = AudioMetadata()
-    if body.len() < 4 || body.slice(0, 4).toStr() != "INFO" { return meta }
+    if body.len() < 4 || body.readStr(0, 4) != "INFO" { return meta }
     pos = 4
     while pos + 8 <= body.len() {
         subId = bytesSliceStr(body, pos, pos + 4)
-        sz = body.get(pos + 4) | (body.get(pos + 5) << 8) | (body.get(pos + 6) << 16) | (body.get(pos + 7) << 24)
+        sz = body.readU32Le(pos + 4)
         pos += 8
         if sz < 0 || pos + sz > body.len() { break }
         txt = trimNulSlice(body, pos, pos + sz)

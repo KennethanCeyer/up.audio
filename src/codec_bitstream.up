@@ -1,6 +1,7 @@
 # up.audio: MSB-first bitstream reader/writer, FLAC CRC-8/CRC-16, and FlacStreamInfo
 
 import bytes
+import compress
 
 
 ## Decoded metadata summary from a FLAC STREAMINFO block.
@@ -34,15 +35,7 @@ class FlacStreamInfo {
 ## @param end Exclusive end offset.
 ## @return 8-bit CRC integer in [0, 255].
 func flacCrc8(data: Bytes, start: int, end: int) -> int {
-    crc = 0
-    for i in range(start, end) {
-        crc = crc ^ data.get(i)
-        for _ in range(8) {
-            if (crc & 128) != 0 { crc = ((crc << 1) ^ 7) & 255 }
-            else { crc = (crc << 1) & 255 }
-        }
-    }
-    return crc
+    return compress.crc8Slice(data, start, end - start, 7, 0)
 }
 
 ## Compute FLAC CRC-16 checksum (polynomial x^16 + x^15 + x^2 + 1, 0x8005) over a byte slice.
@@ -52,15 +45,7 @@ func flacCrc8(data: Bytes, start: int, end: int) -> int {
 ## @param end Exclusive end offset.
 ## @return 16-bit CRC integer in [0, 65535].
 func flacCrc16(data: Bytes, start: int, end: int) -> int {
-    crc = 0
-    for i in range(start, end) {
-        crc = crc ^ (data.get(i) << 8)
-        for _ in range(8) {
-            if (crc & 32768) != 0 { crc = ((crc << 1) ^ 32773) & 65535 }
-            else { crc = (crc << 1) & 65535 }
-        }
-    }
-    return crc
+    return compress.crc16Slice(data, start, end - start, 32773, 0)
 }
 
 ## Bitstream writer helper for RFC 9639 FLAC frame encoding.

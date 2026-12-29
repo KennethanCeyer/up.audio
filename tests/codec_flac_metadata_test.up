@@ -2,6 +2,7 @@
 
 import bytes
 import math
+import { flacCrc8, flacCrc16 } from codec_bitstream
 import {
     AudioBuffer, AudioMetadata, BwfMetadata, bytesToHex, decodeAudio, flacComputeMd5,
     flacDecode, flacEncode, flacEncode24, flacEncodeWithMeta, flacInspect, flacReadMetadata,
@@ -155,4 +156,10 @@ test "WAV RF64 (4GB+ ds64) and Broadcast Wave Format (BWF bext + LIST/INFO) roun
     assert(snrDb(stereo, dBwf) > 130.0) # BWF 24-bit audio exact
     assert(wavReadBwf(bwfWav).timeReference == 172800000) # BWF RIFF timeReference exact
     assert(wavReadMetadata(bwfWav).comment == "BWF+RF64") # BWF RIFF LIST/INFO comment exact
+
+    # 3. Direct flacCrc8/flacCrc16 slice parity with non-zero start offset
+    padded = bytes.fromStr("XXXXhello_flac_crcYYYY")
+    sub = bytes.fromStr("hello_flac_crc")
+    assert(flacCrc8(padded, 4, 18) == flacCrc8(sub, 0, sub.len()))
+    assert(flacCrc16(padded, 4, 18) == flacCrc16(sub, 0, sub.len()))
 }

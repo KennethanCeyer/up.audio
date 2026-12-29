@@ -390,7 +390,7 @@ func flacEncodeFrame(pcm: List<int>, ch: int, pos: int, curBs: int, sr: int, bps
 
     crc16 = flacCrc16(bestBody, 0, bestBody.len())
     out = bytes.alloc(bestBody.len() + 2)
-    for i in range(bestBody.len()) { _ = out.set(i, bestBody.get(i)) }
+    _ = out.copyFrom(0, bestBody, 0, bestBody.len())
     _ = out.set(bestBody.len(), (crc16 >> 8) & 255)
     _ = out.set(bestBody.len() + 1, crc16 & 255)
     return out
@@ -477,7 +477,7 @@ func flacEncode24(buf: AudioBuffer, blockSize: int = 1024) -> Bytes {
 ## @param data Raw FLAC file bytes starting with `fLaC`.
 ## @return FlacStreamInfo record.
 func flacInspect(data: Bytes) -> FlacStreamInfo {
-    if data.len() < 42 || data.slice(0, 4).toStr() != "fLaC" {
+    if data.len() < 42 || data.readStr(0, 4) != "fLaC" {
         throw Error("flacInspect: invalid fLaC header")
     }
     pos = 4
@@ -488,7 +488,7 @@ func flacInspect(data: Bytes) -> FlacStreamInfo {
         hdr = data.get(pos)
         isLast = (hdr & 128) != 0
         btype = hdr & 127
-        blen = (data.get(pos + 1) << 16) | (data.get(pos + 2) << 8) | data.get(pos + 3)
+        blen = data.readU24Be(pos + 1)
         body = pos + 4
         if body + blen > data.len() { break }
         if btype == 0 && blen >= 34 {
@@ -499,7 +499,7 @@ func flacInspect(data: Bytes) -> FlacStreamInfo {
             hiTot = br.readBits(4)
             loTot = br.readBits(32)
             tot = (hiTot << 32) | loTot
-            for i in range(16) { _ = md5B.set(i, data.get(body + 18 + i)) }
+            _ = md5B.copyFrom(0, data, body + 18, 16)
         }
         pos = body + blen
     }
@@ -521,14 +521,14 @@ func flacDecodeVorbisBlock(data: Bytes, start: int, length: int) -> AudioMetadat
 ## @param data Raw FLAC file bytes.
 ## @return Parsed AudioMetadata (empty if no VorbisComment block is present).
 func flacReadMetadata(data: Bytes) -> AudioMetadata {
-    if data.len() < 42 || data.slice(0, 4).toStr() != "fLaC" { return AudioMetadata() }
+    if data.len() < 42 || data.readStr(0, 4) != "fLaC" { return AudioMetadata() }
     pos = 4
     isLast = false
     while !isLast && pos + 4 <= data.len() {
         hdr = data.get(pos)
         isLast = (hdr & 128) != 0
         btype = hdr & 127
-        blen = (data.get(pos + 1) << 16) | (data.get(pos + 2) << 8) | data.get(pos + 3)
+        blen = data.readU24Be(pos + 1)
         body = pos + 4
         if body + blen > data.len() { break }
         if btype == 4 && blen >= 8 {
@@ -647,7 +647,7 @@ func flacDecodeSubframe(r: BitReader, curBs: int, subBits: int) -> List<int> {
 ## @param data Raw FLAC file bytes starting with `fLaC`.
 ## @return Decoded AudioBuffer.
 func flacDecode(data: Bytes) -> AudioBuffer {
-    if data.len() < 42 || data.slice(0, 4).toStr() != "fLaC" {
+    if data.len() < 42 || data.readStr(0, 4) != "fLaC" {
         throw Error("flacDecode: invalid fLaC header")
     }
     pos = 4
@@ -659,7 +659,7 @@ func flacDecode(data: Bytes) -> AudioBuffer {
         hdr = data.get(pos)
         isLast = (hdr & 128) != 0
         btype = hdr & 127
-        blen = (data.get(pos + 1) << 16) | (data.get(pos + 2) << 8) | data.get(pos + 3)
+        blen = data.readU24Be(pos + 1)
         body = pos + 4
         if body + blen > data.len() { throw Error("flacDecode: truncated metadata block") }
         if btype == 0 && blen >= 34 {

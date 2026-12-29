@@ -88,7 +88,7 @@ func aiffEncode16(buf: AudioBuffer) -> Bytes {
 ## @return Decoded AudioBuffer.
 func aiffDecode(data: Bytes) -> AudioBuffer {
     total = data.len()
-    if total < 46 || data.slice(0, 4).toStr() != "FORM" || data.slice(8, 12).toStr() != "AIFF" {
+    if total < 46 || data.readStr(0, 4) != "FORM" || data.readStr(8, 4) != "AIFF" {
         throw Error("aiffDecode: invalid FORM/AIFF header")
     }
     hasComm = false
@@ -188,7 +188,7 @@ func auEncode16(buf: AudioBuffer) -> Bytes {
 ## @return Decoded AudioBuffer.
 func auDecode(data: Bytes) -> AudioBuffer {
     total = data.len()
-    if total < 24 || data.slice(0, 4).toStr() != ".snd" {
+    if total < 24 || data.readStr(0, 4) != ".snd" {
         throw Error("auDecode: invalid AU magic")
     }
     off = data.readU32Be(4)
@@ -243,7 +243,7 @@ func upaudEncode(buf: AudioBuffer) -> Bytes {
 ## @param data Raw .upaud file bytes.
 ## @return Decoded AudioBuffer.
 func upaudDecode(data: Bytes) -> AudioBuffer {
-    if data.len() < 16 || data.slice(0, 4).toStr() != "UPAU" {
+    if data.len() < 16 || data.readStr(0, 4) != "UPAU" {
         throw Error("upaudDecode: invalid UPAU header")
     }
     sr = data.readU32Le(4)
@@ -288,7 +288,7 @@ func decodeAudio(data: Bytes) -> AudioBuffer {
         src = src.slice(id3Off, src.len())
     }
     if src.len() < 4 { throw Error("decodeAudio: buffer too short") }
-    tag = src.slice(0, 4).toStr()
+    tag = src.readStr(0, 4)
     if tag == "RIFF" || tag == "RF64" { return wavDecode(src) }
     if tag == "fLaC" { return flacDecode(src) }
     if tag == "FORM" { return aiffDecode(src) }
@@ -356,7 +356,7 @@ class AudioReader {
         this.totalFrames = 0
         this.cursorFrame = 0
         total = this.data.len()
-        if total < 44 || this.data.slice(0, 4).toStr() != "RIFF" || this.data.slice(8, 12).toStr() != "WAVE" {
+        if total < 44 || this.data.readStr(0, 4) != "RIFF" || this.data.readStr(8, 4) != "WAVE" {
             throw Error("AudioReader: invalid RIFF/WAVE header")
         }
         hasFmt = false

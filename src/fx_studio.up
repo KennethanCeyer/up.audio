@@ -600,7 +600,7 @@ func fxTremolo(buf: AudioBuffer, rateHz: float = 5.0, depth: float = 0.6, stereo
     out = listFill(frames * ch, 0.0)
     d = clampF(depth, 0.0, 1.0)
     inc = AUDIO_TAU * max(0.05, rateHz) / float(max(1, buf.sampleRate))
-    phaseSpread = stereoPhaseDeg * math.pi() / 180.0
+    phaseSpread = math.degToRad(stereoPhaseDeg)
     inS = buf.samples
     for c in range(ch) {
         ph = float(c) * phaseSpread

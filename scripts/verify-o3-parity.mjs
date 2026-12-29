@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Strict IEEE-754 -O0 vs -O3 DSP parity verifier for up.audio under up v0.3.0+.
+ * Strict IEEE-754 -O0 vs -O3 DSP parity verifier for up.audio under up v0.5.14+.
  *
  * Compiles a 12-kernel DSP verification harness at -O0 and -O3 (strict IEEE-754 default)
  * and asserts bit-identical output checksums across:

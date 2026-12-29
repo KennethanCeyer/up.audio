@@ -206,13 +206,7 @@ func vorbisReadFloor1(r: OggBitReader) -> VorbisFloor1 {
     nVals = len(xList)
     order = listFill(nVals, 0)
     for i in range(nVals) { order[i] = i }
-    for i in range(nVals) {
-        for j in range(i + 1, nVals) {
-            if xList[order[j]] < xList[order[i]] {
-                tmp = order[i]; order[i] = order[j]; order[j] = tmp
-            }
-        }
-    }
+    order.sort((a, b) => xList[a] - xList[b])
     lowN = listFill(nVals, 0)
     highN = listFill(nVals, 1)
     for i in range(2, nVals) {
@@ -239,7 +233,7 @@ func vorbisReadFloor1(r: OggBitReader) -> VorbisFloor1 {
 ## @param bs1 Long block size.
 ## @return Parsed VorbisStream.
 func vorbisParseSetup(pkt: Bytes, channels: int, sampleRate: int, bs0: int, bs1: int) -> VorbisStream {
-    if pkt.len() < 8 || pkt.get(0) != 5 || pkt.slice(1, 7).toStr() != "vorbis" {
+    if pkt.len() < 8 || pkt.get(0) != 5 || pkt.readStr(1, 6) != "vorbis" {
         throw Error("vorbisParseSetup: invalid setup header")
     }
     r = OggBitReader(pkt, 7)
@@ -708,7 +702,7 @@ func oggVorbisDecode(data: Bytes) -> AudioBuffer {
     pkts = oggExtractPackets(data)
     if len(pkts) < 3 { throw Error("oggVorbisDecode: missing Vorbis header packets") }
     idPkt = pkts[0]
-    if idPkt.len() < 30 || idPkt.get(0) != 1 || idPkt.slice(1, 7).toStr() != "vorbis" {
+    if idPkt.len() < 30 || idPkt.get(0) != 1 || idPkt.readStr(1, 6) != "vorbis" {
         throw Error("oggVorbisDecode: invalid Vorbis identification header")
     }
     ch = idPkt.get(11)

@@ -8,6 +8,8 @@ import AudioMetadata, vorbisCommentDecode from codec_metadata
 
 # ==================== RFC 3533 OGG Container Framing ====================
 
+var oggZeroCrc4: Bytes = bytes.alloc(4)
+
 ## Compute the standard RFC 3533 Ogg page CRC-32 (polynomial 0x04C11DB7, MSB-first, init 0, no final XOR).
 ##
 ## @param data Page bytes (bytes 22..25 are treated as zero during CRC calculation).
@@ -15,13 +17,16 @@ import AudioMetadata, vorbisCommentDecode from codec_metadata
 ## @param length Total byte length of the page.
 ## @return Unsigned 32-bit CRC integer.
 func oggCrc32(data: Bytes, start: int, length: int) -> int {
-    page = data.slice(start, start + length)
-    if page.len() >= 26 {
-        _ = page.writeU32Le(22, 0)
-    } else {
-        for i in range(22, page.len()) { _ = page.set(i, 0) }
+    if length <= 22 {
+        return compress.crc32OggSlice(data, start, length)
     }
-    return compress.crc32Ogg(page)
+    crc = compress.crc32OggSlice(data, start, 22)
+    zLen = min(4, length - 22)
+    crc = compress.crc32OggUpdate(crc, oggZeroCrc4, 0, zLen)
+    if length > 26 {
+        crc = compress.crc32OggUpdate(crc, data, start + 26, length - 26)
+    }
+    return crc
 }
 
 ## Extract logical packets from an RFC 3533 Ogg container (`OggS`) while verifying page CRC-32 checksums.
@@ -30,7 +35,7 @@ func oggCrc32(data: Bytes, start: int, length: int) -> int {
 ## @return List of reassembled logical packet Bytes buffers.
 func oggExtractPackets(data: Bytes) -> List<Bytes> {
     total = data.len()
-    if total < 27 || data.slice(0, 4).toStr() != "OggS" {
+    if total < 27 || data.readStr(0, 4) != "OggS" {
         throw Error("oggExtractPackets: invalid OggS magic")
     }
     packets = List<Bytes>()
@@ -52,7 +57,7 @@ func oggExtractPackets(data: Bytes) -> List<Bytes> {
         bPos = pos + 27 + nSeg
         for s in range(nSeg) {
             segLen = data.get(pos + 27 + s)
-            for k in range(segLen) { _ = curAcc.pushU8(data.get(bPos + k)) }
+            if segLen > 0 { _ = curAcc.pushBytesRange(data, bPos, segLen) }
             bPos += segLen
             if segLen < 255 {
                 packets.push(curAcc.toBytes())
@@ -110,7 +115,7 @@ func oggReadMetadata(data: Bytes) -> AudioMetadata {
     pkts = oggExtractPackets(data)
     if len(pkts) < 2 { return AudioMetadata() }
     cPkt = pkts[1]
-    if cPkt.len() < 15 || cPkt.get(0) != 3 || cPkt.slice(1, 7).toStr() != "vorbis" {
+    if cPkt.len() < 15 || cPkt.get(0) != 3 || cPkt.readStr(1, 6) != "vorbis" {
         return AudioMetadata()
     }
     return vorbisCommentDecode(cPkt.slice(7, cPkt.len()))
