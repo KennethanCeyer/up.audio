@@ -13989,7 +13989,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.stftParallel",
         "owner": "",
         "signature": "func AudioBuffer.stftParallel(nFft: int = 1024, hop: int = 256, workers: int = 4) -> Spectrogram",
-        "line": 38,
+        "line": 36,
         "summary": "Compute multi-core parallel STFT directly on an AudioBuffer.",
         "details": "",
         "params": [
@@ -14016,7 +14016,7 @@ export const REFERENCE_MODULES = [
         "name": "Spectrogram.istftParallel",
         "owner": "",
         "signature": "func Spectrogram.istftParallel(hop: int = 0, workers: int = 4) -> AudioBuffer",
-        "line": 47,
+        "line": 45,
         "summary": "Reconstruct a time-domain AudioBuffer from a Spectrogram using multi-core parallel ISTFT.",
         "details": "",
         "params": [
@@ -14039,7 +14039,7 @@ export const REFERENCE_MODULES = [
         "name": "cqtBinWorker",
         "owner": "",
         "signature": "func cqtBinWorker(sigPtr: Ptr, totalFrames: int, sr: float, hop: int, fMin: float, nBins: int, bpo: int, nFrames: int, outMagPtr: Ptr, bStart: int, bEnd: int) -> int",
-        "line": 65,
+        "line": 63,
         "summary": "Parallel upflow worker computing Constant-Q Transform bins [bStart, bEnd) directly into raw CMem output.",
         "details": "",
         "params": [
@@ -14098,7 +14098,7 @@ export const REFERENCE_MODULES = [
         "name": "cqtParallel",
         "owner": "",
         "signature": "func cqtParallel(buf: AudioBuffer, hopSize: int = 512, fMin: float = 32.70319566, nBins: int = 60, binsPerOctave: int = 12, workers: int = 4) -> Spectrogram",
-        "line": 116,
+        "line": 114,
         "summary": "Compute the Constant-Q Transform (CQT) in parallel across multi-core upflow threads.",
         "details": "Distributes frequency bins across worker flows with zero locks and bit-exact equivalence to cqt().",
         "params": [
@@ -14137,7 +14137,7 @@ export const REFERENCE_MODULES = [
         "name": "AudioBuffer.cqtParallel",
         "owner": "",
         "signature": "func AudioBuffer.cqtParallel(hopSize: int = 512, fMin: float = 32.70319566, nBins: int = 60, binsPerOctave: int = 12, workers: int = 4) -> Spectrogram",
-        "line": 157,
+        "line": 155,
         "summary": "Compute multi-core parallel Constant-Q Transform directly on an AudioBuffer.",
         "details": "",
         "params": [

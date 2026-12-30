@@ -13,10 +13,8 @@ func AudioBuffer.chunks(blockSize: int = 512) -> List<AudioBuffer> {
     if this.frames == 0 { return List<AudioBuffer>() }
     bs = max(1, blockSize)
     ch = this.channels
-    gen = side chunkOffsetStream(this.frames, bs)
     out = List<AudioBuffer>()
-    while !gen.done() {
-        pos = down gen
+    for pos in side chunkOffsetStream(this.frames, bs) {
         endF = min(this.frames, pos + bs)
         if pos < this.frames {
             n = endF - pos
